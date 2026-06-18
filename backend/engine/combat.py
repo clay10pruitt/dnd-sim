@@ -1,0 +1,603 @@
+"""
+Core combat simulation engine.
+
+Usage:
+    run = CombatRunner(db_session, combat_run_record)
+    run.execute()   # runs to completion or pauses on manual input
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from sqlalchemy.orm import Session
+
+from engine.dice import SeededRoller
+from engine.grid import GridMap
+from models.creature import Creature
+from models.encounter import CombatEvent, CombatRun, Encounter, EncounterCreature
+
+_MAX_ROUNDS = 100  # safety cap to prevent infinite loops
+
+
+# ---------------------------------------------------------------------------
+# Runtime creature state
+# ---------------------------------------------------------------------------
+
+@dataclass
+class CreatureState:
+    id: int
+    name: str
+    creature_type: str  # "pc" | "monster"
+    team: Optional[str]
+    raw: Creature        # reference to ORM object (read-only during run)
+
+    max_hp: int
+    current_hp: int
+    ac: int
+    speed: int           # in cells (speed ft / 5)
+
+    position: tuple[int, int]
+
+    initiative: int = 0
+    movement_remaining: float = 0.0
+    action_used: bool = False
+    bonus_action_used: bool = False
+    reaction_used: bool = False
+    is_dead: bool = False
+    is_concentrating: bool = False
+    conditions: list[str] = field(default_factory=list)
+
+    # Spell slot snapshot (mutable during run)
+    spell_slots: Optional[dict] = None
+    # Class feature uses snapshot
+    class_feature_uses: Optional[dict] = None
+
+    def modifier(self, score_name: str) -> int:
+        score = getattr(self.raw, score_name, 10)
+        return (score - 10) // 2
+
+    @property
+    def str_mod(self) -> int: return self.modifier("strength")
+    @property
+    def dex_mod(self) -> int: return self.modifier("dexterity")
+    @property
+    def con_mod(self) -> int: return self.modifier("constitution")
+    @property
+    def int_mod(self) -> int: return self.modifier("intelligence")
+    @property
+    def wis_mod(self) -> int: return self.modifier("wisdom")
+    @property
+    def cha_mod(self) -> int: return self.modifier("charisma")
+
+
+# ---------------------------------------------------------------------------
+# Full combat state (passed to AI each turn)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class CombatState:
+    grid: GridMap
+    creatures: list[CreatureState]
+    round_number: int = 0
+    pending_action: Optional[dict] = None
+
+    def all_living(self) -> list[CreatureState]:
+        return [c for c in self.creatures if not c.is_dead]
+
+    def living_enemies_of(self, actor: CreatureState) -> list[CreatureState]:
+        living = self.all_living()
+        if actor.team:
+            return [c for c in living if c.team != actor.team and c.id != actor.id]
+        # No team: everyone else is an enemy (free-for-all)
+        return [c for c in living if c.id != actor.id]
+
+    def living_allies_of(self, actor: CreatureState) -> list[CreatureState]:
+        if not actor.team:
+            return []
+        return [c for c in self.all_living() if c.team == actor.team and c.id != actor.id]
+
+    def get_by_id(self, creature_id: int) -> Optional[CreatureState]:
+        return next((c for c in self.creatures if c.id == creature_id), None)
+
+
+# ---------------------------------------------------------------------------
+# Combat runner
+# ---------------------------------------------------------------------------
+
+class CombatRunner:
+    def __init__(self, db: Session, run: CombatRun):
+        self.db = db
+        self.run = run
+        self.roller = SeededRoller(run.seed)
+        self._seq = 0  # event sequence counter
+
+    def execute(self) -> None:
+        """Run combat until complete, paused, or the round cap is hit."""
+        db = self.db
+        run = self.run
+
+        encounter: Encounter = db.query(Encounter).get(run.encounter_id)
+        map_model = db.query(type(encounter)).join(type(encounter)).filter_by(id=encounter.map_id).first()
+        # Load map directly
+        from models.map import Map
+        map_model = db.get(Map, encounter.map_id)
+        grid = GridMap.from_map_model(map_model)
+
+        placements: list[EncounterCreature] = encounter.creature_placements
+        creatures_db = {
+            p.creature_id: db.get(Creature, p.creature_id) for p in placements
+        }
+
+        # Build runtime states
+        states: list[CreatureState] = []
+        for placement in placements:
+            raw = creatures_db[placement.creature_id]
+            cs = CreatureState(
+                id=raw.id,
+                name=raw.name,
+                creature_type=raw.creature_type,
+                team=placement.team,
+                raw=raw,
+                max_hp=raw.max_hp,
+                current_hp=raw.max_hp,
+                ac=raw.ac,
+                speed=raw.speed // 5,  # convert ft to cells
+                position=(placement.start_x, placement.start_y),
+                spell_slots=copy.deepcopy(raw.spell_slots) if raw.spell_slots else None,
+                class_feature_uses={
+                    f["name"]: f.get("current_uses", 0)
+                    for f in (raw.class_features or [])
+                },
+            )
+            states.append(cs)
+
+        # Save initial state snapshot
+        if run.initial_state is None:
+            run.initial_state = self._snapshot(states)
+            db.flush()
+
+        run.status = "running"
+        db.flush()
+
+        state = CombatState(grid=grid, creatures=states)
+        state.pending_action = run.pending_action
+
+        # Roll initiative
+        self._roll_initiative(state)
+        initiative_order = sorted(state.all_living(), key=lambda c: (-c.initiative, -c.dex_mod))
+
+        self._log_event(
+            run, 0, None, None, None, "round_start",
+            "Combat begins! Rolling initiative.",
+            {"initiative_order": [{"id": c.id, "name": c.name, "initiative": c.initiative} for c in initiative_order]},
+        )
+
+        # Main round loop
+        for round_num in range(1, _MAX_ROUNDS + 1):
+            state.round_number = round_num
+            self._log_event(run, round_num, None, None, None, "round_start", f"Round {round_num} begins.", {})
+
+            for turn_pos, actor in enumerate(initiative_order):
+                if actor.is_dead:
+                    continue
+                if not state.living_enemies_of(actor):
+                    break  # combat over
+
+                # Reset per-turn resources
+                actor.movement_remaining = float(actor.speed)
+                actor.action_used = False
+                actor.bonus_action_used = False
+
+                paused = self._execute_turn(run, state, actor, round_num, turn_pos)
+                db.flush()
+
+                if paused:
+                    run.status = "paused"
+                    run.pending_action = None
+                    db.commit()
+                    return
+
+            # Check end-of-round
+            for team in {c.team for c in state.creatures if c.team}:
+                living_in_team = [c for c in state.all_living() if c.team == team]
+                if not living_in_team:
+                    self._log_event(run, round_num, None, None, None, "combat_end",
+                                    f"Team '{team}' has been wiped out. Combat ends.", {})
+                    run.status = "complete"
+                    from datetime import datetime, timezone
+                    run.completed_at = datetime.now(timezone.utc)
+                    db.commit()
+                    return
+
+            # Rebuild initiative order (remove dead)
+            initiative_order = [c for c in initiative_order if not c.is_dead]
+            if len({c.team for c in initiative_order if c.team}) <= 1:
+                self._log_event(run, round_num, None, None, None, "combat_end",
+                                "Only one side remains. Combat ends.", {})
+                run.status = "complete"
+                from datetime import datetime, timezone
+                run.completed_at = datetime.now(timezone.utc)
+                db.commit()
+                return
+
+        # Round cap reached
+        self._log_event(run, _MAX_ROUNDS, None, None, None, "combat_end",
+                        f"Combat ended after {_MAX_ROUNDS} rounds (cap reached).", {})
+        run.status = "complete"
+        from datetime import datetime, timezone
+        run.completed_at = datetime.now(timezone.utc)
+        db.commit()
+
+    # ------------------------------------------------------------------
+    # Turn execution
+    # ------------------------------------------------------------------
+
+    def _execute_turn(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        round_num: int,
+        turn_pos: int,
+    ) -> bool:
+        """Execute one creature's turn. Returns True if the run should pause."""
+        ai = self._get_ai(run.ai_mode)
+        actions = ai.decide_turn(actor, state)
+
+        for action in actions:
+            atype = action.get("type")
+
+            if atype == "waiting_for_input":
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "waiting_for_input",
+                                f"{actor.name} is waiting for your input.",
+                                {"actor_id": actor.id})
+                return True  # pause
+
+            elif atype == "move":
+                self._apply_move(run, state, actor, action, round_num, turn_pos)
+
+            elif atype == "attack":
+                self._apply_attack(run, state, actor, action, round_num, turn_pos)
+
+            elif atype == "cast_spell":
+                self._apply_spell(run, state, actor, action, round_num, turn_pos)
+
+            elif atype == "bonus_action":
+                if not actor.bonus_action_used:
+                    self._apply_bonus_action(run, state, actor, action, round_num, turn_pos)
+                    actor.bonus_action_used = True
+
+            elif atype == "use_feature":
+                self._apply_feature(run, state, actor, action, round_num, turn_pos)
+
+            elif atype == "disengage":
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "disengage", f"{actor.name} uses the Disengage action.", {})
+                actor.action_used = True
+
+            elif atype == "dodge":
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "dodge", f"{actor.name} uses the Dodge action.", {})
+                actor.action_used = True
+                actor.conditions.append("dodging")
+
+            elif atype == "dash":
+                extra = actor.speed
+                actor.movement_remaining += extra
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "dash", f"{actor.name} Dashes, gaining {extra * 5}ft extra movement.", {})
+                actor.action_used = True
+
+            elif atype == "skip":
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "skip", f"{actor.name} takes no action.", {})
+
+        return False
+
+    # ------------------------------------------------------------------
+    # Action resolvers
+    # ------------------------------------------------------------------
+
+    def _apply_move(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        action: dict,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        dest = tuple(action["destination"])
+        cost = action.get("cost", 1.0)
+        if cost > actor.movement_remaining:
+            return
+        old_pos = actor.position
+        actor.position = dest
+        actor.movement_remaining -= cost
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "move",
+                        f"{actor.name} moves from {old_pos} to {dest} ({int(cost * 5)}ft).",
+                        {"from": old_pos, "to": dest, "cost_cells": cost})
+
+    def _apply_attack(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        action: dict,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        if actor.action_used:
+            return
+        target = state.get_by_id(action["target_id"])
+        if target is None or target.is_dead:
+            return
+
+        attack_info = action.get("attack", {})
+        attack_bonus, damage_dice, damage_type = self._resolve_attack_stats(actor, attack_info)
+
+        # Disadvantage if dodging
+        if "dodging" in target.conditions:
+            d1, d2, roll = self.roller.roll_disadvantage()
+            roll_note = f"(disadvantage: {d1}, {d2})"
+        else:
+            roll = self.roller.roll(20)
+            roll_note = ""
+
+        total_attack = roll + attack_bonus
+        crit = roll == 20
+        hit = crit or (roll != 1 and total_attack >= target.ac)
+
+        if hit:
+            dice_count, dice_sides = self._parse_dice(damage_dice)
+            if crit:
+                damage = self.roller.roll_sum(dice_count * 2, dice_sides)
+                note = "CRITICAL HIT! "
+            else:
+                damage = self.roller.roll_sum(dice_count, dice_sides)
+                note = ""
+            damage = max(1, damage)
+            target.current_hp -= damage
+            result = f"{note}{actor.name} hits {target.name} for {damage} {damage_type} damage (roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac})."
+
+            if target.current_hp <= 0:
+                target.current_hp = 0
+                target.is_dead = True
+                result += f" {target.name} is dead!"
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "death", f"{target.name} has died.",
+                                {"victim_id": target.id, "victim_name": target.name})
+        else:
+            result = f"{actor.name} misses {target.name} (roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac})."
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "attack", result,
+                        {"target_id": target.id, "roll": roll, "total": total_attack,
+                         "hit": hit, "crit": crit,
+                         "damage": damage if hit else 0, "damage_type": damage_type,
+                         "target_hp": target.current_hp, "target_dead": target.is_dead})
+        actor.action_used = True
+
+    def _apply_spell(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        action: dict,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        if actor.action_used:
+            return
+        spell = action.get("spell", {})
+        spell_name = spell.get("name", "Unknown Spell")
+        spell_level = spell.get("level", 1)
+        target_id = action.get("target_id")
+        is_aoe = action.get("aoe", False)
+
+        # Consume spell slot
+        if actor.spell_slots:
+            slot = actor.spell_slots.get(str(spell_level), {})
+            if slot.get("current", 0) > 0:
+                slot["current"] -= 1
+
+        target_name = "the area"
+        if target_id:
+            target = state.get_by_id(target_id)
+            target_name = target.name if target else "unknown"
+
+        damage_dice = spell.get("damage_dice")
+        if damage_dice:
+            damage = self.roller.parse_and_roll(damage_dice)
+            target_obj = state.get_by_id(target_id) if target_id else None
+            if target_obj and not target_obj.is_dead:
+                target_obj.current_hp = max(0, target_obj.current_hp - damage)
+                if target_obj.current_hp == 0:
+                    target_obj.is_dead = True
+            desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
+                    f"at {target_name} for {damage} damage.")
+        else:
+            desc = f"{actor.name} casts {spell_name} (level {spell_level}) targeting {target_name}."
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "spell_cast", desc,
+                        {"spell": spell_name, "level": spell_level,
+                         "target_id": target_id, "aoe": is_aoe})
+        actor.action_used = True
+        actor.is_concentrating = spell.get("concentration", False)
+
+    def _apply_bonus_action(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        action: dict,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        ba = action.get("action", {})
+        ba_name = ba.get("name", "bonus action")
+        target_id = action.get("target_id")
+        target = state.get_by_id(target_id) if target_id else None
+
+        # Simple resolution: if it's an attack-like bonus action, roll it
+        damage_dice = ba.get("damage_dice")
+        if damage_dice and target and not target.is_dead:
+            attack_bonus = ba.get("attack_bonus", actor.str_mod + actor.raw.proficiency_bonus)
+            roll = self.roller.roll(20)
+            total = roll + attack_bonus
+            if total >= target.ac or roll == 20:
+                dmg = self.roller.parse_and_roll(damage_dice)
+                target.current_hp = max(0, target.current_hp - dmg)
+                if target.current_hp == 0:
+                    target.is_dead = True
+                desc = (f"{actor.name} uses bonus action {ba_name} and hits "
+                        f"{target.name} for {dmg} damage.")
+            else:
+                desc = f"{actor.name} uses bonus action {ba_name} and misses {target.name}."
+        else:
+            desc = f"{actor.name} uses bonus action: {ba_name}."
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "bonus_action", desc,
+                        {"bonus_action": ba_name, "target_id": target_id})
+
+    def _apply_feature(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        action: dict,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        feature = action.get("feature", {})
+        fname = feature.get("name", "class feature")
+        grants = action.get("grants")
+
+        # Mark feature as used
+        if actor.class_feature_uses is not None:
+            uses = actor.class_feature_uses.get(fname, 0)
+            actor.class_feature_uses[fname] = uses + 1
+
+        desc = f"{actor.name} uses {fname}."
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "use_feature", desc,
+                        {"feature": fname, "grants": grants})
+
+        # Action Surge: un-use the action so the AI can act again
+        if grants == "extra_action":
+            actor.action_used = False
+
+    # ------------------------------------------------------------------
+    # Initiative
+    # ------------------------------------------------------------------
+
+    def _roll_initiative(self, state: CombatState) -> None:
+        for c in state.all_living():
+            roll = self.roller.roll(20)
+            c.initiative = roll + c.dex_mod
+            self._log_event(
+                self.run, 0, None, c.id, c.name,
+                "initiative",
+                f"{c.name} rolls initiative: {roll} + {c.dex_mod} (DEX) = {c.initiative}",
+                {"roll": roll, "dex_mod": c.dex_mod, "total": c.initiative},
+            )
+
+    # ------------------------------------------------------------------
+    # Utilities
+    # ------------------------------------------------------------------
+
+    def _resolve_attack_stats(
+        self, actor: CreatureState, attack_info: dict
+    ) -> tuple[int, str, str]:
+        """Return (attack_bonus, damage_dice_str, damage_type)."""
+        source = attack_info.get("source", "")
+
+        if source == "unarmed":
+            bonus = actor.str_mod + actor.raw.proficiency_bonus
+            return bonus, "1", "bludgeoning"
+
+        if source == "weapon":
+            weapon = attack_info.get("weapon", {})
+            damage_dice = weapon.get("damage_dice", "1d4")
+            damage_type = weapon.get("damage_type", "slashing")
+            props = weapon.get("properties", [])
+            if "finesse" in props:
+                mod = max(actor.str_mod, actor.dex_mod)
+            elif weapon.get("ranged"):
+                mod = actor.dex_mod
+            else:
+                mod = actor.str_mod
+            bonus = mod + actor.raw.proficiency_bonus
+            return bonus, damage_dice, damage_type
+
+        # Monster action
+        attack_bonus = attack_info.get("attack_bonus", actor.str_mod + actor.raw.proficiency_bonus)
+        damage_dice = attack_info.get("damage_dice", "1d6")
+        damage_type = attack_info.get("damage_type", "bludgeoning")
+        return attack_bonus, damage_dice, damage_type
+
+    @staticmethod
+    def _parse_dice(dice_str: str) -> tuple[int, int]:
+        """Parse 'NdS' into (N, S). Falls back to (1, 4)."""
+        try:
+            if "d" in dice_str:
+                parts = dice_str.split("d")
+                return int(parts[0]) if parts[0] else 1, int(parts[1].split("+")[0].split("-")[0])
+        except (ValueError, IndexError):
+            pass
+        return 1, 4
+
+    def _get_ai(self, ai_mode: str):
+        from engine.ai.simple import SimpleAI
+        from engine.ai.full_5e import Full5eAI
+        from engine.ai.manual import ManualAI
+        return {"simple": SimpleAI(), "full_5e": Full5eAI(), "manual": ManualAI()}.get(ai_mode, SimpleAI())
+
+    def _log_event(
+        self,
+        run: CombatRun,
+        round_number: int,
+        turn_order: Optional[int],
+        actor_id: Optional[int],
+        actor_name: Optional[str],
+        event_type: str,
+        description: str,
+        details: dict,
+    ) -> None:
+        self._seq += 1
+        event = CombatEvent(
+            run_id=run.id,
+            sequence=self._seq,
+            round_number=round_number,
+            turn_order=turn_order,
+            actor_id=actor_id,
+            actor_name=actor_name,
+            event_type=event_type,
+            description=description,
+            details=details,
+        )
+        self.db.add(event)
+
+    @staticmethod
+    def _snapshot(states: list[CreatureState]) -> dict:
+        return {
+            "creatures": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "team": c.team,
+                    "position": list(c.position),
+                    "max_hp": c.max_hp,
+                    "current_hp": c.current_hp,
+                    "ac": c.ac,
+                    "speed": c.speed,
+                }
+                for c in states
+            ]
+        }

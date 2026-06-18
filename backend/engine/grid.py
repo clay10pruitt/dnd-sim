@@ -1,0 +1,221 @@
+"""
+2D grid pathfinding for combat movement.
+
+Rules:
+- Each cell is 5ft × 5ft.
+- Difficult terrain costs 2 cells of movement to enter (instead of 1).
+- Cells occupied by blocking objects are impassable.
+- Diagonal movement is allowed (5-10-5 rule: first diagonal = 5ft, second = 10ft, etc.).
+  For simplicity in this engine, we use the common optional rule where
+  diagonals always cost 1 cell (i.e. Chebyshev distance). The DM can switch
+  to strict PHB diagonal costing via the `strict_diagonals` flag.
+"""
+from __future__ import annotations
+
+import heapq
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+@dataclass(order=True)
+class _Node:
+    f: float
+    g: float = field(compare=False)
+    x: int = field(compare=False)
+    y: int = field(compare=False)
+    parent: Optional["_Node"] = field(compare=False, default=None)
+
+
+class GridMap:
+    """
+    Lightweight grid built from map data for pathfinding.
+    Coordinates: (0,0) = top-left, x increases rightward, y increases downward.
+    """
+
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        blocked: set[tuple[int, int]],
+        difficult: set[tuple[int, int]],
+        strict_diagonals: bool = False,
+    ):
+        self.width = width
+        self.height = height
+        self.blocked = blocked
+        self.difficult = difficult
+        self.strict_diagonals = strict_diagonals
+
+    @classmethod
+    def from_map_model(cls, map_model, strict_diagonals: bool = False) -> "GridMap":
+        """Build a GridMap from a SQLAlchemy Map ORM instance."""
+        blocked: set[tuple[int, int]] = set()
+        difficult: set[tuple[int, int]] = set()
+
+        for obj in map_model.objects:
+            for dy in range(obj.cell_height):
+                for dx in range(obj.cell_width):
+                    cell = (obj.x + dx, obj.y + dy)
+                    if obj.blocks_movement:
+                        blocked.add(cell)
+                    if obj.is_difficult_terrain:
+                        difficult.add(cell)
+
+        for tc in map_model.terrain_cells:
+            if tc.is_difficult_terrain:
+                difficult.add((tc.x, tc.y))
+
+        return cls(map_model.width, map_model.height, blocked, difficult, strict_diagonals)
+
+    def in_bounds(self, x: int, y: int) -> bool:
+        return 0 <= x < self.width and 0 <= y < self.height
+
+    def is_passable(self, x: int, y: int) -> bool:
+        return self.in_bounds(x, y) and (x, y) not in self.blocked
+
+    def movement_cost(self, x: int, y: int, is_diagonal: bool, diagonal_count: int) -> float:
+        """
+        Cost in movement cells to enter (x, y).
+        - Difficult terrain: ×2
+        - Strict diagonal PHB rule: alternating 1/2 cell cost
+        """
+        base = 1.0
+        if is_diagonal:
+            if self.strict_diagonals:
+                base = 1.0 if diagonal_count % 2 == 1 else 2.0
+            else:
+                base = 1.0
+        if (x, y) in self.difficult:
+            base *= 2
+        return base
+
+    def neighbors(self, x: int, y: int) -> list[tuple[int, int, bool]]:
+        """Return (nx, ny, is_diagonal) for all passable neighbors."""
+        results = []
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                nx, ny = x + dx, y + dy
+                if self.is_passable(nx, ny):
+                    results.append((nx, ny, dx != 0 and dy != 0))
+        return results
+
+    def find_path(
+        self,
+        start: tuple[int, int],
+        goal: tuple[int, int],
+        occupied: Optional[set[tuple[int, int]]] = None,
+        max_movement: Optional[float] = None,
+    ) -> list[tuple[int, int]]:
+        """
+        A* from start to goal.
+        occupied: cells blocked by other creatures (treated as impassable).
+        max_movement: if set, only return paths reachable within this movement budget.
+        Returns the path as a list of (x, y) cells including start and goal,
+        or an empty list if no path exists.
+        """
+        if occupied is None:
+            occupied = set()
+
+        sx, sy = start
+        gx, gy = goal
+
+        if not self.is_passable(gx, gy):
+            return []
+
+        open_heap: list[_Node] = []
+        start_node = _Node(f=0.0, g=0.0, x=sx, y=sy)
+        heapq.heappush(open_heap, start_node)
+
+        best_g: dict[tuple[int, int], float] = {(sx, sy): 0.0}
+        diagonal_count: dict[tuple[int, int], int] = {(sx, sy): 0}
+
+        while open_heap:
+            current = heapq.heappop(open_heap)
+            cx, cy = current.x, current.y
+
+            if (cx, cy) == (gx, gy):
+                return self._reconstruct(current)
+
+            for nx, ny, is_diag in self.neighbors(cx, cy):
+                if (nx, ny) in occupied and (nx, ny) != (gx, gy):
+                    continue
+
+                dc = diagonal_count.get((cx, cy), 0) + (1 if is_diag else 0)
+                step_cost = self.movement_cost(nx, ny, is_diag, dc)
+                tentative_g = current.g + step_cost
+
+                if max_movement is not None and tentative_g > max_movement:
+                    continue
+
+                if tentative_g < best_g.get((nx, ny), float("inf")):
+                    best_g[(nx, ny)] = tentative_g
+                    diagonal_count[(nx, ny)] = dc
+                    h = self._heuristic(nx, ny, gx, gy)
+                    neighbor_node = _Node(
+                        f=tentative_g + h,
+                        g=tentative_g,
+                        x=nx,
+                        y=ny,
+                        parent=current,
+                    )
+                    heapq.heappush(open_heap, neighbor_node)
+
+        return []
+
+    def reachable_cells(
+        self,
+        start: tuple[int, int],
+        max_movement: float,
+        occupied: Optional[set[tuple[int, int]]] = None,
+    ) -> dict[tuple[int, int], float]:
+        """
+        Dijkstra flood-fill: return all cells reachable from start within
+        max_movement cells of movement, mapped to their minimum movement cost.
+        """
+        if occupied is None:
+            occupied = set()
+
+        dist: dict[tuple[int, int], float] = {start: 0.0}
+        heap: list[tuple[float, int, int]] = [(0.0, start[0], start[1])]
+        diag_count: dict[tuple[int, int], int] = {start: 0}
+
+        while heap:
+            g, cx, cy = heapq.heappop(heap)
+            if g > dist.get((cx, cy), float("inf")):
+                continue
+            for nx, ny, is_diag in self.neighbors(cx, cy):
+                if (nx, ny) in occupied:
+                    continue
+                dc = diag_count.get((cx, cy), 0) + (1 if is_diag else 0)
+                cost = g + self.movement_cost(nx, ny, is_diag, dc)
+                if cost <= max_movement and cost < dist.get((nx, ny), float("inf")):
+                    dist[(nx, ny)] = cost
+                    diag_count[(nx, ny)] = dc
+                    heapq.heappush(heap, (cost, nx, ny))
+
+        return dist
+
+    @staticmethod
+    def _heuristic(x: int, y: int, gx: int, gy: int) -> float:
+        # Chebyshev distance (consistent with diagonal movement at cost 1)
+        return float(max(abs(x - gx), abs(y - gy)))
+
+    @staticmethod
+    def _reconstruct(node: _Node) -> list[tuple[int, int]]:
+        path = []
+        current: Optional[_Node] = node
+        while current is not None:
+            path.append((current.x, current.y))
+            current = current.parent
+        path.reverse()
+        return path
+
+    def distance(self, a: tuple[int, int], b: tuple[int, int]) -> float:
+        """Chebyshev grid distance (ignores terrain)."""
+        return float(max(abs(a[0] - b[0]), abs(a[1] - b[1])))
+
+    def adjacent(self, a: tuple[int, int], b: tuple[int, int]) -> bool:
+        """True if a and b are in melee range (adjacent or same cell)."""
+        return self.distance(a, b) <= 1
