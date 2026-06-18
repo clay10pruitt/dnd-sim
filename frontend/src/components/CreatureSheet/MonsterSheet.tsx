@@ -2,9 +2,78 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { createMonster, updateMonster } from '../../api/client';
 import type { Creature } from '../../api/types';
+import ListEditor, { type FieldDef, type Preset } from './ListEditor';
 
 const ABILITIES = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] as const;
 const SIZES = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'];
+const DAMAGE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
+
+// ---------------------------------------------------------------------------
+// Field definitions for each list section
+// ---------------------------------------------------------------------------
+
+const ACTION_FIELDS: FieldDef[] = [
+  { key: 'name', label: 'Name', type: 'text', placeholder: 'e.g. Bite' },
+  { key: 'attack_bonus', label: 'Attack Bonus', type: 'number', optional: true, defaultValue: '' },
+  { key: 'damage_dice', label: 'Damage Dice', type: 'text', placeholder: 'e.g. 1d6+2', optional: true },
+  { key: 'damage_type', label: 'Damage Type', type: 'select', options: DAMAGE_TYPES, optional: true },
+  { key: 'range', label: 'Range', type: 'text', placeholder: 'e.g. 5ft or 60/240ft', optional: true },
+  { key: 'description', label: 'Description', type: 'textarea', optional: true },
+];
+
+const ACTION_PRESETS: Preset[] = [
+  { label: 'Melee Attack', value: { name: 'Melee Attack', attack_bonus: 4, damage_dice: '1d6+2', damage_type: 'bludgeoning', range: '5ft' } },
+  { label: 'Bite', value: { name: 'Bite', attack_bonus: 4, damage_dice: '1d6+2', damage_type: 'piercing', range: '5ft' } },
+  { label: 'Claw', value: { name: 'Claw', attack_bonus: 4, damage_dice: '1d4+2', damage_type: 'slashing', range: '5ft' } },
+  { label: 'Ranged Attack', value: { name: 'Shortbow', attack_bonus: 4, damage_dice: '1d6+2', damage_type: 'piercing', range: '80/320ft' } },
+  { label: 'Scimitar', value: { name: 'Scimitar', attack_bonus: 4, damage_dice: '1d6+2', damage_type: 'slashing', range: '5ft' } },
+];
+
+const BONUS_ACTION_FIELDS: FieldDef[] = [
+  { key: 'name', label: 'Name', type: 'text' },
+  { key: 'description', label: 'Description', type: 'textarea', optional: true },
+  { key: 'uses_per_rest', label: 'Uses per Rest', type: 'number', optional: true, defaultValue: '' },
+];
+
+const BONUS_ACTION_PRESETS: Preset[] = [
+  { label: 'Nimble Escape', value: { name: 'Nimble Escape', description: 'The creature can take the Disengage or Hide action as a bonus action on each of its turns.' } },
+  { label: 'Aggressive', value: { name: 'Aggressive', description: 'As a bonus action, the creature can move up to its speed toward a hostile creature that it can see.' } },
+];
+
+const REACTION_FIELDS: FieldDef[] = [
+  { key: 'name', label: 'Name', type: 'text' },
+  { key: 'description', label: 'Description', type: 'textarea', optional: true },
+  { key: 'uses_per_rest', label: 'Uses per Rest', type: 'number', optional: true, defaultValue: '' },
+];
+
+const REACTION_PRESETS: Preset[] = [
+  { label: 'Parry', value: { name: 'Parry', description: 'The creature adds 2 to its AC against one melee attack that would hit it.' } },
+  { label: 'Uncanny Dodge', value: { name: 'Uncanny Dodge', description: 'When an attacker hits the creature with an attack, the creature can halve the damage.' } },
+];
+
+const TRAIT_FIELDS: FieldDef[] = [
+  { key: 'name', label: 'Name', type: 'text' },
+  { key: 'description', label: 'Description', type: 'textarea' },
+];
+
+const TRAIT_PRESETS: Preset[] = [
+  { label: 'Darkvision', value: { name: 'Darkvision', description: 'The creature can see in darkness up to 60ft as if it were dim light.' } },
+  { label: 'Pack Tactics', value: { name: 'Pack Tactics', description: 'The creature has advantage on attack rolls against a creature if at least one of its allies is adjacent to the target.' } },
+  { label: 'Multiattack', value: { name: 'Multiattack', description: 'The creature makes two attacks on its turn.' } },
+  { label: 'Undead Fortitude', value: { name: 'Undead Fortitude', description: 'If damage reduces the zombie to 0 HP, it must make a CON saving throw (DC 5 + damage dealt) unless the damage is radiant or a critical hit. On success, it drops to 1 HP instead.' } },
+  { label: 'Keen Senses', value: { name: 'Keen Senses', description: 'The creature has advantage on Perception checks that rely on sight, hearing, or smell.' } },
+  { label: 'Magic Resistance', value: { name: 'Magic Resistance', description: 'The creature has advantage on saving throws against spells and other magical effects.' } },
+];
+
+const LEG_ACTION_FIELDS: FieldDef[] = [
+  { key: 'name', label: 'Name', type: 'text' },
+  { key: 'cost', label: 'Cost (actions)', type: 'number', defaultValue: 1 },
+  { key: 'description', label: 'Description', type: 'textarea', optional: true },
+];
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
 
 interface Props {
   existing?: Creature;
@@ -52,42 +121,17 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function JsonEditor({
-  label, value, onChange, placeholder,
-}: {
-  label: string;
-  value: unknown;
-  onChange: (v: Record<string, unknown>[]) => void;
-  placeholder?: string;
-}) {
-  const [text, setText] = useState(JSON.stringify(value, null, 2));
-  const [err, setErr] = useState('');
-
-  function handleBlur() {
-    try {
-      onChange(JSON.parse(text));
-      setErr('');
-    } catch {
-      setErr('Invalid JSON');
-    }
-  }
-
-  return (
-    <div>
-      <label className="block text-xs text-gray-400 mb-1">{label}</label>
-      <textarea
-        className={`w-full bg-gray-900 border ${err ? 'border-red-500' : 'border-gray-700'} rounded px-2 py-2 text-white text-xs font-mono outline-none focus:border-red-500 h-40 resize-y`}
-        value={text}
-        onChange={e => setText(e.target.value)}
-        onBlur={handleBlur}
-        placeholder={placeholder}
-      />
-      {err && <p className="text-red-400 text-xs mt-1">{err}</p>}
-    </div>
-  );
-}
-
 export default function MonsterSheet({ existing, onSave, onCancel }: Props) {
+  const [xpText, setXpText] = useState(String(existing?.experience_points ?? 50));
+
+  // Legendary actions: stored as {actions_per_round, list:[...]}
+  // We split it into a top-level number + a ListEditor for the list
+  const legActionsPerRound = (existing?.legendary_actions as Record<string, unknown>)?.actions_per_round;
+  const legList = ((existing?.legendary_actions as Record<string, unknown>)?.list ?? []) as Record<string, unknown>[];
+
+  const [legPerRound, setLegPerRound] = useState<number>(typeof legActionsPerRound === 'number' ? legActionsPerRound : 0);
+  const [legActionList, setLegActionList] = useState<Record<string, unknown>[]>(legList);
+
   const [form, setForm] = useState(existing ? {
     creature_type: 'monster' as const,
     name: existing.name,
@@ -97,8 +141,8 @@ export default function MonsterSheet({ existing, onSave, onCancel }: Props) {
     proficiency_bonus: existing.proficiency_bonus,
     saving_throw_proficiencies: existing.saving_throw_proficiencies ?? [],
     skill_proficiencies: existing.skill_proficiencies ?? {},
-    reactions: existing.reactions ?? [],
-    bonus_actions: existing.bonus_actions ?? [],
+    reactions: (existing.reactions ?? []) as Record<string, unknown>[],
+    bonus_actions: (existing.bonus_actions ?? []) as Record<string, unknown>[],
     condition_immunities: existing.condition_immunities ?? [],
     damage_resistances: existing.damage_resistances ?? [],
     damage_immunities: existing.damage_immunities ?? [],
@@ -110,15 +154,14 @@ export default function MonsterSheet({ existing, onSave, onCancel }: Props) {
     creature_size: existing.creature_size ?? 'Medium',
     creature_subtype: existing.creature_subtype ?? '',
     hit_dice: existing.hit_dice ?? '2d8',
-    actions: existing.actions ?? [],
-    legendary_actions: existing.legendary_actions ?? {},
-    traits: existing.traits ?? [],
+    actions: (existing.actions ?? []) as Record<string, unknown>[],
+    legendary_actions: (existing.legendary_actions ?? {}) as Record<string, unknown>,
+    traits: (existing.traits ?? []) as Record<string, unknown>[],
   } : blankMonster());
 
   const mut = useMutation({
-    mutationFn: existing
-      ? (data: typeof form) => updateMonster(existing.id, data)
-      : (data: typeof form) => createMonster(data),
+    mutationFn: (data: typeof form) =>
+      existing ? updateMonster(existing.id, data) : createMonster(data),
     onSuccess: onSave,
   });
 
@@ -129,6 +172,13 @@ export default function MonsterSheet({ existing, onSave, onCancel }: Props) {
   function abilityMod(score: number) {
     const m = Math.floor((score - 10) / 2);
     return m >= 0 ? `+${m}` : `${m}`;
+  }
+
+  function handleSave() {
+    const legendary_actions = legActionList.length > 0 || legPerRound > 0
+      ? { actions_per_round: legPerRound, list: legActionList }
+      : {};
+    mut.mutate({ ...form, legendary_actions });
   }
 
   return (
@@ -158,7 +208,14 @@ export default function MonsterSheet({ existing, onSave, onCancel }: Props) {
             <input className={input} value={form.challenge_rating} onChange={e => set('challenge_rating', e.target.value)} placeholder="e.g. 1/4, 1, 5" />
           </Field>
           <Field label="XP">
-            <input className={input} type="number" min={0} value={form.experience_points ?? 0} onChange={e => set('experience_points', Number(e.target.value))} />
+            <input
+              className={input}
+              type="text"
+              inputMode="numeric"
+              value={xpText}
+              onChange={e => setXpText(e.target.value.replace(/[^0-9]/g, ''))}
+              onBlur={() => set('experience_points', Number(xpText) || 0)}
+            />
           </Field>
           <Field label="Hit Dice">
             <input className={input} value={form.hit_dice} onChange={e => set('hit_dice', e.target.value)} placeholder="e.g. 2d8+2" />
@@ -216,8 +273,8 @@ export default function MonsterSheet({ existing, onSave, onCancel }: Props) {
 
         {/* Damage Modifiers */}
         <div className="grid grid-cols-2 gap-4">
-          {([ ['damage_resistances', 'Resistances'], ['damage_immunities', 'Immunities'], ['damage_vulnerabilities', 'Vulnerabilities'], ['condition_immunities', 'Condition Immunities'] ] as const).map(([field, label]) => (
-            <Field key={field} label={`${label} (comma-separated)`}>
+          {([ ['damage_resistances', 'Resistances'], ['damage_immunities', 'Immunities'], ['damage_vulnerabilities', 'Vulnerabilities'], ['condition_immunities', 'Condition Immunities'] ] as const).map(([field, lbl]) => (
+            <Field key={field} label={`${lbl} (comma-separated)`}>
               <input
                 className={input}
                 value={form[field].join(', ')}
@@ -230,37 +287,63 @@ export default function MonsterSheet({ existing, onSave, onCancel }: Props) {
           </Field>
         </div>
 
-        {/* JSON Fields */}
-        <div className="grid grid-cols-1 gap-4">
-          <JsonEditor
-            label="Actions (JSON)"
-            value={form.actions}
-            onChange={v => set('actions', v)}
-            placeholder={`[{"name": "Bite", "attack_bonus": 4, "damage_dice": "1d6+2", "damage_type": "piercing", "range": "5ft"}]`}
-          />
-          <JsonEditor
-            label="Bonus Actions (JSON)"
-            value={form.bonus_actions}
-            onChange={v => set('bonus_actions', v)}
-            placeholder={`[{"name": "Nimble Escape", "description": "..."}]`}
-          />
-          <JsonEditor
-            label="Reactions (JSON)"
-            value={form.reactions}
-            onChange={v => set('reactions', v)}
-            placeholder={`[{"name": "Parry", "description": "..."}]`}
-          />
-          <JsonEditor
-            label="Traits (JSON)"
-            value={form.traits}
-            onChange={v => set('traits', v)}
-            placeholder={`[{"name": "Multiattack", "description": "The creature makes two attacks."}, {"name": "Pack Tactics", "description": "..."}]`}
-          />
-          <JsonEditor
-            label="Legendary Actions (JSON)"
-            value={form.legendary_actions}
-            onChange={v => set('legendary_actions', v as unknown as Record<string, unknown>)}
-            placeholder={`{"actions_per_round": 3, "list": [{"name": "Cantrip", "cost": 1, "description": "..."}]}`}
+        {/* Structured list editors */}
+        <ListEditor
+          label="Traits"
+          value={form.traits}
+          onChange={v => set('traits', v)}
+          fields={TRAIT_FIELDS}
+          presets={TRAIT_PRESETS}
+          renderSummary={e => `${e.name}`}
+        />
+
+        <ListEditor
+          label="Actions"
+          value={form.actions}
+          onChange={v => set('actions', v)}
+          fields={ACTION_FIELDS}
+          presets={ACTION_PRESETS}
+          renderSummary={e => `${e.name}${e.attack_bonus !== undefined && e.attack_bonus !== '' ? ` (+${e.attack_bonus} to hit)` : ''}${e.damage_dice ? `, ${e.damage_dice} ${e.damage_type ?? ''}` : ''}`}
+        />
+
+        <ListEditor
+          label="Bonus Actions"
+          value={form.bonus_actions}
+          onChange={v => set('bonus_actions', v)}
+          fields={BONUS_ACTION_FIELDS}
+          presets={BONUS_ACTION_PRESETS}
+          renderSummary={e => String(e.name)}
+        />
+
+        <ListEditor
+          label="Reactions"
+          value={form.reactions}
+          onChange={v => set('reactions', v)}
+          fields={REACTION_FIELDS}
+          presets={REACTION_PRESETS}
+          renderSummary={e => String(e.name)}
+        />
+
+        {/* Legendary Actions */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-4">
+            <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wide">Legendary Actions</h3>
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-gray-400">Actions/round:</label>
+              <input
+                className="w-16 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-white text-sm outline-none focus:border-red-500"
+                type="number" min={0} max={10}
+                value={legPerRound}
+                onChange={e => setLegPerRound(Number(e.target.value))}
+              />
+            </div>
+          </div>
+          <ListEditor
+            label="Legendary Action List"
+            value={legActionList}
+            onChange={setLegActionList}
+            fields={LEG_ACTION_FIELDS}
+            renderSummary={e => `[${e.cost ?? 1}] ${e.name}`}
           />
         </div>
       </div>
@@ -268,7 +351,7 @@ export default function MonsterSheet({ existing, onSave, onCancel }: Props) {
       <div className="flex justify-end gap-3 mt-8">
         <button onClick={onCancel} className="px-4 py-2 text-sm text-gray-400 hover:text-white">Cancel</button>
         <button
-          onClick={() => mut.mutate(form)}
+          onClick={handleSave}
           disabled={mut.isPending}
           className="px-6 py-2 bg-red-700 hover:bg-red-600 disabled:opacity-50 rounded text-white font-medium text-sm"
         >

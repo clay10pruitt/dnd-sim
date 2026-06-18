@@ -255,7 +255,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                 >
                   {startMut.isPending ? 'Running…' : '▶ Run Encounter'}
                 </button>
-                {startMut.isError && <p className="text-red-400 text-xs text-center">Error starting run.</p>}
+                {startMut.isError && (
+                  <p className="text-red-400 text-xs text-center">
+                    Error: {(startMut.error as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? 'Unknown error starting run.'}
+                  </p>
+                )}
               </div>
               {/* Map preview */}
               {mapData && (

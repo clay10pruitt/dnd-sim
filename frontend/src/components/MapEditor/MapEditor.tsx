@@ -121,13 +121,21 @@ export default function MapEditor({ existing, onSave, onCancel }: Props) {
     }
 
     // Drag preview
-    if (drag && mode === 'object') {
+    if (drag) {
       const x1 = Math.min(drag.startX, drag.endX);
       const y1 = Math.min(drag.startY, drag.endY);
       const x2 = Math.max(drag.startX, drag.endX);
       const y2 = Math.max(drag.startY, drag.endY);
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.3)';
-      ctx.fillRect(x1 * CELL, y1 * CELL, (x2 - x1 + 1) * CELL, (y2 - y1 + 1) * CELL);
+      if (mode === 'object') {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.3)';
+      } else if (mode === 'terrain') {
+        ctx.fillStyle = 'rgba(180, 120, 20, 0.4)';
+      } else {
+        ctx.fillStyle = 'transparent';
+      }
+      if (mode === 'object' || mode === 'terrain') {
+        ctx.fillRect(x1 * CELL, y1 * CELL, (x2 - x1 + 1) * CELL, (y2 - y1 + 1) * CELL);
+      }
     }
 
     // Grid lines
@@ -166,19 +174,29 @@ export default function MapEditor({ existing, onSave, onCancel }: Props) {
     return [Math.max(0, Math.min(cols - 1, x)), Math.max(0, Math.min(rows - 1, y))];
   }
 
+  function objectAt(x: number, y: number): number {
+    return objects.findIndex(obj =>
+      x >= obj.x && x < obj.x + obj.cell_width &&
+      y >= obj.y && y < obj.y + obj.cell_height
+    );
+  }
+
   function handleMouseDown(e: React.MouseEvent<HTMLCanvasElement>) {
     const [x, y] = cellAt(e);
     if (mode === 'object') {
+      // If clicking on an existing object, select it — don't start a drag
+      const idx = objectAt(x, y);
+      if (idx >= 0) {
+        setSelectedIdx(idx);
+        return;
+      }
+      // Otherwise deselect and start a drag for a new object
+      setSelectedIdx(null);
       setDrag({ startX: x, startY: y, endX: x, endY: y });
     } else if (mode === 'terrain') {
-      const key = `${x},${y}`;
-      setTerrain(prev => {
-        const next = new Set(prev);
-        next.add(key);
-        return next;
-      });
+      // Start a drag for rectangle terrain fill
+      setDrag({ startX: x, startY: y, endX: x, endY: y });
     } else if (mode === 'erase') {
-      // Remove objects at this cell
       setObjects(prev => prev.filter(obj =>
         !(x >= obj.x && x < obj.x + obj.cell_width && y >= obj.y && y < obj.y + obj.cell_height)
       ));
@@ -187,6 +205,7 @@ export default function MapEditor({ existing, onSave, onCancel }: Props) {
         next.delete(`${x},${y}`);
         return next;
       });
+      setSelectedIdx(null);
     }
   }
 
@@ -195,41 +214,57 @@ export default function MapEditor({ existing, onSave, onCancel }: Props) {
     const [x, y] = cellAt(e);
     setDrag(prev => prev ? { ...prev, endX: x, endY: y } : null);
 
-    // Paint terrain while dragging in terrain mode
-    if (mode === 'terrain') {
-      const key = `${x},${y}`;
-      setTerrain(prev => { const next = new Set(prev); next.add(key); return next; });
+    // Erase mode: also erase cells dragged over
+    if (mode === 'erase') {
+      setObjects(prev => prev.filter(obj =>
+        !(x >= obj.x && x < obj.x + obj.cell_width && y >= obj.y && y < obj.y + obj.cell_height)
+      ));
+      setTerrain(prev => { const next = new Set(prev); next.delete(`${x},${y}`); return next; });
     }
   }
 
   function handleMouseUp() {
     if (drag && mode === 'object') {
+      // Only create a new object if the drag covers more than a single click (moved at least one cell)
+      const movedX = drag.endX !== drag.startX;
+      const movedY = drag.endY !== drag.startY;
+      if (movedX || movedY) {
+        const x1 = Math.min(drag.startX, drag.endX);
+        const y1 = Math.min(drag.startY, drag.endY);
+        const x2 = Math.max(drag.startX, drag.endX);
+        const y2 = Math.max(drag.startY, drag.endY);
+        const newObj: DraftObject = {
+          x: x1, y: y1,
+          cell_width: x2 - x1 + 1,
+          cell_height: y2 - y1 + 1,
+          label: newObjProps.label,
+          blocks_movement: newObjProps.blocks_movement,
+          is_difficult_terrain: newObjProps.is_difficult_terrain,
+        };
+        // Use a callback so we get the current length before update
+        setObjects(prev => {
+          setSelectedIdx(prev.length); // select the newly added object
+          return [...prev, newObj];
+        });
+      }
+      // Single-click on empty space: deselect (already handled in mouseDown)
+    } else if (drag && mode === 'terrain') {
+      // Fill the rectangle with difficult terrain
       const x1 = Math.min(drag.startX, drag.endX);
       const y1 = Math.min(drag.startY, drag.endY);
       const x2 = Math.max(drag.startX, drag.endX);
       const y2 = Math.max(drag.startY, drag.endY);
-      const newObj: DraftObject = {
-        x: x1, y: y1,
-        cell_width: x2 - x1 + 1,
-        cell_height: y2 - y1 + 1,
-        label: newObjProps.label,
-        blocks_movement: newObjProps.blocks_movement,
-        is_difficult_terrain: newObjProps.is_difficult_terrain,
-      };
-      setObjects(prev => [...prev, newObj]);
-      setSelectedIdx(objects.length); // select the new object
+      setTerrain(prev => {
+        const next = new Set(prev);
+        for (let y = y1; y <= y2; y++) {
+          for (let x = x1; x <= x2; x++) {
+            next.add(`${x},${y}`);
+          }
+        }
+        return next;
+      });
     }
     setDrag(null);
-  }
-
-  function handleCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
-    if (mode !== 'object') return;
-    const [cx, cy] = cellAt(e);
-    const idx = objects.findIndex(obj =>
-      cx >= obj.x && cx < obj.x + obj.cell_width &&
-      cy >= obj.y && cy < obj.y + obj.cell_height
-    );
-    setSelectedIdx(idx >= 0 ? idx : null);
   }
 
   function handleSave() {
@@ -254,7 +289,7 @@ export default function MapEditor({ existing, onSave, onCancel }: Props) {
 
   const MODES: { id: DrawMode; label: string; color: string }[] = [
     { id: 'object', label: '⬛ Place Object', color: 'bg-gray-600' },
-    { id: 'terrain', label: '🟫 Paint Terrain', color: 'bg-yellow-800' },
+    { id: 'terrain', label: '🟫 Difficult Terrain', color: 'bg-yellow-800' },
     { id: 'erase', label: '🧹 Erase', color: 'bg-red-900' },
   ];
 
@@ -344,7 +379,6 @@ export default function MapEditor({ existing, onSave, onCancel }: Props) {
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
-            onClick={handleCanvasClick}
           />
         </div>
 

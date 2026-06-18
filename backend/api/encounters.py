@@ -1,3 +1,4 @@
+import logging
 import random
 from typing import Annotated
 
@@ -17,6 +18,7 @@ from schemas.encounter import (
 )
 
 router = APIRouter(tags=["encounters"])
+logger = logging.getLogger(__name__)
 
 DbDep = Annotated[Session, Depends(get_db)]
 
@@ -97,8 +99,13 @@ def create_run(body: CombatRunCreate, background_tasks: BackgroundTasks, db: DbD
     db.refresh(run)
     # Execute synchronously for simplicity in prototyping.
     # For production, move to a background task or worker.
-    runner = CombatRunner(db, run)
-    runner.execute()
+    try:
+        runner = CombatRunner(db, run)
+        runner.execute()
+    except Exception as e:
+        logger.exception("Combat run %d failed: %s", run.id, e)
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
     db.refresh(run)
     return run
 
@@ -137,8 +144,13 @@ def patch_run(run_id: int, body: CombatRunPatch, db: DbDep):
 
     # If the run was paused and we have a pending action, resume it
     if run.status == "paused" and run.pending_action:
-        runner = CombatRunner(db, run)
-        runner.execute()
+        try:
+            runner = CombatRunner(db, run)
+            runner.execute()
+        except Exception as e:
+            logger.exception("Combat run %d resume failed: %s", run.id, e)
+            db.rollback()
+            raise HTTPException(status_code=500, detail=str(e))
 
     db.refresh(run)
     return run
