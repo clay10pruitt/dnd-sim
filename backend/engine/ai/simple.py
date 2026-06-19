@@ -60,11 +60,21 @@ class SimpleAI(BaseAI):
                     best_dest = cell
                     best_cost = reachable[cell]
 
-            # Fallback: if no adjacent cell is reachable this turn, move as
-            # close to the target as possible within current movement range.
+            # Fallback: no adjacent cell reachable this turn (e.g. hallway clogged).
+            # Use a wall-aware A* path (ignoring creature occupancy) to find the true
+            # route, then follow it as far as the movement budget allows.
             if best_dest is None and reachable:
-                best_dest = min(reachable, key=lambda c: grid.distance(c, target.position))
-                best_cost = reachable[best_dest]
+                guide = grid.find_path(actor.position, target.position, occupied=set())
+                if guide and len(guide) > 1:
+                    for step in reversed(guide[1:]):
+                        if step in reachable:
+                            best_dest = step
+                            best_cost = reachable[step]
+                            break
+                # Last resort: raw Chebyshev if A* finds no path at all
+                if best_dest is None:
+                    best_dest = min(reachable, key=lambda c: grid.distance(c, target.position))
+                    best_cost = reachable[best_dest]
 
             if best_dest:
                 actions.append({
