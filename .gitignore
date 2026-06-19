@@ -9,6 +9,9 @@ venv/
 *.db-shm
 .env
 
+# Logs
+backend/logs/
+
 # Node
 node_modules/
 frontend/dist/

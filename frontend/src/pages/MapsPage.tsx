@@ -18,7 +18,16 @@ export default function MapsPage() {
 
   const deleteMut = useMutation({
     mutationFn: deleteMap,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['maps'] }),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ['maps'] });
+      const previous = qc.getQueryData<GameMap[]>(['maps']);
+      qc.setQueryData<GameMap[]>(['maps'], old => (old ?? []).filter(m => m.id !== id));
+      return { previous };
+    },
+    onError: (_err, _id, context) => {
+      if (context?.previous) qc.setQueryData(['maps'], context.previous);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['maps'] }),
   });
 
   if (view === 'create') {

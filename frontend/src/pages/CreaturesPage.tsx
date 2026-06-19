@@ -19,7 +19,16 @@ export default function CreaturesPage() {
 
   const deleteMut = useMutation({
     mutationFn: deleteCreature,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['creatures'] }),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ['creatures'] });
+      const previous = qc.getQueryData<Creature[]>(['creatures']);
+      qc.setQueryData<Creature[]>(['creatures'], old => (old ?? []).filter(c => c.id !== id));
+      return { previous };
+    },
+    onError: (_err, _id, context) => {
+      if (context?.previous) qc.setQueryData(['creatures'], context.previous);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['creatures'] }),
   });
 
   function abilityMod(score: number) {

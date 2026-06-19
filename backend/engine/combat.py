@@ -118,9 +118,7 @@ class CombatRunner:
         db = self.db
         run = self.run
 
-        encounter: Encounter = db.query(Encounter).get(run.encounter_id)
-        map_model = db.query(type(encounter)).join(type(encounter)).filter_by(id=encounter.map_id).first()
-        # Load map directly
+        encounter: Encounter = db.get(Encounter, run.encounter_id)
         from models.map import Map
         map_model = db.get(Map, encounter.map_id)
         grid = GridMap.from_map_model(map_model)

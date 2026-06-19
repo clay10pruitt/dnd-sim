@@ -20,7 +20,16 @@ export default function EncountersPage() {
 
   const deleteMut = useMutation({
     mutationFn: deleteEncounter,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['encounters'] }),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ['encounters'] });
+      const previous = qc.getQueryData<Encounter[]>(['encounters']);
+      qc.setQueryData<Encounter[]>(['encounters'], old => (old ?? []).filter(e => e.id !== id));
+      return { previous };
+    },
+    onError: (_err, _id, context) => {
+      if (context?.previous) qc.setQueryData(['encounters'], context.previous);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['encounters'] }),
   });
 
   if (view === 'create') {

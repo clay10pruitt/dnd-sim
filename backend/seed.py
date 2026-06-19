@@ -40,6 +40,11 @@ def seed():
 
 
 def _seed(db):
+    # Guard: skip entirely if the seed data is already present
+    if db.query(Creature).filter_by(name="Aldric the Fighter").first():
+        print("  Seed data already present — skipping.")
+        return
+
     # ------------------------------------------------------------------
     # Player Characters
     # ------------------------------------------------------------------
