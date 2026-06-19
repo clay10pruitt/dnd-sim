@@ -4,13 +4,13 @@ Tactical AI: priority-driven, survivability-aware combat decisions.
 Difficulty 3 (Tactical):
   - Survivability metric adjusts aggression: low HP → prefer ranged, very low → flee
   - Target priority: finish near-dead enemies first, then closest/lowest-HP
-  - Movement: best approach to priority target; backs off when survivability is low
+  - Wall-aware movement: A* guide path routes around obstacles when gap is clogged
+  - Proactive flanking: approach from the side opposite engaging allies (within 4 cells)
 
 Difficulty 4 (Legendary):
   - All of difficulty 3 plus:
   - Threat protection: intercept enemies adjacent to critically injured allies
   - Focus fire: coordinate on the same target allied creatures are already engaging
-  - Active flanking: position on the opposite side of an enemy from an ally
 """
 from __future__ import annotations
 
@@ -80,20 +80,29 @@ def _expected_damage(actor: "CreatureState") -> float:
 # Flanking geometry
 # ---------------------------------------------------------------------------
 
+# Allies within this many cells of the target are considered "engaging" it
+# for proactive flanking purposes.
+_FLANK_RADIUS = 4
+
+
 def _is_flanking_cell(
     cell: tuple[int, int],
     enemy_pos: tuple[int, int],
-    ally_pos: tuple[int, int],
+    ally_ref: tuple[float, float] | tuple[int, int],
 ) -> bool:
     """
-    True when `cell` and `ally_pos` are on roughly opposite sides of `enemy_pos`.
+    True when `cell` and `ally_ref` are on roughly opposite sides of `enemy_pos`.
+
     Computed via dot product of the two direction vectors from enemy outward —
-    negative dot product means the vectors point in opposite directions.
+    a negative dot product means the vectors point in opposite directions.
+
+    `ally_ref` may be a float tuple (e.g. a centroid of several allies) or an
+    integer position; both are handled correctly.
     """
     dx1 = cell[0] - enemy_pos[0]
     dy1 = cell[1] - enemy_pos[1]
-    dx2 = ally_pos[0] - enemy_pos[0]
-    dy2 = ally_pos[1] - enemy_pos[1]
+    dx2 = ally_ref[0] - enemy_pos[0]
+    dy2 = ally_ref[1] - enemy_pos[1]
     return (dx1 * dx2 + dy1 * dy2) < 0
 
 
@@ -277,18 +286,23 @@ class TacticalAI(BaseAI):
                 return {"type": "move", "destination": best, "cost": reachable[best]}
             return None
 
-        # --- Difficulty 4: try to flank if an ally is already adjacent to target ---
-        if self.difficulty >= 4:
-            allies_adjacent_to_target = [
-                a for a in allies if grid.adjacent(a.position, target.position)
+        # --- Difficulty 3+: proactive flanking ---
+        # Consider any ally within FLANK_RADIUS cells as "engaging" the target.
+        # Use the centroid of those allies as the reference approach direction and
+        # approach from the opposite side — even before anyone is adjacent.
+        if self.difficulty >= 3 and allies:
+            engaging = [
+                a for a in allies
+                if grid.distance(a.position, target.position) <= _FLANK_RADIUS
             ]
-            if allies_adjacent_to_target:
-                ally_ref = allies_adjacent_to_target[0]
+            if engaging:
+                avg_x = sum(a.position[0] for a in engaging) / len(engaging)
+                avg_y = sum(a.position[1] for a in engaging) / len(engaging)
                 flank_cells = [
                     (nx, ny)
                     for nx, ny, _ in grid.neighbors(*target.position)
                     if (nx, ny) in reachable
-                    and _is_flanking_cell((nx, ny), target.position, ally_ref.position)
+                    and _is_flanking_cell((nx, ny), target.position, (avg_x, avg_y))
                 ]
                 if flank_cells:
                     best = min(flank_cells, key=lambda c: reachable[c])
@@ -303,10 +317,21 @@ class TacticalAI(BaseAI):
                 best_dest = cell
                 best_cost = reachable[cell]
 
-        # Fallback: move as close to target as movement budget allows
+        # Fallback: no adjacent cell reachable this turn (e.g. hallway clogged).
+        # Use a wall-aware A* path (ignoring creature occupancy) to find the true
+        # route, then follow it as far as the movement budget allows.
         if best_dest is None and reachable:
-            best_dest = min(reachable, key=lambda c: grid.distance(c, target.position))
-            best_cost = reachable[best_dest]
+            guide = grid.find_path(actor.position, target.position, occupied=set())
+            if guide and len(guide) > 1:
+                for step in reversed(guide[1:]):
+                    if step in reachable:
+                        best_dest = step
+                        best_cost = reachable[step]
+                        break
+            # Last resort: raw Chebyshev if A* finds no path at all
+            if best_dest is None:
+                best_dest = min(reachable, key=lambda c: grid.distance(c, target.position))
+                best_cost = reachable[best_dest]
 
         if best_dest and best_dest != actor.position:
             return {"type": "move", "destination": best_dest, "cost": best_cost}
