@@ -133,8 +133,7 @@ export interface EncounterCreate {
 // Combat Run
 // ---------------------------------------------------------------------------
 
-export type AiMode = 'simple' | 'full_5e' | 'manual';
-export type RunStatus = 'pending' | 'running' | 'paused' | 'complete';
+export type RunStatus = 'pending' | 'running' | 'complete';
 
 export interface CombatEvent {
   id: number;
@@ -153,7 +152,6 @@ export interface CombatRun {
   id: number;
   encounter_id: number;
   seed?: number;
-  ai_mode: AiMode;
   difficulty: number;
   status: RunStatus;
   created_at: string;
@@ -165,6 +163,5 @@ export interface CombatRun {
 export interface CombatRunCreate {
   encounter_id: number;
   seed?: number;
-  ai_mode: AiMode;
   difficulty: number;
 }

@@ -120,6 +120,30 @@ class CreatureState:
 
 
 # ---------------------------------------------------------------------------
+# Threat ledger — tracks cumulative damage and kills across the whole combat
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ThreatLedger:
+    """
+    Runtime-only record of who has dealt damage to whom and who killed whom.
+    Used by TacticalAI to compute per-enemy threat scores each turn.
+
+    damage[attacker_id][victim_id] = cumulative HP dealt
+    kills = list of (killer_id, victim_id, victim_team, round_num)
+    """
+    damage: dict[int, dict[int, int]] = field(default_factory=dict)
+    kills: list[tuple[int, int, Optional[str], int]] = field(default_factory=list)
+
+    def record_damage(self, attacker_id: int, victim_id: int, amount: int) -> None:
+        self.damage.setdefault(attacker_id, {})
+        self.damage[attacker_id][victim_id] = self.damage[attacker_id].get(victim_id, 0) + amount
+
+    def record_kill(self, killer_id: int, victim_id: int, victim_team: Optional[str], round_num: int) -> None:
+        self.kills.append((killer_id, victim_id, victim_team, round_num))
+
+
+# ---------------------------------------------------------------------------
 # Full combat state (passed to AI each turn)
 # ---------------------------------------------------------------------------
 
@@ -128,7 +152,7 @@ class CombatState:
     grid: GridMap
     creatures: list[CreatureState]
     round_number: int = 0
-    pending_action: Optional[dict] = None
+    threat: ThreatLedger = field(default_factory=ThreatLedger)
 
     def all_living(self) -> list[CreatureState]:
         return [c for c in self.creatures if not c.is_dead]
@@ -219,7 +243,6 @@ class CombatRunner:
         db.flush()
 
         state = CombatState(grid=grid, creatures=states)
-        state.pending_action = run.pending_action
 
         self._log_event(
             run, 0, None, None, None, "round_start",
@@ -487,7 +510,9 @@ class CombatRunner:
                         })
         if hit:
             target.last_attacker_id = actor.id
+            state.threat.record_damage(actor.id, target.id, damage)
         if hit and target.is_dead:
+            state.threat.record_kill(actor.id, target.id, target.team, round_num)
             self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                             "death", f"{target.name} has died.",
                             {"victim_id": target.id, "victim_name": target.name})
@@ -529,8 +554,12 @@ class CombatRunner:
                 target_obj.current_hp = max(0, target_obj.current_hp - damage)
                 if target_obj.current_hp == 0:
                     target_obj.is_dead = True
+                state.threat.record_damage(actor.id, target_obj.id, damage)
+                if target_obj.is_dead:
+                    state.threat.record_kill(actor.id, target_obj.id, target_obj.team, round_num)
             desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
-                    f"at {target_name} for {damage} damage.")
+                    f"at {target_name} for {damage} damage."
+                    + (f" {target_name} is dead!" if target_obj and target_obj.is_dead else ""))
         else:
             desc = f"{actor.name} casts {spell_name} (level {spell_level}) targeting {target_name}."
 
@@ -540,6 +569,14 @@ class CombatRunner:
                          "target_id": target_id, "aoe": is_aoe})
         actor.action_used = True
         actor.is_concentrating = spell.get("concentration", False)
+
+        # Log death from spell damage
+        if damage_dice:
+            target_obj = state.get_by_id(target_id) if target_id else None
+            if target_obj and target_obj.is_dead:
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "death", f"{target_obj.name} has died.",
+                                {"victim_id": target_obj.id, "victim_name": target_obj.name})
 
     def _apply_bonus_action(
         self,
@@ -566,6 +603,9 @@ class CombatRunner:
                 target.current_hp = max(0, target.current_hp - dmg)
                 if target.current_hp == 0:
                     target.is_dead = True
+                state.threat.record_damage(actor.id, target.id, dmg)
+                if target.is_dead:
+                    state.threat.record_kill(actor.id, target.id, target.team, round_num)
                 desc = (f"{actor.name} uses bonus action {ba_name} and hits "
                         f"{target.name} for {dmg} damage.")
             else:
@@ -692,18 +732,9 @@ class CombatRunner:
 
     def _get_ai(self, run: CombatRun):
         from engine.ai.simple import SimpleAI
-        from engine.ai.manual import ManualAI
         from engine.ai.tactical import TacticalAI
-        from engine.ai.full_5e import Full5eAI
 
-        if run.ai_mode == "manual":
-            return ManualAI()
-
-        if run.ai_mode == "full_5e":
-            return Full5eAI()
-
-        difficulty = getattr(run, "difficulty", 1)
-        if difficulty >= 2:
+        if getattr(run, "difficulty", 1) >= 2:
             return TacticalAI()
         return SimpleAI()
 

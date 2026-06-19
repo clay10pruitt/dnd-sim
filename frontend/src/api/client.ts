@@ -1,6 +1,5 @@
 import axios from 'axios';
 import type {
-  AiMode,
   CombatRun,
   CombatRunCreate,
   Creature,
@@ -90,5 +89,5 @@ export const getRun = (id: number) =>
 export const getRunsForEncounter = (encounterId: number) =>
   api.get<CombatRun[]>(`/encounters/${encounterId}/runs`).then(r => r.data);
 
-export const patchRun = (id: number, data: { ai_mode?: AiMode; pending_action?: Record<string, unknown> }) =>
+export const patchRun = (id: number, data: Record<string, never> = {}) =>
   api.patch<CombatRun>(`/runs/${id}`, data).then(r => r.data);

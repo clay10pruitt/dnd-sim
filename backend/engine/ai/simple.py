@@ -1,5 +1,5 @@
 """
-Basic AI: move toward the nearest enemy and attack with a basic attack.
+Simple AI: move toward the nearest enemy and attack with a basic attack.
 Prioritizes the lowest-HP enemy when multiple are equally close.
 Uses a bonus action if one is available and applicable.
 """

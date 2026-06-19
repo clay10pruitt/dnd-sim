@@ -51,9 +51,8 @@ class CombatRun(Base):
     """
     A single execution of an encounter.
     seed makes runs reproducible; same seed + encounter = identical outcome.
-    ai_mode is mutable so it can be changed mid-run.
-    status: "pending" | "running" | "complete" | "paused"
-    difficulty: 1 (basic) → 2 (tactical)
+    status: "pending" | "running" | "complete"
+    difficulty: 1 (simple) → 2 (tactical)
     """
 
     __tablename__ = "combat_runs"
@@ -64,13 +63,10 @@ class CombatRun(Base):
     )
     seed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
-    # "simple" | "full_5e" | "manual"
-    ai_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="simple")
-
-    # 1=Basic, 2=Tactical
+    # 1=Simple, 2=Tactical
     difficulty: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
-    # "pending" | "running" | "paused" | "complete"
+    # "pending" | "running" | "complete"
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
 
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
@@ -78,9 +74,6 @@ class CombatRun(Base):
 
     # Snapshot of creature states at the start of the run (JSON)
     initial_state: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-
-    # Pending manual action input (used in manual AI mode)
-    pending_action: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
     encounter: Mapped[Encounter] = relationship("Encounter", back_populates="combat_runs")
     events: Mapped[list[CombatEvent]] = relationship(
