@@ -2,7 +2,7 @@ import logging
 import random
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -10,7 +10,6 @@ from engine.combat import CombatRunner
 from models.encounter import CombatRun, Encounter, EncounterCreature
 from schemas.encounter import (
     CombatRunCreate,
-    CombatRunPatch,
     CombatRunResponse,
     EncounterCreate,
     EncounterResponse,
@@ -86,7 +85,7 @@ def delete_encounter(encounter_id: int, db: DbDep):
 # ---------------------------------------------------------------------------
 
 @router.post("/runs", response_model=CombatRunResponse, status_code=201)
-def create_run(body: CombatRunCreate, background_tasks: BackgroundTasks, db: DbDep):
+def create_run(body: CombatRunCreate, db: DbDep):
     seed = body.seed if body.seed is not None else random.randint(0, 2**32 - 1)
     run = CombatRun(
         encounter_id=body.encounter_id,
@@ -121,15 +120,3 @@ def get_run(run_id: int, db: DbDep):
 @router.get("/encounters/{encounter_id}/runs", response_model=list[CombatRunResponse])
 def list_runs_for_encounter(encounter_id: int, db: DbDep):
     return db.query(CombatRun).filter(CombatRun.encounter_id == encounter_id).all()
-
-
-@router.patch("/runs/{run_id}", response_model=CombatRunResponse)
-def patch_run(run_id: int, body: CombatRunPatch, db: DbDep):
-    run = db.get(CombatRun, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
-    if run.status == "complete":
-        raise HTTPException(status_code=400, detail="Run is already complete")
-    db.commit()
-    db.refresh(run)
-    return run

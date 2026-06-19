@@ -47,10 +47,6 @@ class CombatRunCreate(BaseModel):
     difficulty: int = Field(default=1, ge=1, le=2)
 
 
-class CombatRunPatch(BaseModel):
-    pass
-
-
 class CombatEventResponse(BaseModel):
     id: int
     run_id: int

@@ -3,13 +3,14 @@ Core combat simulation engine.
 
 Usage:
     run = CombatRunner(db_session, combat_run_record)
-    run.execute()   # runs to completion or pauses on manual input
+    run.execute()   # runs to completion or the round cap
 """
 from __future__ import annotations
 
 import copy
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
@@ -185,7 +186,7 @@ class CombatRunner:
         self._seq = 0  # event sequence counter
 
     def execute(self) -> None:
-        """Run combat until complete, paused, or the round cap is hit."""
+        """Run combat until complete or the round cap is hit."""
         db = self.db
         run = self.run
 
@@ -269,14 +270,8 @@ class CombatRunner:
                 actor.action_used = False
                 actor.bonus_action_used = False
 
-                paused = self._execute_turn(run, state, actor, round_num, turn_pos)
+                self._execute_turn(run, state, actor, round_num, turn_pos)
                 db.flush()
-
-                if paused:
-                    run.status = "paused"
-                    run.pending_action = None
-                    db.commit()
-                    return
 
             # Check end-of-round
             for team in {c.team for c in state.creatures if c.team}:
@@ -285,7 +280,6 @@ class CombatRunner:
                     self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                                     f"Team '{team}' has been wiped out. Combat ends.", {})
                     run.status = "complete"
-                    from datetime import datetime, timezone
                     run.completed_at = datetime.now(timezone.utc)
                     db.commit()
                     return
@@ -296,7 +290,6 @@ class CombatRunner:
                 self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                                 "Only one side remains. Combat ends.", {})
                 run.status = "complete"
-                from datetime import datetime, timezone
                 run.completed_at = datetime.now(timezone.utc)
                 db.commit()
                 return
@@ -305,7 +298,6 @@ class CombatRunner:
         self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                         f"Combat ended after {_MAX_ROUNDS} rounds (cap reached).", {})
         run.status = "complete"
-        from datetime import datetime, timezone
         run.completed_at = datetime.now(timezone.utc)
         db.commit()
 
@@ -320,22 +312,15 @@ class CombatRunner:
         actor: CreatureState,
         round_num: int,
         turn_pos: int,
-    ) -> bool:
-        """Execute one creature's turn. Returns True if the run should pause."""
+    ) -> None:
+        """Execute one creature's turn."""
         ai = self._get_ai(run)
         actions = ai.decide_turn(actor, state)
 
         for action in actions:
             atype = action.get("type")
 
-            if atype == "waiting_for_input":
-                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
-                                "waiting_for_input",
-                                f"{actor.name} is waiting for your input.",
-                                {"actor_id": actor.id})
-                return True  # pause
-
-            elif atype == "move":
+            if atype == "move":
                 self._apply_move(run, state, actor, action, round_num, turn_pos)
 
             elif atype == "attack":
@@ -373,8 +358,6 @@ class CombatRunner:
             elif atype == "skip":
                 self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                                 "skip", f"{actor.name} takes no action.", {})
-
-        return False
 
     # ------------------------------------------------------------------
     # Action resolvers

@@ -34,7 +34,6 @@ _EVENT_PREFIX: dict[str, str] = {
     "dash":               "  >>",
     "skip":               "  .",
     "combat_end":         "===",
-    "waiting_for_input":  "  ?",
 }
 
 
