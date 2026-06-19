@@ -496,13 +496,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       (e) =>
         e.round_number === displayRound &&
         e.turn_order === displayTurn &&
-        e.event_type === 'attack' &&
-        e.actor_id === activePlacementId,
+        e.event_type === 'attack',
     );
+    const attackActorId: number | null = attackEventThisTurn?.actor_id ?? null;
     const attackTargetId: number | null =
       (attackEventThisTurn?.details?.target_id as number | undefined) ?? null;
-    const attackHit: boolean =
-      (attackEventThisTurn?.details?.hit as boolean | undefined) ?? false;
+    const attackHit: boolean = attackEventThisTurn?.details?.hit === true;
     const attackCrit: boolean =
       (attackEventThisTurn?.details?.crit as boolean | undefined) ?? false;
     const attackFumble: boolean =
@@ -693,8 +692,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
       const pixelDelta = new Map<number, [number, number]>();
 
-      if (phase.kind === 'attacking' && activePlacementId != null && attackTargetId != null) {
-        const attackerGridPos = positions.get(activePlacementId);
+      if (phase.kind === 'attacking' && attackActorId != null && attackTargetId != null) {
+        const attackerGridPos = positions.get(attackActorId);
         const targetGridPos = positions.get(attackTargetId);
 
         if (attackerGridPos && targetGridPos) {
@@ -705,7 +704,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
           const t = phase.t;
 
-          // Attacker lunge: skip for ranged/thrown attacks only
+          // Attacker lunge on hit or miss; ranged/thrown get a smaller forward pulse
           if (!isRangedAttack) {
             let lungeFraction: number;
             if (t <= 0.3) {
@@ -716,13 +715,26 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
               lungeFraction = 0;
             }
             const MAX_LUNGE = 0.3;
-            pixelDelta.set(activePlacementId, [
+            pixelDelta.set(attackActorId, [
               (tCx - aCx) * lungeFraction * MAX_LUNGE,
               (tCy - aCy) * lungeFraction * MAX_LUNGE,
             ]);
+          } else {
+            let pulse: number;
+            if (t <= 0.2) {
+              pulse = t / 0.2;
+            } else if (t <= 0.35) {
+              pulse = (0.35 - t) / 0.15;
+            } else {
+              pulse = 0;
+            }
+            pixelDelta.set(attackActorId, [
+              (tCx - aCx) * pulse * 0.12,
+              (tCy - aCy) * pulse * 0.12,
+            ]);
           }
 
-          // Target shake: only when the attack actually hit, starts at t=0.25
+          // Target shake only on a successful hit
           if (t > 0.25 && attackHit) {
             const st = (t - 0.25) / 0.75;
             pixelDelta.set(attackTargetId, [Math.sin(st * 8 * Math.PI) * 5 * (1 - st), 0]);
@@ -856,8 +868,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       // -----------------------------------------------------------------------
 
       const drawAttackOverlays = (elapsedSec: number, animPhase: AnimPhase) => {
-        if (!attackEventThisTurn || activePlacementId == null) return;
-        const attackerPos = positions.get(activePlacementId);
+        if (!attackEventThisTurn || attackActorId == null) return;
+        const attackerPos = positions.get(attackActorId);
         const targetPos = attackTargetId != null ? positions.get(attackTargetId) : null;
 
         if (
@@ -871,10 +883,10 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             if (attackerPos) {
               const aCx =
                 GUTTER + attackerPos[0] * cellSize + cellSize / 2 +
-                (pixelDelta.get(activePlacementId)?.[0] ?? 0);
+                (pixelDelta.get(attackActorId)?.[0] ?? 0);
               const aCy =
                 GUTTER + attackerPos[1] * cellSize + cellSize / 2 +
-                (pixelDelta.get(activePlacementId)?.[1] ?? 0);
+                (pixelDelta.get(attackActorId)?.[1] ?? 0);
               const ringR = cellSize / 2 - 3;
               ctx.save();
               ctx.globalAlpha = ringAlpha;
@@ -982,7 +994,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     // -------------------------------------------------------------------------
 
     const hasMovement = trailPath.length >= 2;
-    const hasAttack = activePlacementId != null && attackTargetId != null;
+    const hasAttack = attackEventThisTurn != null;
     const hasInitiative = displayRound === 0 && initiativeEvents.length > 0;
 
     const runAttackPhase = (startMs: number) => {
@@ -1113,74 +1125,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Left: Combat log + initiative */}
-        {run && (
-          <div className="w-96 flex flex-col border-r border-gray-700">
-            {/* Initiative order */}
-            <div className="p-3 border-b border-gray-700 bg-gray-800">
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">
-                Initiative Order
-              </h3>
-              <div className="space-y-1">
-                {run.events
-                  .filter((e) => e.event_type === 'initiative')
-                  .sort(
-                    (a, b) =>
-                      (b.details?.total as number ?? 0) - (a.details?.total as number ?? 0),
-                  )
-                  .map((e) => {
-                    const isDead = visibleEvents.some(
-                      (ev) =>
-                        ev.event_type === 'death' && ev.details?.victim_id === e.actor_id,
-                    );
-                    const isActive =
-                      displayRound > 0 && e.actor_id === activePlacementId;
-                    return (
-                      <div
-                        key={e.id}
-                        className={`flex justify-between text-xs px-2 py-1 rounded ${
-                          isDead
-                            ? 'opacity-30 line-through'
-                            : isActive
-                              ? 'bg-amber-900/50 ring-2 ring-amber-400 font-semibold'
-                              : 'bg-gray-700'
-                        }`}
-                      >
-                        <span>{e.actor_name}</span>
-                        <span className="text-amber-300 font-mono">
-                          {e.details?.total as number}
-                        </span>
-                      </div>
-                    );
-                  })}
-              </div>
-            </div>
-
-            {/* Combat log */}
-            <div ref={logRef} className="flex-1 overflow-y-auto p-3 space-y-1 text-xs">
-              {visibleEvents.map((evt) => (
-                <div
-                  key={evt.id}
-                  className={`leading-relaxed ${EVENT_COLORS[evt.event_type] ?? 'text-gray-300'}`}
-                >
-                  {evt.event_type === 'round_start' && evt.round_number > 0 ? (
-                    <div className="border-t border-gray-700 pt-1 mt-1">{`${EVENT_EMOJIS[evt.event_type] ?? ''} ${evt.description}`}</div>
-                  ) : (
-                    `${EVENT_EMOJIS[evt.event_type] ?? ''} ${evt.description}`
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Right: Grid + controls */}
-        <div className="flex flex-col flex-1 overflow-auto p-4 gap-3">
+        {/* Left: Configure Run (pre-run) or combat log + initiative (during run) */}
+        <div className="w-96 flex flex-col border-r border-gray-700 flex-shrink-0">
           {!run ? (
-            /* Run configuration */
-            <div className="flex flex-col items-center justify-center h-full gap-6">
-              <div className="bg-gray-800 rounded-xl p-6 border border-gray-700 w-80 space-y-4">
-                <h2 className="text-center text-amber-300 font-semibold">Configure Run</h2>
+            <div className="p-4 overflow-y-auto">
+              <div className="bg-gray-800 rounded-xl p-6 border border-gray-700 space-y-4">
+                <h2 className="text-amber-300 font-semibold">Configure Run</h2>
                 <div>
                   <label className="block text-xs text-gray-400 mb-1">
                     Seed (optional — leave blank for random)
@@ -1239,19 +1189,83 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   {startMut.isPending ? 'Running…' : '▶ Run Encounter'}
                 </button>
                 {startMut.isError && (
-                  <p className="text-red-400 text-xs text-center">
+                  <p className="text-red-400 text-xs">
                     Error:{' '}
                     {(startMut.error as { response?: { data?: { detail?: string } } })?.response
                       ?.data?.detail ?? 'Unknown error starting run.'}
                   </p>
                 )}
               </div>
-              {mapData && (
-                <div className="overflow-auto border border-gray-700 rounded">
-                  <canvas ref={canvasRef} />
-                </div>
-              )}
             </div>
+          ) : (
+            <>
+            {/* Initiative order */}
+            <div className="p-3 border-b border-gray-700 bg-gray-800">
+              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">
+                Initiative Order
+              </h3>
+              <div className="space-y-1">
+                {run.events
+                  .filter((e) => e.event_type === 'initiative')
+                  .sort(
+                    (a, b) =>
+                      (b.details?.total as number ?? 0) - (a.details?.total as number ?? 0),
+                  )
+                  .map((e) => {
+                    const isDead = visibleEvents.some(
+                      (ev) =>
+                        ev.event_type === 'death' && ev.details?.victim_id === e.actor_id,
+                    );
+                    const isActive =
+                      displayRound > 0 && e.actor_id === activePlacementId;
+                    return (
+                      <div
+                        key={e.id}
+                        className={`flex justify-between text-xs px-2 py-1 rounded ${
+                          isDead
+                            ? 'opacity-30 line-through'
+                            : isActive
+                              ? 'bg-amber-900/50 ring-2 ring-amber-400 font-semibold'
+                              : 'bg-gray-700'
+                        }`}
+                      >
+                        <span>{e.actor_name}</span>
+                        <span className="text-amber-300 font-mono">
+                          {e.details?.total as number}
+                        </span>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {/* Combat log */}
+            <div ref={logRef} className="flex-1 overflow-y-auto p-3 space-y-1 text-xs">
+              {visibleEvents.map((evt) => (
+                <div
+                  key={evt.id}
+                  className={`leading-relaxed ${EVENT_COLORS[evt.event_type] ?? 'text-gray-300'}`}
+                >
+                  {evt.event_type === 'round_start' && evt.round_number > 0 ? (
+                    <div className="border-t border-gray-700 pt-1 mt-1">{`${EVENT_EMOJIS[evt.event_type] ?? ''} ${evt.description}`}</div>
+                  ) : (
+                    `${EVENT_EMOJIS[evt.event_type] ?? ''} ${evt.description}`
+                  )}
+                </div>
+              ))}
+            </div>
+            </>
+          )}
+        </div>
+
+        {/* Right: Grid + controls */}
+        <div className="flex flex-col flex-1 overflow-auto p-4 gap-3 min-h-0">
+          {!run ? (
+            mapData && (
+              <div className="overflow-auto border border-gray-700 rounded">
+                <canvas ref={canvasRef} />
+              </div>
+            )
           ) : (
             <>
               {/* Toolbar: nav buttons + round scrubber + zoom */}

@@ -45,7 +45,7 @@ The app will be available at http://localhost:5173
 Copy `.env.example` to `.env` to override defaults:
 
 ```
-DATABASE_URL=sqlite:///./dnd_sim.db
+DATABASE_URL=sqlite:///./backend/dnd_sim.db
 DEBUG=true
 ```
 

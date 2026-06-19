@@ -456,9 +456,6 @@ class CombatRunner:
                 target.current_hp = 0
                 target.is_dead = True
                 result += f" {target.name} is dead!"
-                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
-                                "death", f"{target.name} has died.",
-                                {"victim_id": target.id, "victim_name": target.name})
         else:
             fumble_note = "FUMBLE! " if fumble else ""
             result = (f"{fumble_note}{actor.name} misses {target.name} with {mode_label} {weapon_name} "
@@ -483,6 +480,10 @@ class CombatRunner:
                             "target_hp": target.current_hp,
                             "target_dead": target.is_dead,
                         })
+        if hit and target.is_dead:
+            self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                            "death", f"{target.name} has died.",
+                            {"victim_id": target.id, "victim_name": target.name})
         actor.action_used = True
 
     def _apply_spell(
