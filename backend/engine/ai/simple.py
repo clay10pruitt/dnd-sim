@@ -21,76 +21,39 @@ class SimpleAI(BaseAI):
     def __init__(self, random_targets: bool = False) -> None:
         self.random_targets = random_targets
 
+    def _pick_target(
+        self,
+        actor: "CreatureState",
+        state: "CombatState",
+    ) -> "CreatureState":
+        enemies = state.living_enemies_of(actor)
+        if self.random_targets:
+            return random.choice(enemies)
+        return super()._pick_target(actor, state)
+
     def decide_turn(
         self,
         actor: "CreatureState",
         state: "CombatState",
     ) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
-        enemies = state.living_enemies_of(actor)
 
-        if not enemies:
+        if not state.living_enemies_of(actor):
+            return [{"type": "skip"}]
+
+        target = self._refresh_target(actor, state)
+        if target is None:
             return [{"type": "skip"}]
 
         grid = state.grid
 
-        # Pick target: random (difficulty 1) or closest / lowest HP (difficulty 2).
-        if self.random_targets:
-            target = random.choice(enemies)
-        else:
-            target = min(
-                enemies,
-                key=lambda e: (grid.distance(actor.position, e.position), e.current_hp),
-            )
-
         # Move toward target if not already adjacent
         if not grid.adjacent(actor.position, target.position):
-            occupied = {c.position for c in state.all_living() if c.id != actor.id}
-            reachable = grid.reachable_cells(
-                actor.position,
-                actor.movement_remaining,
-                occupied=occupied,
-            )
-            # Find the cell adjacent to the target that we can reach and is closest
-            best_dest = None
-            best_cost = float("inf")
-            for nx, ny, _ in grid.neighbors(*target.position):
-                cell = (nx, ny)
-                if cell in reachable and reachable[cell] < best_cost:
-                    best_dest = cell
-                    best_cost = reachable[cell]
-
-            # Fallback: no adjacent cell reachable this turn (e.g. hallway clogged).
-            # Use a wall-aware A* path (ignoring creature occupancy) to find the true
-            # route, then follow it as far as the movement budget allows.
-            if best_dest is None and reachable:
-                guide = grid.find_path(actor.position, target.position, occupied=set())
-                if guide and len(guide) > 1:
-                    for step in reversed(guide[1:]):
-                        if step in reachable:
-                            best_dest = step
-                            best_cost = reachable[step]
-                            break
-                # Last resort: wall-aware reverse Dijkstra from target (ignoring creature occupancy)
-                if best_dest is None:
-                    dist_from_target = grid.reachable_cells(
-                        target.position, max_movement=1000, occupied=set()
-                    )
-                    best_dest = min(
-                        reachable, key=lambda c: dist_from_target.get(c, float("inf"))
-                    )
-                    best_cost = reachable[best_dest]
-
-            if best_dest:
-                actions.append({
-                    "type": "move",
-                    "destination": best_dest,
-                    "cost": best_cost,
-                })
+            move = self._choose_move(actor, target, state)
+            if move:
+                actions.append(move)
 
         # Attack the target — prefer ranged if we couldn't reach melee range.
-        # Skip the attack entirely if we are not adjacent AND have no line of sight
-        # (a blocked ranged shot would be rejected by the engine anyway).
         is_adjacent = grid.adjacent(actor.position, target.position)
         has_los = grid.has_line_of_sight(actor.position, target.position)
         if is_adjacent or has_los:

@@ -4,8 +4,8 @@ Tactical AI: priority-driven, survivability-aware combat decisions.
 Difficulty 3 (Tactical):
   - Survivability metric adjusts aggression: low HP → prefer ranged, very low → flee
   - Target priority: finish near-dead enemies first, then closest/lowest-HP
-  - Wall-aware movement: A* guide path routes around obstacles when gap is clogged
-  - Proactive flanking: approach from the side opposite engaging allies (within 4 cells)
+  - Wall-aware movement via _choose_move (BaseAI): candidate pool with bypass discovery
+  - Proactive flanking: flanking cells injected as extra candidates into _choose_move
 
 Difficulty 4 (Legendary):
   - All of difficulty 3 plus:
@@ -14,7 +14,6 @@ Difficulty 4 (Legendary):
 """
 from __future__ import annotations
 
-from statistics import mean
 from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
@@ -22,25 +21,6 @@ from engine.ai.simple import _choose_attack, _choose_bonus_action
 
 if TYPE_CHECKING:
     from engine.combat import CombatState, CreatureState
-
-
-# ---------------------------------------------------------------------------
-# Survivability metric
-# ---------------------------------------------------------------------------
-
-def _compute_survivability(actor: "CreatureState", allies_and_self: list["CreatureState"]) -> float:
-    """
-    Score from 0.0 (near death) to 1.0 (full health).
-
-    Combines:
-      - personal HP ratio (weight 0.7): how much of own HP remains
-      - relative HP ratio (weight 0.3): own HP vs. average team max HP
-        (creatures with lower base HP are effectively fragile even at full health)
-    """
-    hp_ratio = actor.current_hp / actor.max_hp
-    avg_team_max = mean(a.max_hp for a in allies_and_self) if allies_and_self else actor.max_hp
-    relative = min(actor.current_hp / avg_team_max, 1.0)
-    return 0.7 * hp_ratio + 0.3 * relative
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +61,6 @@ def _expected_damage(actor: "CreatureState") -> float:
 # ---------------------------------------------------------------------------
 
 # Allies within this many cells of the target are considered "engaging" it
-# for proactive flanking purposes.
 _FLANK_RADIUS = 4
 
 
@@ -95,9 +74,6 @@ def _is_flanking_cell(
 
     Computed via dot product of the two direction vectors from enemy outward —
     a negative dot product means the vectors point in opposite directions.
-
-    `ally_ref` may be a float tuple (e.g. a centroid of several allies) or an
-    integer position; both are handled correctly.
     """
     dx1 = cell[0] - enemy_pos[0]
     dy1 = cell[1] - enemy_pos[1]
@@ -123,6 +99,24 @@ class TacticalAI(BaseAI):
     def __init__(self, difficulty: int = 3) -> None:
         self.difficulty = difficulty
 
+    # ------------------------------------------------------------------
+    # Target selection (overrides BaseAI._pick_target)
+    # ------------------------------------------------------------------
+
+    def _pick_target(
+        self,
+        actor: "CreatureState",
+        state: "CombatState",
+    ) -> "CreatureState":
+        """Delegate to the full tactical target priority logic."""
+        enemies = state.living_enemies_of(actor)
+        allies = state.living_allies_of(actor)
+        return self._select_target(actor, enemies, allies, state)
+
+    # ------------------------------------------------------------------
+    # Main turn logic
+    # ------------------------------------------------------------------
+
     def decide_turn(
         self,
         actor: "CreatureState",
@@ -136,7 +130,7 @@ class TacticalAI(BaseAI):
             return [{"type": "skip"}]
 
         allies_and_self = allies + [actor]
-        survivability = _compute_survivability(actor, allies_and_self)
+        survivability = self._compute_survivability(actor, allies_and_self)
 
         # --- Flee when critically low ---
         if survivability < 0.3:
@@ -146,27 +140,27 @@ class TacticalAI(BaseAI):
 
         prefer_ranged = survivability < 0.6
 
-        # --- Select priority target ---
-        target = self._select_target(actor, enemies, allies, state)
+        # --- Target ---
+        target = self._refresh_target(actor, state)
+        if target is None:
+            return [{"type": "skip"}]
 
         # --- Move ---
         grid = state.grid
         is_adjacent = grid.adjacent(actor.position, target.position)
         if not is_adjacent:
-            move = self._select_move(actor, target, allies, state, prefer_ranged)
+            flank_candidates = self._get_flank_candidates(actor, target, allies, state)
+            move = self._choose_move(actor, target, state, extra_candidates=flank_candidates)
             if move:
                 actions.append(move)
 
         # --- Attack ---
-        # Re-check adjacency after any planned move (the engine applies moves
-        # before subsequent actions, so we check current position here for
-        # the attack-type selection heuristic; the engine re-validates range).
         is_adjacent = grid.adjacent(actor.position, target.position)
         has_los = grid.has_line_of_sight(actor.position, target.position)
 
         if is_adjacent or has_los:
-            # When prefer_ranged, pass adjacent=False so the weapon chooser
-            # prefers a ranged weapon. If none exists, it falls back to melee.
+            # Pass adjacent=False when prefer_ranged so the weapon chooser
+            # selects a ranged weapon if one exists.
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
             if attack:
@@ -188,7 +182,7 @@ class TacticalAI(BaseAI):
         return actions if actions else [{"type": "skip"}]
 
     # ------------------------------------------------------------------
-    # Target selection
+    # Target selection priority
     # ------------------------------------------------------------------
 
     def _select_target(
@@ -202,7 +196,6 @@ class TacticalAI(BaseAI):
         expected_dmg = _expected_damage(actor)
 
         # Priority 1: finish off near-dead enemies (≤25% HP and within expected damage range).
-        # The 1.5× buffer accounts for higher-than-average damage rolls.
         near_dead = [
             e for e in enemies
             if e.current_hp / e.max_hp <= 0.25 and e.current_hp <= expected_dmg * 1.5
@@ -246,101 +239,43 @@ class TacticalAI(BaseAI):
         return min(enemies, key=lambda e: (grid.distance(actor.position, e.position), e.current_hp))
 
     # ------------------------------------------------------------------
-    # Movement selection
+    # Flanking candidates (injected into _choose_move as extra_candidates)
     # ------------------------------------------------------------------
 
-    def _select_move(
+    def _get_flank_candidates(
         self,
         actor: "CreatureState",
         target: "CreatureState",
         allies: list["CreatureState"],
         state: "CombatState",
-        prefer_ranged: bool,
-    ) -> dict[str, Any] | None:
+    ) -> list[tuple[tuple[int, int], float]]:
+        """
+        Return reachable flanking cells as (cell, cost) pairs for injection into
+        _choose_move.  Only computed at difficulty 3+ when allies are engaging.
+        """
+        if self.difficulty < 3 or not allies:
+            return []
+
         grid = state.grid
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
-        reachable = grid.reachable_cells(
-            actor.position, actor.movement_remaining, occupied=occupied
-        )
-        if not reachable:
-            return None
+        reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
 
-        # --- Guarded: maintain ranged distance (ideal ~3 cells from target) ---
-        if prefer_ranged:
-            current_dist = grid.distance(actor.position, target.position)
-            if current_dist <= 1:
-                # Back away from the enemy
-                best = max(
-                    reachable.keys(),
-                    key=lambda c: (grid.distance(c, target.position), -reachable[c]),
-                    default=None,
-                )
-            else:
-                # Already at range — move to ideal ranged spot (~3 cells away)
-                best = min(
-                    reachable.keys(),
-                    key=lambda c: abs(grid.distance(c, target.position) - 3),
-                    default=None,
-                )
-            if best and best != actor.position:
-                return {"type": "move", "destination": best, "cost": reachable[best]}
-            return None
+        engaging = [
+            a for a in allies
+            if grid.distance(a.position, target.position) <= _FLANK_RADIUS
+        ]
+        if not engaging:
+            return []
 
-        # --- Difficulty 3+: proactive flanking ---
-        # Consider any ally within FLANK_RADIUS cells as "engaging" the target.
-        # Use the centroid of those allies as the reference approach direction and
-        # approach from the opposite side — even before anyone is adjacent.
-        if self.difficulty >= 3 and allies:
-            engaging = [
-                a for a in allies
-                if grid.distance(a.position, target.position) <= _FLANK_RADIUS
-            ]
-            if engaging:
-                avg_x = sum(a.position[0] for a in engaging) / len(engaging)
-                avg_y = sum(a.position[1] for a in engaging) / len(engaging)
-                flank_cells = [
-                    (nx, ny)
-                    for nx, ny, _ in grid.neighbors(*target.position)
-                    if (nx, ny) in reachable
-                    and _is_flanking_cell((nx, ny), target.position, (avg_x, avg_y))
-                ]
-                if flank_cells:
-                    best = min(flank_cells, key=lambda c: reachable[c])
-                    return {"type": "move", "destination": best, "cost": reachable[best]}
+        avg_x = sum(a.position[0] for a in engaging) / len(engaging)
+        avg_y = sum(a.position[1] for a in engaging) / len(engaging)
 
-        # --- Standard: best adjacent cell to target ---
-        best_dest: tuple[int, int] | None = None
-        best_cost = float("inf")
-        for nx, ny, _ in grid.neighbors(*target.position):
-            cell = (nx, ny)
-            if cell in reachable and reachable[cell] < best_cost:
-                best_dest = cell
-                best_cost = reachable[cell]
-
-        # Fallback: no adjacent cell reachable this turn (e.g. hallway clogged).
-        # Use a wall-aware A* path (ignoring creature occupancy) to find the true
-        # route, then follow it as far as the movement budget allows.
-        if best_dest is None and reachable:
-            guide = grid.find_path(actor.position, target.position, occupied=set())
-            if guide and len(guide) > 1:
-                for step in reversed(guide[1:]):
-                    if step in reachable:
-                        best_dest = step
-                        best_cost = reachable[step]
-                        break
-            # Last resort: wall-aware reverse Dijkstra from target (ignoring creature occupancy)
-            if best_dest is None:
-                dist_from_target = grid.reachable_cells(
-                    target.position, max_movement=1000, occupied=set()
-                )
-                best_dest = min(
-                    reachable, key=lambda c: dist_from_target.get(c, float("inf"))
-                )
-                best_cost = reachable[best_dest]
-
-        if best_dest and best_dest != actor.position:
-            return {"type": "move", "destination": best_dest, "cost": best_cost}
-        return None
+        return [
+            ((nx, ny), reachable[(nx, ny)])
+            for nx, ny, _ in grid.neighbors(*target.position)
+            if (nx, ny) in reachable
+            and _is_flanking_cell((nx, ny), target.position, (avg_x, avg_y))
+        ]
 
     # ------------------------------------------------------------------
     # Flee

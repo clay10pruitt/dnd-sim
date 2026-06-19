@@ -74,12 +74,11 @@ class Full5eAI(BaseAI):
 
         # --- Standard: move + attack ---
         grid = state.grid
-        target = min(
-            enemies,
-            key=lambda e: (grid.distance(actor.position, e.position), e.current_hp),
-        )
+        target = self._refresh_target(actor, state)
+        if target is None:
+            return [{"type": "skip"}]
         if not grid.adjacent(actor.position, target.position):
-            move = self._best_move_toward(actor, target, state)
+            move = self._choose_move(actor, target, state)
             if move:
                 actions.append(move)
 
@@ -194,32 +193,6 @@ class Full5eAI(BaseAI):
             # Action Surge: grants an extra action — we signal this to the engine
             if "action surge" in fname:
                 return [{"type": "use_feature", "feature": feature, "grants": "extra_action"}]
-        return None
-
-    def _best_move_toward(
-        self,
-        actor: "CreatureState",
-        target: "CreatureState",
-        state: "CombatState",
-    ) -> dict[str, Any] | None:
-        grid = state.grid
-        occupied = {c.position for c in state.all_living() if c.id != actor.id}
-        reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
-        best_dest = None
-        best_cost = float("inf")
-        for nx, ny, _ in grid.neighbors(*target.position):
-            cell = (nx, ny)
-            if cell in reachable and reachable[cell] < best_cost:
-                best_dest = cell
-                best_cost = reachable[cell]
-        # Fallback: if no adjacent cell is reachable this turn, move as
-        # close to the target as possible within current movement range.
-        if best_dest is None and reachable:
-            best_dest = min(reachable, key=lambda c: grid.distance(c, target.position))
-            best_cost = reachable[best_dest]
-
-        if best_dest:
-            return {"type": "move", "destination": best_dest, "cost": best_cost}
         return None
 
     def _multiattack_count(self, actor: "CreatureState") -> int:
