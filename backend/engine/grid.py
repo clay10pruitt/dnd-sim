@@ -219,3 +219,50 @@ class GridMap:
     def adjacent(self, a: tuple[int, int], b: tuple[int, int]) -> bool:
         """True if a and b are in melee range (adjacent or same cell)."""
         return self.distance(a, b) <= 1
+
+    def has_line_of_sight(self, a: tuple[int, int], b: tuple[int, int]) -> bool:
+        """
+        Return True if there is an unobstructed line of sight between cells a and b.
+
+        Uses Bresenham's line algorithm to visit every cell the ray between the
+        two cell-centres passes through.  A blocking cell anywhere along the ray
+        (excluding the source cell a itself) breaks LOS.  The destination cell b
+        is not checked — the target creature occupies it, not a wall.
+        """
+        if a == b:
+            return True
+
+        x0, y0 = a
+        x1, y1 = b
+        dx = abs(x1 - x0)
+        dy = abs(y1 - y0)
+        sx = 1 if x1 > x0 else -1
+        sy = 1 if y1 > y0 else -1
+        x, y = x0, y0
+        err = dx - dy
+
+        while (x, y) != (x1, y1):
+            e2 = 2 * err
+            moved_x = moved_y = False
+            if e2 > -dy:
+                err -= dy
+                x += sx
+                moved_x = True
+            if e2 < dx:
+                err += dx
+                y += sy
+                moved_y = True
+
+            if (x, y) == (x1, y1):
+                break
+
+            # On a pure diagonal step both axes advanced simultaneously.
+            # Check the two "corner" cells to catch walls that clip a diagonal ray.
+            if moved_x and moved_y:
+                if (x - sx, y) in self.blocked or (x, y - sy) in self.blocked:
+                    return False
+
+            if (x, y) in self.blocked:
+                return False
+
+        return True

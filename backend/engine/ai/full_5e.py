@@ -84,7 +84,8 @@ class Full5eAI(BaseAI):
                 actions.append(move)
 
         is_adjacent = grid.adjacent(actor.position, target.position)
-        attack = _choose_attack(actor, adjacent=is_adjacent)
+        has_los = grid.has_line_of_sight(actor.position, target.position)
+        attack = _choose_attack(actor, adjacent=is_adjacent) if (is_adjacent or has_los) else None
         if attack:
             actions.append({"type": "attack", "target_id": target.id, "attack": attack})
 

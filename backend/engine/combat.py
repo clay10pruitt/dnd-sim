@@ -351,12 +351,20 @@ class CombatRunner:
         if cost > actor.movement_remaining:
             return
         old_pos = actor.position
+
+        # Compute the actual A* path for faithful trail visualisation in the UI.
+        occupied = {c.position for c in state.all_living() if c.id != actor.id}
+        path = state.grid.find_path(old_pos, dest, occupied=occupied)
+        if not path:
+            path = [old_pos, dest]
+
         actor.position = dest
         actor.movement_remaining -= cost
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                         "move",
                         f"{actor.name} moves from {_cell_label(old_pos)} to {_cell_label(dest)} ({int(cost * 5)}ft).",
-                        {"from": list(old_pos), "to": list(dest), "cost_cells": cost})
+                        {"from": list(old_pos), "to": list(dest), "cost_cells": cost,
+                         "path": [list(p) for p in path]})
 
     def _apply_attack(
         self,
@@ -382,6 +390,15 @@ class CombatRunner:
                             f"{actor.name} cannot reach {target.name} "
                             f"({_cell_label(actor.position)} → {_cell_label(target.position)}).",
                             {"reason": "out_of_melee_range"})
+            return
+
+        # Enforce line of sight: ranged attacks cannot pass through blocking terrain
+        if not _is_melee_attack(attack_info) and \
+                not state.grid.has_line_of_sight(actor.position, target.position):
+            self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                            "skip",
+                            f"{actor.name}'s ranged attack at {target.name} is blocked by terrain.",
+                            {"reason": "no_line_of_sight"})
             return
         attack_bonus, damage_dice, damage_type = self._resolve_attack_stats(actor, attack_info)
         weapon_name = self._attack_name(attack_info)
