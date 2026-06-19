@@ -62,15 +62,19 @@ class SimpleAI(BaseAI):
                     "cost": best_cost,
                 })
 
-        # Attack the target — prefer ranged if we couldn't reach melee range
+        # Attack the target — prefer ranged if we couldn't reach melee range.
+        # Skip the attack entirely if we are not adjacent AND have no line of sight
+        # (a blocked ranged shot would be rejected by the engine anyway).
         is_adjacent = grid.adjacent(actor.position, target.position)
-        attack = _choose_attack(actor, adjacent=is_adjacent)
-        if attack:
-            actions.append({
-                "type": "attack",
-                "target_id": target.id,
-                "attack": attack,
-            })
+        has_los = grid.has_line_of_sight(actor.position, target.position)
+        if is_adjacent or has_los:
+            attack = _choose_attack(actor, adjacent=is_adjacent)
+            if attack:
+                actions.append({
+                    "type": "attack",
+                    "target_id": target.id,
+                    "attack": attack,
+                })
 
         # Use a bonus action if available
         ba = _choose_bonus_action(actor)
