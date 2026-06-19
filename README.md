@@ -1,5 +1,7 @@
 # D&D Combat Simulator
 
+[![CI](https://github.com/clay10pruitt/dnd-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/clay10pruitt/dnd-sim/actions/workflows/ci.yml)
+
 A full-stack D&D 5E combat simulation web app.
 
 ## Quick Start
@@ -26,6 +28,15 @@ npm run dev
 ```
 
 The app will be available at http://localhost:5173
+
+### Tests
+
+```bash
+cd backend
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest
+```
 
 ---
 

@@ -13,17 +13,17 @@ Creates:
   - 4 Encounters with creature placements
 """
 import argparse
+import os
 import random
 import sys
-import os
 
 # Ensure the backend package root is on the path when run directly
 sys.path.insert(0, os.path.dirname(__file__))
 
-from database import SessionLocal, Base, engine
+from database import Base, SessionLocal, engine
 from models.creature import Creature
-from models.map import Map, MapObject, TerrainCell
 from models.encounter import Encounter, EncounterCreature
+from models.map import Map, MapObject, TerrainCell
 
 Base.metadata.create_all(bind=engine)
 
@@ -533,7 +533,7 @@ def _seed(db):
     print(f"  Created: Map '{dungeon_corridors.name}' (id={dungeon_corridors.id})")
     print(f"  Created: Map '{chaotic_cavern.name}' (id={chaotic_cavern.id})")
     print(f"  Created: Map '{open_field.name}' (id={open_field.id})")
-    print(f"  Created: Encounters — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
+    print("  Created: Encounters — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
 
 
 if __name__ == "__main__":

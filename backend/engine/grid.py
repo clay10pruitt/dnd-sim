@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import heapq
 from dataclasses import dataclass, field
-from typing import Optional
 
 
 @dataclass(order=True)
@@ -23,7 +22,7 @@ class _Node:
     g: float = field(compare=False)
     x: int = field(compare=False)
     y: int = field(compare=False)
-    parent: Optional["_Node"] = field(compare=False, default=None)
+    parent: _Node | None = field(compare=False, default=None)
 
 
 class GridMap:
@@ -47,7 +46,7 @@ class GridMap:
         self.strict_diagonals = strict_diagonals
 
     @classmethod
-    def from_map_model(cls, map_model, strict_diagonals: bool = False) -> "GridMap":
+    def from_map_model(cls, map_model, strict_diagonals: bool = False) -> GridMap:
         """Build a GridMap from a SQLAlchemy Map ORM instance."""
         blocked: set[tuple[int, int]] = set()
         difficult: set[tuple[int, int]] = set()
@@ -105,8 +104,8 @@ class GridMap:
         self,
         start: tuple[int, int],
         goal: tuple[int, int],
-        occupied: Optional[set[tuple[int, int]]] = None,
-        max_movement: Optional[float] = None,
+        occupied: set[tuple[int, int]] | None = None,
+        max_movement: float | None = None,
     ) -> list[tuple[int, int]]:
         """
         A* from start to goal.
@@ -168,7 +167,7 @@ class GridMap:
         self,
         start: tuple[int, int],
         max_movement: float,
-        occupied: Optional[set[tuple[int, int]]] = None,
+        occupied: set[tuple[int, int]] | None = None,
     ) -> dict[tuple[int, int], float]:
         """
         Dijkstra flood-fill: return all cells reachable from start within
@@ -205,7 +204,7 @@ class GridMap:
     @staticmethod
     def _reconstruct(node: _Node) -> list[tuple[int, int]]:
         path = []
-        current: Optional[_Node] = node
+        current: _Node | None = node
         while current is not None:
             path.append((current.x, current.y))
             current = current.parent

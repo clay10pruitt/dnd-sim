@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
-from sqlalchemy import Boolean, Column, Integer, JSON, String, Text
+from sqlalchemy import JSON, Boolean, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database import Base
@@ -38,73 +37,73 @@ class Creature(Base):
     proficiency_bonus: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
 
     # --- Shared: Saving Throw Proficiencies (list of ability names) ---
-    saving_throw_proficiencies: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
+    saving_throw_proficiencies: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
 
     # --- Shared: Skill Proficiencies ---
     # {"acrobatics": "proficient"|"expert"|null, ...}
-    skill_proficiencies: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=dict)
+    skill_proficiencies: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
 
     # --- Shared: Reactions, Bonus Actions ---
     # List of {name, description, uses_per_rest, current_uses, action_type}
-    reactions: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
-    bonus_actions: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
+    reactions: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    bonus_actions: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
 
     # --- Shared: Condition Immunities & Damage Resistances ---
-    condition_immunities: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
-    damage_resistances: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
-    damage_immunities: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
-    damage_vulnerabilities: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
+    condition_immunities: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    damage_resistances: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    damage_immunities: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    damage_vulnerabilities: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
 
     # --- Shared: Senses & Languages ---
-    senses: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=dict)
-    languages: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
+    senses: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    languages: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
 
     # =========================================================================
     # PC-only fields (null for monsters)
     # =========================================================================
-    pc_class: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    pc_subclass: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    level: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    race: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    background: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    alignment: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    personality_traits: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    ideals: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    bonds: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    flaws: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    pc_class: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    pc_subclass: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    race: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    background: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    alignment: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    personality_traits: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ideals: Mapped[str | None] = mapped_column(Text, nullable=True)
+    bonds: Mapped[str | None] = mapped_column(Text, nullable=True)
+    flaws: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Spell slots: {"1": {"max": 4, "current": 4}, "2": {...}, ...}
-    spell_slots: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    spell_slots: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     # Spell list: list of spell names/objects
-    spell_list: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    spell_list: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     # Equipment: list of {name, type, equipped, properties...}
-    equipment: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    equipment: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     # Class features: list of {name, description, action_type, uses_per_rest, current_uses}
-    class_features: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    class_features: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     # Inspiration, Exhaustion
-    inspiration: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=False)
-    exhaustion_level: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=0)
+    inspiration: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    exhaustion_level: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
 
     # =========================================================================
     # Monster-only fields (null for PCs)
     # =========================================================================
-    challenge_rating: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
-    experience_points: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    creature_size: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # Tiny/Small/Medium/etc.
-    creature_subtype: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)  # e.g. "humanoid (goblinoid)"
+    challenge_rating: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    experience_points: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    creature_size: Mapped[str | None] = mapped_column(String(20), nullable=True)  # Tiny/Small/Medium/etc.
+    creature_subtype: Mapped[str | None] = mapped_column(String(100), nullable=True)  # e.g. "humanoid (goblinoid)"
 
     # Actions: list of {name, description, attack_bonus, damage_dice, damage_type, range, save_dc, save_ability}
-    actions: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    actions: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     # Legendary Actions: {actions_per_round, list of {name, cost, description}}
-    legendary_actions: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    legendary_actions: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     # Traits: list of {name, description}
-    traits: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    traits: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     # Hit dice string, e.g. "2d8+2"
-    hit_dice: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    hit_dice: Mapped[str | None] = mapped_column(String(20), nullable=True)

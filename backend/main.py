@@ -6,12 +6,12 @@ import tempfile
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from config import settings
-from database import Base, engine
 import models  # ensure all models are registered before create_all
 from api.creatures import router as creatures_router
-from api.maps import router as maps_router
 from api.encounters import router as encounters_router
+from api.maps import router as maps_router
+from config import settings
+from database import Base, engine
 
 # ---------------------------------------------------------------------------
 # Logging

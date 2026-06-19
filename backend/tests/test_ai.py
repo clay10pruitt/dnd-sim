@@ -1,0 +1,130 @@
+from engine.ai.simple import SimpleAI, _action_available, _choose_attack
+from engine.ai.tactical import TacticalAI, _is_flanking_cell
+from engine.combat import CombatState
+from engine.grid import GridMap
+from tests.conftest import make_creature_raw, make_creature_state
+
+
+class TestActionAvailable:
+    def test_unlimited_use_action_always_available(self):
+        actor = make_creature_state(1)
+        assert _action_available({"name": "Cunning Action"}, actor)
+
+    def test_limited_use_respects_current_uses(self):
+        actor = make_creature_state(1)
+        action = {"name": "Action Surge", "uses_per_rest": 1, "current_uses": 1}
+        assert not _action_available(action, actor)
+
+    def test_limited_use_available_when_uses_remain(self):
+        actor = make_creature_state(1)
+        action = {"name": "Action Surge", "uses_per_rest": 1, "current_uses": 0}
+        assert _action_available(action, actor)
+
+
+class TestChooseAttack:
+    def test_prefers_melee_when_adjacent(self):
+        raw = make_creature_raw(equipment=[
+            {"name": "Sword", "type": "weapon", "equipped": True, "damage_dice": "1d8"},
+            {"name": "Bow", "type": "weapon", "equipped": True, "ranged": True, "damage_dice": "1d6"},
+        ])
+        actor = make_creature_state(1, raw=raw)
+        attack = _choose_attack(actor, adjacent=True)
+        assert attack["weapon"]["name"] == "Sword"
+
+    def test_prefers_ranged_when_not_adjacent(self):
+        raw = make_creature_raw(equipment=[
+            {"name": "Sword", "type": "weapon", "equipped": True, "damage_dice": "1d8"},
+            {"name": "Bow", "type": "weapon", "equipped": True, "ranged": True, "damage_dice": "1d6"},
+        ])
+        actor = make_creature_state(1, raw=raw)
+        attack = _choose_attack(actor, adjacent=False)
+        assert attack["weapon"]["name"] == "Bow"
+
+
+class TestBaseAIRefreshTarget:
+    def test_picks_adjacent_wounded_enemy(self):
+        grid = GridMap(10, 10, set(), set())
+        actor = make_creature_state(1, team="heroes", position=(5, 5))
+        healthy = make_creature_state(2, team="monsters", position=(6, 5))
+        wounded = make_creature_state(3, team="monsters", position=(5, 6), current_hp=5)
+        state = CombatState(grid=grid, creatures=[actor, healthy, wounded])
+        ai = SimpleAI()
+        target = ai._refresh_target(actor, state)
+        assert target is not None
+        assert target.id == wounded.id
+
+    def test_reactive_aggression_targets_last_attacker(self):
+        grid = GridMap(10, 10, set(), set())
+        actor = make_creature_state(1, team="heroes", position=(5, 5), last_attacker_id=3)
+        other = make_creature_state(2, team="monsters", position=(6, 5))
+        attacker = make_creature_state(3, team="monsters", position=(8, 5))
+        state = CombatState(grid=grid, creatures=[actor, other, attacker])
+        ai = SimpleAI()
+        target = ai._refresh_target(actor, state)
+        assert target is not None
+        assert target.id == attacker.id
+
+
+class TestTacticalAI:
+    def test_refresh_target_uses_threat_scoring(self):
+        grid = GridMap(10, 10, set(), set())
+        actor = make_creature_state(1, team="heroes", position=(5, 5))
+        enemy_a = make_creature_state(2, team="monsters", position=(6, 5))
+        enemy_b = make_creature_state(3, team="monsters", position=(4, 5))
+        state = CombatState(grid=grid, creatures=[actor, enemy_a, enemy_b], round_number=1)
+        state.threat.record_damage(enemy_b.id, actor.id, 30)
+        ai = TacticalAI()
+        target = ai._refresh_target(actor, state)
+        assert target is not None
+        # Same distance; enemy who dealt more damage should be prioritized
+        assert target.id == enemy_b.id
+
+    def test_has_spell_slot(self):
+        raw = make_creature_raw(spell_slots={"1": {"max": 4, "current": 2}, "2": {"max": 2, "current": 0}})
+        actor = make_creature_state(1, raw=raw)
+        actor.raw.spell_slots = {"1": {"current": 2}, "2": {"current": 0}}
+        ai = TacticalAI()
+        assert ai._has_spell_slot(actor, 1)
+        assert not ai._has_spell_slot(actor, 2)
+
+    def test_try_damage_spell_picks_highest_level(self):
+        raw = make_creature_raw(spell_list=[
+            {"name": "Bolt", "level": 0, "damage_dice": "1d10"},
+            {"name": "Fireball", "level": 3, "damage_dice": "8d6"},
+            {"name": "Missile", "level": 1, "damage_dice": "3d4+3"},
+        ])
+        actor = make_creature_state(1, raw=raw)
+        actor.raw.spell_slots = {"1": {"current": 1}, "3": {"current": 1}}
+        target = make_creature_state(2, team="monsters", position=(6, 5))
+        ai = TacticalAI()
+        result = ai._try_damage_spell(actor, target)
+        assert result is not None
+        assert result[0]["spell"]["name"] == "Fireball"
+
+    def test_try_heal_targets_most_wounded_ally(self):
+        raw = make_creature_raw(spell_list=[
+            {"name": "Cure Wounds", "level": 1, "healing": True},
+        ])
+        actor = make_creature_state(1, team="heroes", position=(5, 5), raw=raw)
+        actor.raw.spell_slots = {"1": {"current": 1}}
+        ally_ok = make_creature_state(2, team="heroes", position=(5, 6), current_hp=30)
+        ally_bad = make_creature_state(3, team="heroes", position=(6, 5), current_hp=5)
+        ai = TacticalAI()
+        heal = ai._try_heal(actor, [ally_ok, ally_bad])
+        assert heal is not None
+        assert heal["target_id"] == ally_bad.id
+
+    def test_multiattack_count_from_trait(self):
+        raw = make_creature_raw(traits=[
+            {"name": "Multiattack", "description": "The creature makes two attacks."},
+        ])
+        actor = make_creature_state(1, raw=raw)
+        assert TacticalAI()._multiattack_count(actor) == 2
+
+
+class TestFlankingCell:
+    def test_opposite_sides_flank(self):
+        assert _is_flanking_cell((4, 5), (5, 5), (6, 5))
+
+    def test_same_side_does_not_flank(self):
+        assert not _is_flanking_cell((4, 5), (5, 5), (4, 6))

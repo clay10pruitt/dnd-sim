@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 class SimpleAI(BaseAI):
     def decide_turn(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
+        actor: CreatureState,
+        state: CombatState,
     ) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
 
@@ -60,7 +60,7 @@ class SimpleAI(BaseAI):
         return actions
 
 
-def _choose_attack(actor: "CreatureState", adjacent: bool = True) -> dict[str, Any] | None:
+def _choose_attack(actor: CreatureState, adjacent: bool = True) -> dict[str, Any] | None:
     """Return the best available attack for this creature.
 
     When adjacent=False (target is out of melee reach), ranged weapons are
@@ -104,7 +104,7 @@ def _choose_attack(actor: "CreatureState", adjacent: bool = True) -> dict[str, A
     return {"source": "unarmed"}
 
 
-def _choose_bonus_action(actor: "CreatureState") -> dict[str, Any] | None:
+def _choose_bonus_action(actor: CreatureState) -> dict[str, Any] | None:
     """Return a usable bonus action, if any."""
     bonus_actions = actor.raw.bonus_actions or []
     for ba in bonus_actions:
@@ -113,7 +113,7 @@ def _choose_bonus_action(actor: "CreatureState") -> dict[str, Any] | None:
     return None
 
 
-def _action_available(action: dict[str, Any], actor: "CreatureState") -> bool:
+def _action_available(action: dict[str, Any], actor: CreatureState) -> bool:
     uses_per_rest = action.get("uses_per_rest")
     current_uses = action.get("current_uses", 0)
     if uses_per_rest is None:

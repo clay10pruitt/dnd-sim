@@ -59,8 +59,8 @@ class TacticalAI(BaseAI):
 
     def decide_turn(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
+        actor: CreatureState,
+        state: CombatState,
     ) -> list[dict[str, Any]]:
         enemies = state.living_enemies_of(actor)
         if not enemies:
@@ -134,8 +134,8 @@ class TacticalAI(BaseAI):
 
     def _try_heal(
         self,
-        actor: "CreatureState",
-        allies: list["CreatureState"],
+        actor: CreatureState,
+        allies: list[CreatureState],
     ) -> dict[str, Any] | None:
         """Cast a healing spell on the most wounded ally (below 50% HP)."""
         if not actor.raw.spell_list:
@@ -151,8 +151,8 @@ class TacticalAI(BaseAI):
 
     def _try_control_spell(
         self,
-        actor: "CreatureState",
-        enemies: list["CreatureState"],
+        actor: CreatureState,
+        enemies: list[CreatureState],
     ) -> list[dict[str, Any]] | None:
         """Cast an AoE control spell when facing 2+ enemies."""
         if len(enemies) < 2 or not actor.raw.spell_list:
@@ -164,8 +164,8 @@ class TacticalAI(BaseAI):
 
     def _try_damage_spell(
         self,
-        actor: "CreatureState",
-        target: "CreatureState",
+        actor: CreatureState,
+        target: CreatureState,
     ) -> list[dict[str, Any]] | None:
         """Cast the highest-level available damage spell at the threat target.
 
@@ -185,7 +185,7 @@ class TacticalAI(BaseAI):
 
     def _try_class_feature(
         self,
-        actor: "CreatureState",
+        actor: CreatureState,
     ) -> list[dict[str, Any]] | None:
         """Use a triggered class feature such as Action Surge."""
         if not actor.raw.class_features:
@@ -197,7 +197,7 @@ class TacticalAI(BaseAI):
                 return [{"type": "use_feature", "feature": feature, "grants": "extra_action"}]
         return None
 
-    def _multiattack_count(self, actor: "CreatureState") -> int:
+    def _multiattack_count(self, actor: CreatureState) -> int:
         """Number of attacks for monsters with the Multiattack trait."""
         if not actor.raw.traits:
             return 1
@@ -209,7 +209,7 @@ class TacticalAI(BaseAI):
                         return count
         return 1
 
-    def _has_spell_slot(self, actor: "CreatureState", level: int) -> bool:
+    def _has_spell_slot(self, actor: CreatureState, level: int) -> bool:
         """True if the actor has at least one remaining spell slot of the given level."""
         if not actor.raw.spell_slots:
             return False
@@ -222,9 +222,9 @@ class TacticalAI(BaseAI):
 
     def _refresh_target(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
-    ) -> "CreatureState | None":
+        actor: CreatureState,
+        state: CombatState,
+    ) -> CreatureState | None:
         """Pick the living enemy with the highest threat score this turn."""
         enemies = state.living_enemies_of(actor)
         if not enemies:
@@ -239,10 +239,10 @@ class TacticalAI(BaseAI):
 
     def _get_flank_candidates(
         self,
-        actor: "CreatureState",
-        target: "CreatureState",
-        allies: list["CreatureState"],
-        state: "CombatState",
+        actor: CreatureState,
+        target: CreatureState,
+        allies: list[CreatureState],
+        state: CombatState,
     ) -> list[tuple[tuple[int, int], float]]:
         """Reachable cells on the opposite side of the target from allied engagers."""
         if not allies:
@@ -271,9 +271,9 @@ class TacticalAI(BaseAI):
 
     def _try_flee(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
-        enemies: list["CreatureState"],
+        actor: CreatureState,
+        state: CombatState,
+        enemies: list[CreatureState],
     ) -> list[dict[str, Any]] | None:
         grid = state.grid
         occupied = {c.position for c in state.all_living() if c.id != actor.id}

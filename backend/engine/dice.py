@@ -7,16 +7,15 @@ providing the same seed reproduces the exact same sequence of outcomes.
 from __future__ import annotations
 
 import random
-from typing import Optional
 
 
 class SeededRoller:
-    def __init__(self, seed: Optional[int] = None):
+    def __init__(self, seed: int | None = None):
         self._seed = seed
         self._rng = random.Random(seed)
 
     @property
-    def seed(self) -> Optional[int]:
+    def seed(self) -> int | None:
         return self._seed
 
     def roll(self, sides: int) -> int:
