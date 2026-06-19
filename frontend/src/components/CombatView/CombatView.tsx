@@ -66,8 +66,42 @@ const catmullRom = (
 
 type AnimPhase =
   | { kind: 'idle' }
+  | { kind: 'initiative'; t: number }
   | { kind: 'moving'; t: number }
+  | { kind: 'pausing'; t: number }
   | { kind: 'attacking'; t: number };
+
+const LABEL_LINGER_MS = 2500;
+const LABEL_STAGGER_MS = 500;
+const MOVE_DURATION_MS = 600;
+const PAUSE_DURATION_MS = 500;
+const ATTACK_DURATION_MS = 400;
+const INITIATIVE_DURATION_MS = LABEL_STAGGER_MS + LABEL_LINGER_MS;
+
+/** Vertical float offset: fast rise for 0.5s, then smooth deceleration into a moderate drift. */
+function labelFloatOffset(elapsedSec: number): number {
+  const FAST_END = 0.5;
+  const FAST_DIST = 14;
+  const SLOW_RATE = 8;
+  if (elapsedSec <= FAST_END) {
+    const t = elapsedSec / FAST_END;
+    const eased = 1 - Math.pow(1 - t, 3);
+    return -FAST_DIST * eased;
+  }
+  const slowElapsed = elapsedSec - FAST_END;
+  const blend = Math.min(1, slowElapsed / 0.3);
+  const slowDist = SLOW_RATE * slowElapsed * (0.3 + 0.7 * blend);
+  return -FAST_DIST - slowDist;
+}
+
+/** Alpha for a floating label: fade in quickly, hold, fade out at end of linger window. */
+function labelAlpha(elapsedSec: number, lingerSec: number = LABEL_LINGER_MS / 1000): number {
+  const FADE_IN = 0.12;
+  const FADE_OUT = 0.35;
+  if (elapsedSec < FADE_IN) return elapsedSec / FADE_IN;
+  if (elapsedSec > lingerSec - FADE_OUT) return Math.max(0, (lingerSec - elapsedSec) / FADE_OUT);
+  return 1;
+}
 
 // ---------------------------------------------------------------------------
 // Canvas helpers
@@ -255,6 +289,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
   const isViewingEnd = displayRound === -1 || (isLastRound && isLastTurn && !hasEndRound);
 
+  const activePlacementId =
+    run && displayTurn != null
+      ? (run.events.find(
+          (e) => e.round_number === displayRound && e.turn_order === displayTurn,
+        )?.actor_id ?? null)
+      : null;
+
   // ---------------------------------------------------------------------------
   // Navigation handlers
   // ---------------------------------------------------------------------------
@@ -353,6 +394,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     const positions = new Map<number, [number, number]>();
     const dead = new Set<number>();
     const hp = new Map<number, { current: number; max: number }>();
+    const acMap = new Map<number, number>();
     const placementName: Record<number, string> = {};
     const placementTeam: Record<number, string> = {};
     const placementCreature: Record<number, number> = {};
@@ -369,10 +411,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         position: [number, number];
         current_hp: number;
         max_hp: number;
+        ac: number;
         name: string;
       }[]) {
         positions.set(c.id, c.position);
         hp.set(c.id, { current: c.current_hp, max: c.max_hp });
+        acMap.set(c.id, c.ac);
         placementName[c.id] = c.name;
       }
     }
@@ -415,13 +459,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     // Identify animation targets for the current turn
     // -------------------------------------------------------------------------
 
-    // Only highlight/animate when viewing a real creature turn (not Init/null)
-    const activePlacementId =
-      run && displayTurn != null
-        ? (run.events.find(
-            (e) => e.round_number === displayRound && e.turn_order === displayTurn,
-          )?.actor_id ?? null)
-        : null;
+    // activePlacementId is computed at component level
 
     // Collect all move events this turn for the active creature (may be multiple)
     const moveEventsThisTurn = (run?.events ?? []).filter(
@@ -471,8 +509,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       (attackEventThisTurn?.details?.fumble as boolean | undefined) ?? false;
     const attackMode: string =
       (attackEventThisTurn?.details?.attack_mode as string | undefined) ?? 'melee';
-    const attackRoll: number =
-      (attackEventThisTurn?.details?.roll as number | undefined) ?? 0;
     const attackBonus: number =
       (attackEventThisTurn?.details?.attack_bonus as number | undefined) ?? 0;
     const attackTotal: number =
@@ -488,19 +524,22 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       deferredDeadIds.add(attackTargetId);
     }
 
-    // Detect moved-to-adjacent: skip lunge when creature walked up next to target.
-    // Inlined: hasMovement = trailPath.length >= 2, hasAttack = both IDs non-null
+    // Detect ranged/thrown attacks (no lunge)
     const isRangedAttack = attackMode === 'ranged' || attackMode === 'thrown';
-    const movedToAdjacent =
-      activePlacementId != null &&
-      attackTargetId != null &&
-      trailPath.length >= 2 &&
-      (() => {
-        const lastPt = trailPath[trailPath.length - 1];
-        const tPos = positions.get(attackTargetId);
-        if (!lastPt || !tPos) return false;
-        return Math.max(Math.abs(lastPt[0] - tPos[0]), Math.abs(lastPt[1] - tPos[1])) <= 1;
-      })();
+
+    // Initiative events for Init round animation (event order = roll order)
+    const initiativeEvents = (run?.events ?? []).filter(
+      (e) => e.round_number === 0 && e.event_type === 'initiative' && e.actor_id != null,
+    );
+
+    // Living creatures per cell — used to hide dead icons under occupants
+    const livingAtCell = new Map<string, number>();
+    for (const [cid, [gx, gy]] of positions) {
+      const isPermaDead = dead.has(cid) && !deferredDeadIds.has(cid);
+      if (!isPermaDead) {
+        livingAtCell.set(`${gx},${gy}`, cid);
+      }
+    }
 
     const TEAM_COLORS: Record<string, string> = {
       players: '#3b82f6',
@@ -512,6 +551,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     // -------------------------------------------------------------------------
     // renderFrame — draws the complete scene for a given animation phase
     // -------------------------------------------------------------------------
+
+    let attackOverlayStartMs: number | null = null;
 
     const renderFrame = (phase: AnimPhase) => {
       // Background + gutter
@@ -664,8 +705,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
           const t = phase.t;
 
-          // Attacker lunge: skip when walked up adjacent this turn or for ranged/thrown attacks
-          if (!movedToAdjacent && !isRangedAttack) {
+          // Attacker lunge: skip for ranged/thrown attacks only
+          if (!isRangedAttack) {
             let lungeFraction: number;
             if (t <= 0.3) {
               lungeFraction = t / 0.3;
@@ -701,6 +742,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         // Defer death visual until the attack animation hits the kill moment
         const isPermaDead = dead.has(cid) && !deferredDeadIds.has(cid);
         const isDeferred = deferredDeadIds.has(cid);
+
+        // Hide dead icon when a living creature occupies the same cell
+        if (isPermaDead && !isDeferred) {
+          const occupant = livingAtCell.get(`${gx},${gy}`);
+          if (occupant != null && occupant !== cid) continue;
+        }
+
         let isDead: boolean;
         if (isDeferred) {
           isDead = phase.kind === 'idle' || (phase.kind === 'attacking' && phase.t >= 0.7);
@@ -755,9 +803,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         const displayName = placementName[cid] ?? creature?.name ?? '??';
         drawCreatureLabel(ctx, displayName, cx, cy, r, cellSize);
 
-        // HP bar (skip for dead; during attack animation defer HP drop until hit moment t=0.35)
+        // HP bar — defer depletion for attack target until attack animation completes
         let hpData = hp.get(cid);
-        if (hpData && isDeferred && phase.kind === 'attacking' && phase.t < 0.35) {
+        const isAttackTarget =
+          attackTargetId === cid && attackHit && attackDamage > 0;
+        if (hpData && isAttackTarget && phase.kind === 'attacking') {
           hpData = { ...hpData, current: Math.min(hpData.max, hpData.current + attackDamage) };
         }
         if (hpData && !isDead) {
@@ -765,11 +815,26 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const barW = cellSize - 6;
           const barX = cx - barW / 2;
           const barY = cy + r + 3;
+          const barH = 4;
           ctx.fillStyle = '#374151';
-          ctx.fillRect(barX, barY, barW, 4);
+          ctx.fillRect(barX, barY, barW, barH);
           ctx.fillStyle =
             ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
-          ctx.fillRect(barX, barY, barW * ratio, 4);
+          ctx.fillRect(barX, barY, barW * ratio, barH);
+
+          const statFs = Math.max(7, Math.floor(cellSize * 0.17));
+          ctx.save();
+          ctx.font = `${statFs}px sans-serif`;
+          ctx.fillStyle = '#d1d5db';
+          ctx.textBaseline = 'top';
+          ctx.textAlign = 'left';
+          ctx.fillText(`${hpData.current}/${hpData.max}`, barX, barY + barH + 1);
+          const acVal = acMap.get(cid);
+          if (acVal != null) {
+            ctx.textAlign = 'right';
+            ctx.fillText(`AC: ${acVal}`, barX + barW, barY + barH + 1);
+          }
+          ctx.restore();
         }
 
         // Skull emoji above permanently dead or freshly-dead tokens
@@ -790,60 +855,60 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       // Floating labels + crit/fumble burst (drawn after tokens, on top)
       // -----------------------------------------------------------------------
 
-      if (phase.kind === 'attacking' && activePlacementId != null && attackEventThisTurn) {
-        const t = phase.t;
+      const drawAttackOverlays = (elapsedSec: number, animPhase: AnimPhase) => {
+        if (!attackEventThisTurn || activePlacementId == null) return;
         const attackerPos = positions.get(activePlacementId);
         const targetPos = attackTargetId != null ? positions.get(attackTargetId) : null;
 
-        // ── Crit / fumble expanding ring around attacker ──
-        if ((attackCrit || attackFumble) && t >= 0.15 && t <= 0.65) {
-          const burstT = (t - 0.15) / 0.5;
-          const ringAlpha = 1 - burstT;
-          if (attackerPos) {
-            const aCx =
-              GUTTER + attackerPos[0] * cellSize + cellSize / 2 +
-              (pixelDelta.get(activePlacementId)?.[0] ?? 0);
-            const aCy =
-              GUTTER + attackerPos[1] * cellSize + cellSize / 2 +
-              (pixelDelta.get(activePlacementId)?.[1] ?? 0);
-            const r = cellSize / 2 - 3;
-            ctx.save();
-            ctx.globalAlpha = ringAlpha;
-            ctx.beginPath();
-            ctx.arc(aCx, aCy, r + 4 + burstT * 16, 0, Math.PI * 2);
-            ctx.strokeStyle = attackCrit ? '#fbbf24' : '#ef4444';
-            ctx.lineWidth = 3;
-            ctx.shadowColor = attackCrit ? '#fbbf24' : '#ef4444';
-            ctx.shadowBlur = 20;
-            ctx.stroke();
-            ctx.restore();
+        if (
+          animPhase.kind === 'attacking' &&
+          (attackCrit || attackFumble)
+        ) {
+          const t = animPhase.t;
+          if (t >= 0.15 && t <= 0.65) {
+            const burstT = (t - 0.15) / 0.5;
+            const ringAlpha = 1 - burstT;
+            if (attackerPos) {
+              const aCx =
+                GUTTER + attackerPos[0] * cellSize + cellSize / 2 +
+                (pixelDelta.get(activePlacementId)?.[0] ?? 0);
+              const aCy =
+                GUTTER + attackerPos[1] * cellSize + cellSize / 2 +
+                (pixelDelta.get(activePlacementId)?.[1] ?? 0);
+              const ringR = cellSize / 2 - 3;
+              ctx.save();
+              ctx.globalAlpha = ringAlpha;
+              ctx.beginPath();
+              ctx.arc(aCx, aCy, ringR + 4 + burstT * 16, 0, Math.PI * 2);
+              ctx.strokeStyle = attackCrit ? '#fbbf24' : '#ef4444';
+              ctx.lineWidth = 3;
+              ctx.shadowColor = attackCrit ? '#fbbf24' : '#ef4444';
+              ctx.shadowBlur = 20;
+              ctx.stroke();
+              ctx.restore();
+            }
           }
         }
 
-        // ── Attack roll label above attacker: "1d20 + 5 = 17" ──
-        if (attackerPos && t >= 0.05 && t <= 0.75) {
+        if (attackerPos && elapsedSec > 0) {
           const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
           const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
-          const r = cellSize / 2 - 3;
-          const fadeIn = Math.min(1, (t - 0.05) / 0.15);
-          const fadeOut = t > 0.5 ? 1 - (t - 0.5) / 0.25 : 1;
-          const alpha = Math.min(fadeIn, fadeOut);
+          const tokenR = cellSize / 2 - 3;
+          const alpha = labelAlpha(elapsedSec);
+          const floatY = aCy - tokenR - 14 + labelFloatOffset(elapsedSec);
           const bonusStr = attackBonus >= 0 ? `+ ${attackBonus}` : `- ${Math.abs(attackBonus)}`;
           const rollLabel = `1d20 ${bonusStr} = ${attackTotal}`;
           const labelColor = attackCrit ? '#fbbf24' : attackFumble ? '#ef4444' : '#e5e7eb';
-          const floatY = aCy - r - 14 - t * 10;
           drawFloatingLabel(ctx, rollLabel, aCx, floatY, alpha, labelColor, Math.max(9, cellSize * 0.2), attackCrit || attackFumble);
         }
 
-        // ── Damage / MISS label above target ──
-        if (targetPos && t >= 0.3 && t <= 0.95) {
+        const damageElapsed = elapsedSec - 0.12;
+        if (targetPos && damageElapsed > 0) {
           const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
           const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
-          const r = cellSize / 2 - 3;
-          const fadeIn = Math.min(1, (t - 0.3) / 0.12);
-          const fadeOut = t > 0.72 ? 1 - (t - 0.72) / 0.23 : 1;
-          const alpha = Math.min(fadeIn, fadeOut);
-          const floatY = tCy - r - 14 - (t - 0.3) * 14;
+          const tokenR = cellSize / 2 - 3;
+          const alpha = labelAlpha(damageElapsed);
+          const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
           if (attackHit) {
             drawFloatingLabel(ctx, `-${attackDamage}`, tCx, floatY, alpha, '#f87171', Math.max(11, cellSize * 0.26), true);
           } else {
@@ -851,36 +916,117 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           }
         }
 
-        // ── Skull pop-up above target when kill moment hits (t ≥ 0.65) ──
-        if (attackTargetDead && targetPos && t >= 0.65) {
+        const skullElapsed = elapsedSec - 0.26;
+        if (attackTargetDead && targetPos && skullElapsed > 0) {
           const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
           const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
-          const r = cellSize / 2 - 3;
-          const appearT = (t - 0.65) / 0.15;
-          const skullAlpha = Math.min(1, appearT);
+          const tokenR = cellSize / 2 - 3;
+          const skullAlpha = labelAlpha(skullElapsed, 1.5);
+          const floatY = tCy - tokenR - 12 + labelFloatOffset(skullElapsed);
           ctx.save();
           ctx.globalAlpha = skullAlpha;
           ctx.font = `${Math.max(10, cellSize * 0.38)}px sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('💀', tCx, tCy - r - 12 - appearT * 6);
+          ctx.fillText('💀', tCx, floatY);
           ctx.restore();
+        }
+      };
+
+      if (attackOverlayStartMs != null && attackEventThisTurn) {
+        const overlayElapsed = (performance.now() - attackOverlayStartMs) / 1000;
+        if (overlayElapsed < LABEL_LINGER_MS / 1000) {
+          drawAttackOverlays(overlayElapsed, phase);
+        }
+      }
+
+      // ── Initiative roll labels on Init round ──
+      if (phase.kind === 'initiative' && initiativeEvents.length > 0) {
+        const elapsedMs = phase.t * INITIATIVE_DURATION_MS;
+        for (let i = 0; i < initiativeEvents.length; i++) {
+          const evt = initiativeEvents[i];
+          const actorId = evt.actor_id!;
+          const stagger =
+            initiativeEvents.length > 1
+              ? (i / (initiativeEvents.length - 1)) * LABEL_STAGGER_MS
+              : 0;
+          const labelElapsed = (elapsedMs - stagger) / 1000;
+          if (labelElapsed <= 0) continue;
+
+          const pos = positions.get(actorId);
+          if (!pos) continue;
+          const dexMod = (evt.details?.dex_mod as number | undefined) ?? 0;
+          const total = (evt.details?.total as number | undefined) ?? 0;
+          const cx = GUTTER + pos[0] * cellSize + cellSize / 2;
+          const cy = GUTTER + pos[1] * cellSize + cellSize / 2;
+          const r = cellSize / 2 - 3;
+          const alpha = labelAlpha(labelElapsed);
+          const floatY = cy - r - 14 + labelFloatOffset(labelElapsed);
+          const bonusStr = dexMod >= 0 ? `+ ${dexMod}` : `- ${Math.abs(dexMod)}`;
+          drawFloatingLabel(
+            ctx,
+            `1d20 ${bonusStr} = ${total}`,
+            cx,
+            floatY,
+            alpha,
+            '#93c5fd',
+            Math.max(9, cellSize * 0.2),
+            false,
+          );
         }
       }
     };
 
     // -------------------------------------------------------------------------
-    // Animation sequencing: move (600 ms) → attack (400 ms) → idle
+    // Animation sequencing: move → pause → attack, or initiative on Init round
     // -------------------------------------------------------------------------
 
     const hasMovement = trailPath.length >= 2;
     const hasAttack = activePlacementId != null && attackTargetId != null;
+    const hasInitiative = displayRound === 0 && initiativeEvents.length > 0;
 
     const runAttackPhase = (startMs: number) => {
-      const DURATION = 400;
+      attackOverlayStartMs = startMs;
+      const lingerEndMs = startMs + LABEL_LINGER_MS;
       const loop = (now: number) => {
-        const t = Math.min((now - startMs) / DURATION, 1);
+        const t = Math.min((now - startMs) / ATTACK_DURATION_MS, 1);
         renderFrame({ kind: 'attacking', t });
+        if (t < 1) {
+          rafRef.current = requestAnimationFrame(loop);
+        } else {
+          const lingerLoop = (lingerNow: number) => {
+            renderFrame({ kind: 'idle' });
+            if (lingerNow < lingerEndMs) {
+              rafRef.current = requestAnimationFrame(lingerLoop);
+            } else {
+              attackOverlayStartMs = null;
+              renderFrame({ kind: 'idle' });
+            }
+          };
+          rafRef.current = requestAnimationFrame(lingerLoop);
+        }
+      };
+      rafRef.current = requestAnimationFrame(loop);
+    };
+
+    const runPausePhase = (onDone: () => void) => {
+      const startMs = performance.now();
+      const loop = (now: number) => {
+        const t = Math.min((now - startMs) / PAUSE_DURATION_MS, 1);
+        renderFrame({ kind: 'pausing', t });
+        if (t < 1) {
+          rafRef.current = requestAnimationFrame(loop);
+        } else {
+          onDone();
+        }
+      };
+      rafRef.current = requestAnimationFrame(loop);
+    };
+
+    const runInitiativePhase = (startMs: number) => {
+      const loop = (now: number) => {
+        const t = Math.min((now - startMs) / INITIATIVE_DURATION_MS, 1);
+        renderFrame({ kind: 'initiative', t });
         if (t < 1) {
           rafRef.current = requestAnimationFrame(loop);
         } else {
@@ -891,15 +1037,14 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     };
 
     if (hasMovement) {
-      const DURATION = 600;
       const startMs = performance.now();
       const loop = (now: number) => {
-        const t = Math.min((now - startMs) / DURATION, 1);
+        const t = Math.min((now - startMs) / MOVE_DURATION_MS, 1);
         renderFrame({ kind: 'moving', t });
         if (t < 1) {
           rafRef.current = requestAnimationFrame(loop);
         } else if (hasAttack) {
-          runAttackPhase(performance.now());
+          runPausePhase(() => runAttackPhase(performance.now()));
         } else {
           renderFrame({ kind: 'idle' });
         }
@@ -907,12 +1052,14 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       rafRef.current = requestAnimationFrame(loop);
     } else if (hasAttack) {
       runAttackPhase(performance.now());
+    } else if (hasInitiative) {
+      runInitiativePhase(performance.now());
     } else {
       renderFrame({ kind: 'idle' });
     }
 
     return () => cancelAnimationFrame(rafRef.current);
-  }, [mapData, run, displayRound, displayTurn, cellSize, encounter, creatures]);
+  }, [mapData, run, displayRound, displayTurn, cellSize, encounter, creatures, activePlacementId]);
 
   // ---------------------------------------------------------------------------
   // Render
@@ -986,11 +1133,17 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                       (ev) =>
                         ev.event_type === 'death' && ev.details?.victim_id === e.actor_id,
                     );
+                    const isActive =
+                      displayRound > 0 && e.actor_id === activePlacementId;
                     return (
                       <div
                         key={e.id}
                         className={`flex justify-between text-xs px-2 py-1 rounded ${
-                          isDead ? 'opacity-30 line-through' : 'bg-gray-700'
+                          isDead
+                            ? 'opacity-30 line-through'
+                            : isActive
+                              ? 'bg-amber-900/50 ring-2 ring-amber-400 font-semibold'
+                              : 'bg-gray-700'
                         }`}
                       >
                         <span>{e.actor_name}</span>
