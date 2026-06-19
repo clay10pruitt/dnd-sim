@@ -1,16 +1,12 @@
 """
 Tactical AI: priority-driven, survivability-aware combat decisions.
 
-Difficulty 3 (Tactical):
-  - Survivability metric adjusts aggression: low HP → prefer ranged, very low → flee
-  - Target priority: finish near-dead enemies first, then closest/lowest-HP
-  - Wall-aware movement via _choose_move (BaseAI): candidate pool with bypass discovery
-  - Proactive flanking: flanking cells injected as extra candidates into _choose_move
-
-Difficulty 4 (Legendary):
-  - All of difficulty 3 plus:
-  - Threat protection: intercept enemies adjacent to critically injured allies
-  - Focus fire: coordinate on the same target allied creatures are already engaging
+- Survivability metric adjusts aggression: low HP → prefer ranged, very low → flee
+- Target priority: finish near-dead enemies first, then closest/lowest-HP
+- Wall-aware movement via _choose_move (BaseAI): candidate pool with bypass discovery
+- Proactive flanking: flanking cells injected as extra candidates into _choose_move
+- Threat protection: intercept enemies adjacent to critically injured allies
+- Focus fire: coordinate on the same target allied creatures are already engaging
 """
 from __future__ import annotations
 
@@ -88,16 +84,13 @@ def _is_flanking_cell(
 
 class TacticalAI(BaseAI):
     """
-    Difficulty-aware tactical AI.
+    Full tactical AI.
 
     Thresholds (survivability score):
       >= 0.6  full aggression: rush in, melee preferred
       0.3–0.6 guarded: prefer ranged, avoid charging
       < 0.3   desperate: disengage and flee
     """
-
-    def __init__(self, difficulty: int = 3) -> None:
-        self.difficulty = difficulty
 
     # ------------------------------------------------------------------
     # Target selection (overrides BaseAI._pick_target)
@@ -206,9 +199,8 @@ class TacticalAI(BaseAI):
                 key=lambda e: (e.current_hp, grid.distance(actor.position, e.position)),
             )
 
-        # Difficulty 4 only — protect a critically injured ally by targeting the
-        # closest threat adjacent to them.
-        if self.difficulty >= 4 and allies:
+        # Protect a critically injured ally by targeting the closest threat adjacent to them.
+        if allies:
             critical_allies = [a for a in allies if a.current_hp / a.max_hp <= 0.25]
             if critical_allies:
                 threatening = [
@@ -221,9 +213,8 @@ class TacticalAI(BaseAI):
                         key=lambda e: grid.distance(actor.position, e.position),
                     )
 
-        # Difficulty 4 only — focus fire: join the fight on an enemy an ally
-        # is already engaging (adjacent to).
-        if self.difficulty >= 4 and allies:
+        # Focus fire: join the fight on an enemy an ally is already engaging (adjacent to).
+        if allies:
             being_attacked = {
                 e.id: e
                 for e in enemies
@@ -251,9 +242,9 @@ class TacticalAI(BaseAI):
     ) -> list[tuple[tuple[int, int], float]]:
         """
         Return reachable flanking cells as (cell, cost) pairs for injection into
-        _choose_move.  Only computed at difficulty 3+ when allies are engaging.
+        _choose_move when allies are engaging the target.
         """
-        if self.difficulty < 3 or not allies:
+        if not allies:
             return []
 
         grid = state.grid

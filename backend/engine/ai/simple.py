@@ -1,14 +1,10 @@
 """
-Simple AI: move toward the nearest enemy and attack with a basic attack.
+Basic AI: move toward the nearest enemy and attack with a basic attack.
 Prioritizes the lowest-HP enemy when multiple are equally close.
 Uses a bonus action if one is available and applicable.
-
-When random_targets=True (difficulty 1) the target is chosen at random —
-simulating mindless or panicked creatures with no tactical awareness.
 """
 from __future__ import annotations
 
-import random
 from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
@@ -18,19 +14,6 @@ if TYPE_CHECKING:
 
 
 class SimpleAI(BaseAI):
-    def __init__(self, random_targets: bool = False) -> None:
-        self.random_targets = random_targets
-
-    def _pick_target(
-        self,
-        actor: "CreatureState",
-        state: "CombatState",
-    ) -> "CreatureState":
-        enemies = state.living_enemies_of(actor)
-        if self.random_targets:
-            return random.choice(enemies)
-        return super()._pick_target(actor, state)
-
     def decide_turn(
         self,
         actor: "CreatureState",

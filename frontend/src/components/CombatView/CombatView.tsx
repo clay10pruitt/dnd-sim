@@ -41,6 +41,23 @@ const EVENT_COLORS: Record<string, string> = {
   combat_end: 'text-amber-200 font-bold text-lg',
 };
 
+const DIFFICULTY_LABELS: Record<number, string> = {
+  1: 'Basic',
+  2: 'Tactical',
+  // legacy values from the old 4-tier scale
+  3: 'Tactical',
+  4: 'Tactical',
+};
+
+const DIFFICULTY_DESCRIPTIONS: Record<number, string> = {
+  1: 'Move toward nearest enemy, attack if possible.',
+  2: 'Full tactics: focus fire, protect allies, flank enemies, survivability-aware.',
+};
+
+function difficultyLabel(d: number): string {
+  return DIFFICULTY_LABELS[d] ?? 'Basic';
+}
+
 // ---------------------------------------------------------------------------
 // Animation helpers
 // ---------------------------------------------------------------------------
@@ -196,7 +213,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
   const [seed, setSeed] = useState<string>('');
   const [aiMode, setAiMode] = useState<AiMode>('simple');
-  const [difficulty, setDifficulty] = useState<number>(2);
+  const [difficulty, setDifficulty] = useState<number>(1);
   const [runId, setRunId] = useState<number | null>(initialRunId);
   const [viewRound, setViewRound] = useState<number | null>(null);
   const [viewTurn, setViewTurn] = useState<number | null>(null);
@@ -1102,7 +1119,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                 {run.status.toUpperCase()}
               </span>
               <span className="text-xs px-2 py-0.5 rounded bg-gray-700 text-amber-300 font-medium">
-                {['', 'Mindless', 'Simple', 'Tactical', 'Legendary'][run.difficulty ?? 2]}
+                {difficultyLabel(run.difficulty ?? 1)}
               </span>
             </>
           )}
@@ -1158,27 +1175,24 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   <label className="block text-xs text-gray-400 mb-1">
                     AI Difficulty
                     <span className="ml-2 text-amber-400 font-semibold">
-                      {['', 'Mindless', 'Simple', 'Tactical', 'Legendary'][difficulty]}
+                      {difficultyLabel(difficulty)}
                     </span>
                   </label>
                   <input
                     type="range"
                     min={1}
-                    max={4}
+                    max={2}
                     step={1}
                     value={difficulty}
                     onChange={(e) => setDifficulty(Number(e.target.value))}
                     className="w-full accent-amber-500"
                   />
                   <div className="flex justify-between text-xs text-gray-500 mt-0.5">
-                    <span>1 – Mindless</span>
-                    <span>4 – Legendary</span>
+                    <span>Basic</span>
+                    <span>Tactical</span>
                   </div>
                   <p className="text-xs text-gray-500 mt-1">
-                    {difficulty === 1 && 'Random target selection, no tactics.'}
-                    {difficulty === 2 && 'Move toward nearest enemy, attack if possible.'}
-                    {difficulty === 3 && 'Survivability-aware: finishes weak enemies, retreats when injured, prefers ranged when hurt.'}
-                    {difficulty === 4 && 'Full tactics: focus fire, protect allies, flank enemies, coordinated retreat.'}
+                    {DIFFICULTY_DESCRIPTIONS[difficulty]}
                   </p>
                 </div>
                 <button
