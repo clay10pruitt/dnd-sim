@@ -48,6 +48,22 @@ const EVENT_COLORS: Record<string, string> = {
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t);
 
+/** Catmull-Rom spline: smooth interpolation through p1→p2 given neighbours p0, p3. */
+const catmullRom = (
+  p0: [number, number],
+  p1: [number, number],
+  p2: [number, number],
+  p3: [number, number],
+  t: number,
+): [number, number] => {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return [
+    0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3),
+    0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3),
+  ];
+};
+
 type AnimPhase =
   | { kind: 'idle' }
   | { kind: 'moving'; t: number }
@@ -470,39 +486,45 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           GUTTER + gy * cellSize + cellSize / 2,
         ]);
 
+        // Catmull-Rom needs a phantom point before the start and after the end
+        // so the spline passes exactly through every real waypoint.
+        const pts: [number, number][] = [pixels[0], ...pixels, pixels[pixels.length - 1]];
         const totalSegs = pixels.length - 1;
-        // rawT is 0→1; apply ease so creature accelerates/decelerates naturally
-        const rawT = phase.kind === 'moving' ? phase.t : 1.0;
-        const easedT = easeInOut(rawT);
-        const segProgress = easedT * totalSegs;
-        const segIdx = Math.min(Math.floor(segProgress), totalSegs - 1);
-        const withinSegT = segProgress - segIdx;
 
-        const curX = lerp(pixels[segIdx][0], pixels[segIdx + 1][0], withinSegT);
-        const curY = lerp(pixels[segIdx][1], pixels[segIdx + 1][1], withinSegT);
+        // globalT: 0 → totalSegs (one unit = one waypoint segment)
+        const rawT = phase.kind === 'moving' ? phase.t : 1.0;
+        const globalT = easeInOut(rawT) * totalSegs;
+        const segIdx = Math.min(Math.floor(globalT), totalSegs - 1);
+        const withinT = globalT - segIdx;
+
+        // Current position on the spline
+        const [curX, curY] = catmullRom(pts[segIdx], pts[segIdx + 1], pts[segIdx + 2], pts[segIdx + 3], withinT);
 
         if (phase.kind === 'moving') {
           movingPixelPos = [curX, curY];
         }
 
-        // Dashed trail polyline from start → current position
+        // Sample the spline at ~8 points per segment to draw a smooth dashed curve
+        const SAMPLES_PER_SEG = 8;
+        const totalSamples = Math.max(1, Math.ceil(globalT * SAMPLES_PER_SEG));
+
         ctx.save();
         ctx.setLineDash([5, 4]);
         ctx.strokeStyle = '#fbbf2499';
         ctx.lineWidth = 2;
-        ctx.lineJoin = 'round';
         ctx.beginPath();
         ctx.moveTo(pixels[0][0], pixels[0][1]);
-        for (let i = 1; i <= segIdx; i++) {
-          ctx.lineTo(pixels[i][0], pixels[i][1]);
+        for (let s = 1; s <= totalSamples; s++) {
+          const st = (s / totalSamples) * globalT;
+          const si = Math.min(Math.floor(st), totalSegs - 1);
+          const [px, py] = catmullRom(pts[si], pts[si + 1], pts[si + 2], pts[si + 3], st - si);
+          ctx.lineTo(px, py);
         }
-        ctx.lineTo(curX, curY);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Arrowhead at the trail tip (skip if at the very start)
-        const prevX = pixels[segIdx][0];
-        const prevY = pixels[segIdx][1];
+        // Arrowhead at the trail tip — direction from the segment start to curX/curY
+        const [prevX, prevY] = pts[segIdx + 1]; // start of current segment = pixels[segIdx]
         if (Math.hypot(curX - prevX, curY - prevY) > 2) {
           const angle = Math.atan2(curY - prevY, curX - prevX);
           const hl = 8;
