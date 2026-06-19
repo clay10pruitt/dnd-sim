@@ -83,7 +83,8 @@ class Full5eAI(BaseAI):
             if move:
                 actions.append(move)
 
-        attack = _choose_attack(actor)
+        is_adjacent = grid.adjacent(actor.position, target.position)
+        attack = _choose_attack(actor, adjacent=is_adjacent)
         if attack:
             actions.append({"type": "attack", "target_id": target.id, "attack": attack})
 
@@ -210,6 +211,12 @@ class Full5eAI(BaseAI):
             if cell in reachable and reachable[cell] < best_cost:
                 best_dest = cell
                 best_cost = reachable[cell]
+        # Fallback: if no adjacent cell is reachable this turn, move as
+        # close to the target as possible within current movement range.
+        if best_dest is None and reachable:
+            best_dest = min(reachable, key=lambda c: grid.distance(c, target.position))
+            best_cost = reachable[best_dest]
+
         if best_dest:
             return {"type": "move", "destination": best_dest, "cost": best_cost}
         return None

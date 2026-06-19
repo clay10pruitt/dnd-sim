@@ -49,6 +49,12 @@ class SimpleAI(BaseAI):
                     best_dest = cell
                     best_cost = reachable[cell]
 
+            # Fallback: if no adjacent cell is reachable this turn, move as
+            # close to the target as possible within current movement range.
+            if best_dest is None and reachable:
+                best_dest = min(reachable, key=lambda c: grid.distance(c, target.position))
+                best_cost = reachable[best_dest]
+
             if best_dest:
                 actions.append({
                     "type": "move",
@@ -56,8 +62,9 @@ class SimpleAI(BaseAI):
                     "cost": best_cost,
                 })
 
-        # Attack the target
-        attack = _choose_attack(actor)
+        # Attack the target — prefer ranged if we couldn't reach melee range
+        is_adjacent = grid.adjacent(actor.position, target.position)
+        attack = _choose_attack(actor, adjacent=is_adjacent)
         if attack:
             actions.append({
                 "type": "attack",
@@ -77,22 +84,44 @@ class SimpleAI(BaseAI):
         return actions
 
 
-def _choose_attack(actor: "CreatureState") -> dict[str, Any] | None:
-    """Return the best available attack for this creature."""
-    # Monster: pick first action that has an attack_bonus
-    if actor.creature_type == "monster" and actor.raw.actions:
-        for action in actor.raw.actions:
-            if action.get("attack_bonus") is not None or action.get("damage_dice"):
-                return action
-        return actor.raw.actions[0] if actor.raw.actions else None
+def _choose_attack(actor: "CreatureState", adjacent: bool = True) -> dict[str, Any] | None:
+    """Return the best available attack for this creature.
 
-    # PC: pick the equipped weapon with the highest attack bonus
+    When adjacent=False (target is out of melee reach), ranged weapons are
+    preferred over melee weapons so the actor can still contribute damage
+    while closing the gap next turn.
+    """
+    # Monster: pick the first action that deals damage, respecting range if possible
+    if actor.creature_type == "monster" and actor.raw.actions:
+        valid = [a for a in actor.raw.actions
+                 if a.get("attack_bonus") is not None or a.get("damage_dice")]
+        if not valid:
+            return actor.raw.actions[0] if actor.raw.actions else None
+        if not adjacent:
+            ranged = [a for a in valid if a.get("range", "5ft") != "5ft"]
+            if ranged:
+                return ranged[0]
+        else:
+            melee = [a for a in valid if a.get("range", "5ft") == "5ft"]
+            if melee:
+                return melee[0]
+        return valid[0]
+
+    # PC: prefer ranged when not adjacent, melee when adjacent
     if actor.creature_type == "pc" and actor.raw.equipment:
         weapons = [
             item for item in actor.raw.equipment
             if item.get("type") == "weapon" and item.get("equipped")
         ]
         if weapons:
+            if not adjacent:
+                ranged = [w for w in weapons if w.get("ranged")]
+                if ranged:
+                    return {"source": "weapon", "weapon": ranged[0]}
+            else:
+                melee = [w for w in weapons if not w.get("ranged")]
+                if melee:
+                    return {"source": "weapon", "weapon": melee[0]}
             return {"source": "weapon", "weapon": weapons[0]}
 
     # Unarmed strike fallback

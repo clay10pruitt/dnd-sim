@@ -1,6 +1,7 @@
 import logging
 import os
 import sys
+import tempfile
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +16,7 @@ from api.encounters import router as encounters_router
 # ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
-_log_dir = os.path.join(os.path.dirname(__file__), "logs")
+_log_dir = os.path.join(tempfile.gettempdir(), "dnd-sim-logs")
 os.makedirs(_log_dir, exist_ok=True)
 
 logging.basicConfig(

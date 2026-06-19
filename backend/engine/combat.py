@@ -8,6 +8,7 @@ Usage:
 from __future__ import annotations
 
 import copy
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -21,13 +22,39 @@ from models.encounter import CombatEvent, CombatRun, Encounter, EncounterCreatur
 _MAX_ROUNDS = 100  # safety cap to prevent infinite loops
 
 
+def _cell_label(pos: tuple[int, int]) -> str:
+    """Convert a (col, row) grid position to chess-style notation, e.g. (2, 4) → 'C5'."""
+    x, y = pos
+    col = chr(ord('A') + x)
+    return f"{col}{y + 1}"
+
+
+def _is_melee_attack(attack_info: dict) -> bool:
+    """Return True when the attack can only be used at melee range (adjacent)."""
+    source = attack_info.get("source", "")
+
+    if source == "unarmed":
+        return True
+
+    if source == "weapon":
+        weapon = attack_info.get("weapon", {})
+        props = weapon.get("properties", [])
+        # Explicitly ranged or thrown weapons are not purely melee
+        return not weapon.get("ranged", False) and "thrown" not in props
+
+    # Monster action: treat "5ft" range (or no range field) as melee
+    action_range = attack_info.get("range", "5ft")
+    return action_range.startswith("5")
+
+
 # ---------------------------------------------------------------------------
 # Runtime creature state
 # ---------------------------------------------------------------------------
 
 @dataclass
 class CreatureState:
-    id: int
+    id: int                    # placement ID (unique even for repeated creature templates)
+    creature_template_id: int  # original Creature.id for reference
     name: str
     creature_type: str  # "pc" | "monster"
     team: Optional[str]
@@ -128,13 +155,25 @@ class CombatRunner:
             p.creature_id: db.get(Creature, p.creature_id) for p in placements
         }
 
-        # Build runtime states
+        # Build runtime states — keyed by placement.id so the same creature
+        # template can appear multiple times without ID collisions.
+        name_counts = Counter(creatures_db[p.creature_id].name for p in placements)
+        name_seen: Counter = Counter()
+
         states: list[CreatureState] = []
         for placement in placements:
             raw = creatures_db[placement.creature_id]
+            if name_counts[raw.name] > 1:
+                idx = name_seen[raw.name]
+                display_name = f"{raw.name} {chr(65 + idx)}"  # "Goblin A", "Goblin B", …
+                name_seen[raw.name] += 1
+            else:
+                display_name = raw.name
+
             cs = CreatureState(
-                id=raw.id,
-                name=raw.name,
+                id=placement.id,
+                creature_template_id=raw.id,
+                name=display_name,
                 creature_type=raw.creature_type,
                 team=placement.team,
                 raw=raw,
@@ -162,15 +201,14 @@ class CombatRunner:
         state = CombatState(grid=grid, creatures=states)
         state.pending_action = run.pending_action
 
+        self._log_event(
+            run, 0, None, None, None, "round_start",
+            "Combat begins! Rolling initiative.", {},
+        )
+
         # Roll initiative
         self._roll_initiative(state)
         initiative_order = sorted(state.all_living(), key=lambda c: (-c.initiative, -c.dex_mod))
-
-        self._log_event(
-            run, 0, None, None, None, "round_start",
-            "Combat begins! Rolling initiative.",
-            {"initiative_order": [{"id": c.id, "name": c.name, "initiative": c.initiative} for c in initiative_order]},
-        )
 
         # Main round loop
         for round_num in range(1, _MAX_ROUNDS + 1):
@@ -317,8 +355,8 @@ class CombatRunner:
         actor.movement_remaining -= cost
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                         "move",
-                        f"{actor.name} moves from {old_pos} to {dest} ({int(cost * 5)}ft).",
-                        {"from": old_pos, "to": dest, "cost_cells": cost})
+                        f"{actor.name} moves from {_cell_label(old_pos)} to {_cell_label(dest)} ({int(cost * 5)}ft).",
+                        {"from": list(old_pos), "to": list(dest), "cost_cells": cost})
 
     def _apply_attack(
         self,
@@ -336,7 +374,17 @@ class CombatRunner:
             return
 
         attack_info = action.get("attack", {})
+
+        # Enforce melee range: must be adjacent to use a melee weapon/strike
+        if _is_melee_attack(attack_info) and not state.grid.adjacent(actor.position, target.position):
+            self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                            "skip",
+                            f"{actor.name} cannot reach {target.name} "
+                            f"({_cell_label(actor.position)} → {_cell_label(target.position)}).",
+                            {"reason": "out_of_melee_range"})
+            return
         attack_bonus, damage_dice, damage_type = self._resolve_attack_stats(actor, attack_info)
+        weapon_name = self._attack_name(attack_info)
 
         # Disadvantage if dodging
         if "dodging" in target.conditions:
@@ -360,7 +408,7 @@ class CombatRunner:
                 note = ""
             damage = max(1, damage)
             target.current_hp -= damage
-            result = f"{note}{actor.name} hits {target.name} for {damage} {damage_type} damage (roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac})."
+            result = f"{note}{actor.name} hits {target.name} with {weapon_name} for {damage} {damage_type} damage (roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac})."
 
             if target.current_hp <= 0:
                 target.current_hp = 0
@@ -370,7 +418,7 @@ class CombatRunner:
                                 "death", f"{target.name} has died.",
                                 {"victim_id": target.id, "victim_name": target.name})
         else:
-            result = f"{actor.name} misses {target.name} (roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac})."
+            result = f"{actor.name} misses {target.name} with {weapon_name} (roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac})."
 
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                         "attack", result,
@@ -539,6 +587,16 @@ class CombatRunner:
         damage_dice = attack_info.get("damage_dice", "1d6")
         damage_type = attack_info.get("damage_type", "bludgeoning")
         return attack_bonus, damage_dice, damage_type
+
+    @staticmethod
+    def _attack_name(attack_info: dict) -> str:
+        """Return a human-readable name for the attack (e.g. 'Shortsword', 'unarmed strike')."""
+        source = attack_info.get("source", "")
+        if source == "unarmed":
+            return "unarmed strike"
+        if source == "weapon":
+            return attack_info.get("weapon", {}).get("name", "weapon")
+        return attack_info.get("name", "attack")
 
     @staticmethod
     def _parse_dice(dice_str: str) -> tuple[int, int]:

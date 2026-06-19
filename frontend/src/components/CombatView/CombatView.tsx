@@ -3,7 +3,25 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { createRun, getRun, getMap, getCreatures, patchRun } from '../../api/client';
 import type { AiMode, Encounter } from '../../api/types';
 
-const CELL = 32;
+const GUTTER = 20; // px reserved along the top and left for grid labels
+const CELL_SIZES = [24, 32, 40, 48, 56, 64];
+
+const EVENT_EMOJIS: Record<string, string> = {
+  round_start: '🔔',
+  initiative: '🎲',
+  move: '🏃',
+  attack: '⚔️',
+  death: '💀',
+  spell_cast: '✨',
+  bonus_action: '🗡️',
+  use_feature: '⭐',
+  disengage: '🚶',
+  dodge: '🛡️',
+  dash: '💨',
+  skip: '💤',
+  combat_end: '🏁',
+  waiting_for_input: '⏳',
+};
 
 const EVENT_COLORS: Record<string, string> = {
   round_start: 'text-amber-400 font-semibold',
@@ -23,6 +41,54 @@ const EVENT_COLORS: Record<string, string> = {
   combat_end: 'text-amber-200 font-bold text-lg',
 };
 
+/** Draw a creature's name inside a clipped circle, scaling font to fit. */
+function drawCreatureLabel(
+  ctx: CanvasRenderingContext2D,
+  name: string,
+  cx: number,
+  cy: number,
+  radius: number,
+  cellSize: number,
+) {
+  const maxW = radius * 1.6;
+  const words = name.split(' ');
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff';
+
+  // Try single line, shrink font until it fits (min 6 px)
+  let fs = Math.floor(cellSize * 0.28);
+  ctx.font = `bold ${fs}px sans-serif`;
+  while (fs > 6 && ctx.measureText(name).width > maxW) {
+    fs--;
+    ctx.font = `bold ${fs}px sans-serif`;
+  }
+
+  if (ctx.measureText(name).width <= maxW) {
+    ctx.fillText(name, cx, cy);
+  } else if (words.length > 1) {
+    const mid = Math.ceil(words.length / 2);
+    const l1 = words.slice(0, mid).join(' ');
+    const l2 = words.slice(mid).join(' ');
+    fs = Math.floor(cellSize * 0.22);
+    ctx.font = `bold ${fs}px sans-serif`;
+    while (fs > 5 && (ctx.measureText(l1).width > maxW || ctx.measureText(l2).width > maxW)) {
+      fs--;
+      ctx.font = `bold ${fs}px sans-serif`;
+    }
+    ctx.fillText(l1, cx, cy - fs * 0.7);
+    ctx.fillText(l2, cx, cy + fs * 0.7);
+  } else {
+    ctx.fillText(name, cx, cy);
+  }
+  ctx.restore();
+}
+
 interface Props {
   encounter: Encounter;
   initialRunId: number | null;
@@ -37,6 +103,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const [aiMode, setAiMode] = useState<AiMode>('simple');
   const [runId, setRunId] = useState<number | null>(initialRunId);
   const [viewRound, setViewRound] = useState<number | null>(null);
+  const [viewTurn, setViewTurn] = useState<number | null>(null);
+  const [cellSize, setCellSize] = useState(40);
   const [manualAction, setManualAction] = useState('');
 
   const { data: mapData } = useQuery({
@@ -67,67 +135,181 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     onSuccess: () => refetchRun(),
   });
 
-  // Auto-scroll log to bottom
+  // ---------------------------------------------------------------------------
+  // Derived navigation state
+  // ---------------------------------------------------------------------------
+
+  const rounds = run
+    ? [...new Set(run.events.map(e => e.round_number))].sort((a, b) => a - b)
+    : [];
+  const displayRound = viewRound ?? (rounds.at(0) ?? 0);
+
+  // Distinct non-null turn_orders within the current display round
+  const turnsInDisplayRound = run
+    ? [...new Set(
+        run.events
+          .filter(e => e.round_number === displayRound && e.turn_order != null)
+          .map(e => e.turn_order!)
+      )].sort((a, b) => a - b)
+    : [];
+
+  const displayTurn = viewTurn ?? turnsInDisplayRound.at(0) ?? null;
+
+  // Treat a round with no creature turns (e.g. Init) as already at "last turn"
+  const isLastTurn = turnsInDisplayRound.length === 0
+    || displayTurn === turnsInDisplayRound.at(-1);
+  const isLastRound = displayRound === rounds.at(-1);
+  const atEnd = isLastTurn && isLastRound;
+
+  const visibleEvents = run?.events.filter(e => {
+    if (e.round_number < displayRound) return true;
+    if (e.round_number > displayRound) return false;
+    if (e.turn_order == null) return true;
+    return displayTurn != null && e.turn_order <= displayTurn;
+  }) ?? [];
+
+  const isPaused = run?.status === 'paused';
+  const isComplete = run?.status === 'complete';
+  const isViewingEnd = isLastRound && isLastTurn;
+
+  // ---------------------------------------------------------------------------
+  // Navigation handlers
+  // ---------------------------------------------------------------------------
+
+  const goToRound = (r: number) => {
+    setViewRound(r);
+    setViewTurn(null);
+  };
+
+  const handleNext = () => {
+    if (!isLastTurn) {
+      const idx = turnsInDisplayRound.indexOf(displayTurn!);
+      setViewTurn(turnsInDisplayRound[idx + 1]);
+    } else if (!isLastRound) {
+      const nextRound = rounds[rounds.indexOf(displayRound) + 1];
+      setViewRound(nextRound);
+      setViewTurn(null);
+    }
+  };
+
+  const zoomOut = () => {
+    const idx = CELL_SIZES.indexOf(cellSize);
+    if (idx > 0) setCellSize(CELL_SIZES[idx - 1]);
+  };
+  const zoomIn = () => {
+    const idx = CELL_SIZES.indexOf(cellSize);
+    if (idx < CELL_SIZES.length - 1) setCellSize(CELL_SIZES[idx + 1]);
+  };
+
+  // ---------------------------------------------------------------------------
+  // Auto-scroll log when the visible turn changes
+  // ---------------------------------------------------------------------------
+
   useEffect(() => {
     if (logRef.current) {
       logRef.current.scrollTop = logRef.current.scrollHeight;
     }
-  }, [run?.events]);
+  }, [displayRound, viewTurn]);
 
-  // Draw the combat grid showing positions for a given round
+  // ---------------------------------------------------------------------------
+  // Canvas: draw grid + tokens
+  // ---------------------------------------------------------------------------
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !mapData) return;
-    canvas.width = mapData.width * CELL;
-    canvas.height = mapData.height * CELL;
+    canvas.width = mapData.width * cellSize + GUTTER;
+    canvas.height = mapData.height * cellSize + GUTTER;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#1f2937';
+    // Background
+    ctx.fillStyle = '#111827';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(GUTTER, GUTTER, mapData.width * cellSize, mapData.height * cellSize);
 
     // Terrain
     for (const tc of mapData.terrain_cells) {
       ctx.fillStyle = '#3b2a0f';
-      ctx.fillRect(tc.x * CELL, tc.y * CELL, CELL, CELL);
+      ctx.fillRect(GUTTER + tc.x * cellSize, GUTTER + tc.y * cellSize, cellSize, cellSize);
     }
 
     // Objects
     for (const obj of mapData.objects) {
       ctx.fillStyle = obj.blocks_movement ? '#374151' : '#1e3a5f';
-      ctx.fillRect(obj.x * CELL, obj.y * CELL, obj.cell_width * CELL, obj.cell_height * CELL);
+      ctx.fillRect(GUTTER + obj.x * cellSize, GUTTER + obj.y * cellSize, obj.cell_width * cellSize, obj.cell_height * cellSize);
     }
 
     // Grid lines
     ctx.strokeStyle = '#374151';
     ctx.lineWidth = 0.5;
     for (let x = 0; x <= mapData.width; x++) {
-      ctx.beginPath(); ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, mapData.height * CELL); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(GUTTER + x * cellSize, GUTTER);
+      ctx.lineTo(GUTTER + x * cellSize, GUTTER + mapData.height * cellSize);
+      ctx.stroke();
     }
     for (let y = 0; y <= mapData.height; y++) {
-      ctx.beginPath(); ctx.moveTo(0, y * CELL); ctx.lineTo(mapData.width * CELL, y * CELL); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(GUTTER, GUTTER + y * cellSize);
+      ctx.lineTo(GUTTER + mapData.width * cellSize, GUTTER + y * cellSize);
+      ctx.stroke();
+    }
+
+    // Column letters
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = `bold ${Math.floor(GUTTER * 0.65)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let x = 0; x < mapData.width; x++) {
+      ctx.fillText(String.fromCharCode(65 + x), GUTTER + x * cellSize + cellSize / 2, GUTTER / 2);
+    }
+
+    // Row numbers
+    ctx.textAlign = 'right';
+    for (let y = 0; y < mapData.height; y++) {
+      ctx.fillText(String(y + 1), GUTTER - 3, GUTTER + y * cellSize + cellSize / 2);
     }
 
     if (!run) return;
 
-    // Reconstruct creature positions from events up to the selected round
+    // -------------------------------------------------------------------------
+    // Replay events to reconstruct positions, dead set, and HP
+    // -------------------------------------------------------------------------
+
     const positions = new Map<number, [number, number]>();
     const dead = new Set<number>();
+    const hp = new Map<number, { current: number; max: number }>();
 
-    // Start with initial positions from encounter
+    // Seed from encounter placements and initial_state snapshot
     for (const cp of encounter.creature_placements) {
-      positions.set(cp.creature_id, [cp.start_x, cp.start_y]);
+      positions.set(cp.id, [cp.start_x, cp.start_y]);
     }
-
     if (run.initial_state?.creatures) {
-      for (const c of run.initial_state.creatures as { id: number; position: [number, number] }[]) {
+      for (const c of run.initial_state.creatures as { id: number; position: [number, number]; current_hp: number; max_hp: number }[]) {
         positions.set(c.id, c.position);
+        hp.set(c.id, { current: c.current_hp, max: c.max_hp });
       }
     }
 
-    const targetRound = viewRound ?? (run.events.length > 0 ? Math.max(...run.events.map(e => e.round_number)) : 0);
+    // Combat-assigned display names keyed by placement ID
+    const placementName: Record<number, string> = {};
+    if (run.initial_state?.creatures) {
+      for (const c of run.initial_state.creatures as { id: number; name: string }[]) {
+        placementName[c.id] = c.name;
+      }
+    }
 
     for (const evt of run.events) {
-      if (evt.round_number > targetRound) break;
+      if (evt.round_number > displayRound) break;
+      if (
+        evt.round_number === displayRound &&
+        evt.turn_order != null &&
+        displayTurn != null &&
+        evt.turn_order > displayTurn
+      ) continue;
+
       if (evt.event_type === 'move' && evt.details?.to) {
         const to = evt.details.to as [number, number];
         if (evt.actor_id) positions.set(evt.actor_id, to);
@@ -135,7 +317,20 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       if (evt.event_type === 'death' && evt.details?.victim_id) {
         dead.add(evt.details.victim_id as number);
       }
+      if (
+        evt.event_type === 'attack' &&
+        evt.details?.target_id != null &&
+        evt.details?.target_hp != null
+      ) {
+        const tid = evt.details.target_id as number;
+        const existing = hp.get(tid);
+        if (existing) hp.set(tid, { ...existing, current: evt.details.target_hp as number });
+      }
     }
+
+    // -------------------------------------------------------------------------
+    // Draw tokens
+    // -------------------------------------------------------------------------
 
     const TEAM_COLORS: Record<string, string> = {
       players: '#3b82f6',
@@ -143,22 +338,27 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       neutral: '#a78bfa',
       '': '#6b7280',
     };
+
     const placementTeam: Record<number, string> = {};
+    const placementCreature: Record<number, number> = {};
     for (const cp of encounter.creature_placements) {
-      placementTeam[cp.creature_id] = cp.team ?? '';
+      placementTeam[cp.id] = cp.team ?? '';
+      placementCreature[cp.id] = cp.creature_id;
     }
 
     for (const [cid, [x, y]] of positions) {
-      const creature = creatures.find(c => c.id === cid);
+      const creature = creatures.find(c => c.id === placementCreature[cid]);
       const team = placementTeam[cid] ?? '';
       const color = TEAM_COLORS[team] ?? TEAM_COLORS[''];
       const isDead = dead.has(cid);
 
-      const cx = x * CELL + CELL / 2;
-      const cy = y * CELL + CELL / 2;
-      const r = CELL / 2 - 3;
+      const cx = GUTTER + x * cellSize + cellSize / 2;
+      const cy = GUTTER + y * cellSize + cellSize / 2;
+      const r = cellSize / 2 - 3;
 
       ctx.globalAlpha = isDead ? 0.3 : 1.0;
+
+      // Circle
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = color;
@@ -167,21 +367,30 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.fillStyle = '#fff';
-      ctx.font = `bold ${Math.floor(CELL * 0.3)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(creature?.name.slice(0, 2).toUpperCase() ?? '??', cx, cy);
+      // Name label
+      const displayName = placementName[cid] ?? creature?.name ?? '??';
+      drawCreatureLabel(ctx, displayName, cx, cy, r, cellSize);
+
+      // HP bar (skip for dead)
+      const hpData = hp.get(cid);
+      if (hpData && !isDead) {
+        const ratio = Math.max(0, hpData.current / hpData.max);
+        const barW = cellSize - 6;
+        const barX = cx - barW / 2;
+        const barY = cy + r + 3;
+        ctx.fillStyle = '#374151';
+        ctx.fillRect(barX, barY, barW, 4);
+        ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
+        ctx.fillRect(barX, barY, barW * ratio, 4);
+      }
+
       ctx.globalAlpha = 1.0;
     }
-  }, [mapData, run, viewRound, encounter, creatures]);
+  }, [mapData, run, displayRound, displayTurn, cellSize, encounter, creatures]);
 
-  const rounds = run ? [...new Set(run.events.map(e => e.round_number))].sort((a, b) => a - b) : [];
-  const displayRound = viewRound ?? (rounds.at(-1) ?? 0);
-  const visibleEvents = run?.events.filter(e => e.round_number <= displayRound) ?? [];
-
-  const isPaused = run?.status === 'paused';
-  const isComplete = run?.status === 'complete';
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
 
   return (
     <div className="flex flex-col h-screen bg-gray-900 text-white">
@@ -219,7 +428,55 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Left: Grid */}
+        {/* Left: Combat log + initiative */}
+        {run && (
+          <div className="w-96 flex flex-col border-r border-gray-700">
+            {/* Initiative order */}
+            <div className="p-3 border-b border-gray-700 bg-gray-800">
+              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Initiative Order</h3>
+              <div className="space-y-1">
+                {run.events
+                  .filter(e => e.event_type === 'initiative')
+                  .sort((a, b) => (b.details?.total as number ?? 0) - (a.details?.total as number ?? 0))
+                  .map(e => {
+                    const isDead = visibleEvents.some(ev =>
+                      ev.event_type === 'death' && ev.details?.victim_id === e.actor_id
+                    );
+                    return (
+                      <div
+                        key={e.id}
+                        className={`flex justify-between text-xs px-2 py-1 rounded ${
+                          isDead ? 'opacity-30 line-through' : 'bg-gray-700'
+                        }`}
+                      >
+                        <span>{e.actor_name}</span>
+                        <span className="text-amber-300 font-mono">{e.details?.total as number}</span>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {/* Combat log */}
+            <div ref={logRef} className="flex-1 overflow-y-auto p-3 space-y-1 text-xs">
+              {visibleEvents.map(evt => (
+                <div key={evt.id} className={`leading-relaxed ${EVENT_COLORS[evt.event_type] ?? 'text-gray-300'}`}>
+                  {evt.event_type === 'round_start' && evt.round_number > 0
+                    ? <div className="border-t border-gray-700 pt-1 mt-1">{`${EVENT_EMOJIS[evt.event_type] ?? ''} ${evt.description}`}</div>
+                    : `${EVENT_EMOJIS[evt.event_type] ?? ''} ${evt.description}`
+                  }
+                </div>
+              ))}
+              {isComplete && isViewingEnd && (
+                <div className="border-t border-gray-600 pt-2 mt-2 text-center text-amber-300 font-semibold">
+                  🏁 Combat Complete
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Right: Grid + controls */}
         <div className="flex flex-col flex-1 overflow-auto p-4 gap-3">
           {!run ? (
             /* Run configuration */
@@ -261,7 +518,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   </p>
                 )}
               </div>
-              {/* Map preview */}
               {mapData && (
                 <div className="overflow-auto border border-gray-700 rounded">
                   <canvas ref={canvasRef} />
@@ -270,14 +526,23 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             </div>
           ) : (
             <>
-              {/* Round scrubber */}
+              {/* Round scrubber + zoom + NEXT TURN/ROUND */}
               {rounds.length > 0 && (
-                <div className="flex items-center gap-3 text-sm">
-                  <span className="text-gray-400 text-xs">Round:</span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {/* NEXT TURN/ROUND — leftmost */}
+                  <button
+                    onClick={handleNext}
+                    disabled={atEnd}
+                    className="px-3 py-1 rounded text-xs font-semibold transition-colors bg-blue-700 hover:bg-blue-600 disabled:opacity-40 disabled:cursor-not-allowed text-white"
+                  >
+                    {isLastTurn ? '› NEXT ROUND' : '› NEXT TURN'}
+                  </button>
+
+                  <span className="text-gray-400 text-xs ml-1">Round:</span>
                   {rounds.map(r => (
                     <button
                       key={r}
-                      onClick={() => setViewRound(r === (rounds.at(-1) ?? 0) ? null : r)}
+                      onClick={() => goToRound(r)}
                       className={`px-2 py-0.5 rounded text-xs transition-colors ${
                         r === displayRound ? 'bg-amber-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
                       }`}
@@ -285,7 +550,22 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                       {r === 0 ? 'Init' : r}
                     </button>
                   ))}
-                  <span className="text-gray-500 text-xs ml-2">Seed: {run.seed ?? '—'}</span>
+
+                  {/* Zoom controls */}
+                  <div className="flex items-center gap-1 ml-auto border border-gray-700 rounded overflow-hidden">
+                    <button
+                      onClick={zoomOut}
+                      disabled={cellSize === CELL_SIZES[0]}
+                      className="px-2 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >−</button>
+                    <span className="px-2 text-xs text-gray-400 select-none">{cellSize}px</span>
+                    <button
+                      onClick={zoomIn}
+                      disabled={cellSize === CELL_SIZES[CELL_SIZES.length - 1]}
+                      className="px-2 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >+</button>
+                  </div>
+                  <span className="text-gray-500 text-xs">Seed: {run.seed ?? '—'}</span>
                 </div>
               )}
               <div className="overflow-auto border border-gray-700 rounded">
@@ -322,49 +602,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             </>
           )}
         </div>
-
-        {/* Right: Combat log + initiative */}
-        {run && (
-          <div className="w-96 flex flex-col border-l border-gray-700">
-            {/* Initiative order (derived from initiative events) */}
-            <div className="p-3 border-b border-gray-700 bg-gray-800">
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Initiative Order</h3>
-              <div className="space-y-1">
-                {run.events
-                  .filter(e => e.event_type === 'initiative')
-                  .sort((a, b) => (b.details?.total as number ?? 0) - (a.details?.total as number ?? 0))
-                  .map(e => {
-                    const isDead = run.events.some(ev =>
-                      ev.event_type === 'death' && ev.details?.victim_id === e.actor_id
-                    );
-                    return (
-                      <div key={e.id} className={`flex justify-between text-xs px-2 py-1 rounded ${isDead ? 'opacity-30 line-through' : 'bg-gray-700'}`}>
-                        <span>{e.actor_name}</span>
-                        <span className="text-amber-300 font-mono">{e.details?.total as number}</span>
-                      </div>
-                    );
-                  })}
-              </div>
-            </div>
-
-            {/* Combat log */}
-            <div ref={logRef} className="flex-1 overflow-y-auto p-3 space-y-1 text-xs">
-              {visibleEvents.map(evt => (
-                <div key={evt.id} className={`leading-relaxed ${EVENT_COLORS[evt.event_type] ?? 'text-gray-300'}`}>
-                  {evt.event_type === 'round_start' && evt.round_number > 0
-                    ? <div className="border-t border-gray-700 pt-1 mt-1">{evt.description}</div>
-                    : evt.description
-                  }
-                </div>
-              ))}
-              {isComplete && (
-                <div className="border-t border-gray-600 pt-2 mt-2 text-center text-amber-300 font-semibold">
-                  ⚔ Combat Complete
-                </div>
-              )}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

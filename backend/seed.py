@@ -41,7 +41,7 @@ def seed():
 
 def _seed(db):
     # Guard: skip entirely if the seed data is already present
-    if db.query(Creature).filter_by(name="Aldric the Fighter").first():
+    if db.query(Creature).filter_by(name="Aldric the Fighter").first():  # idempotency guard
         print("  Seed data already present — skipping.")
         return
 
@@ -121,6 +121,7 @@ def _seed(db):
         race="Halfling", background="Criminal", alignment="Chaotic Neutral",
         equipment=[
             {"name": "Shortsword", "type": "weapon", "equipped": True, "damage_dice": "1d6", "damage_type": "piercing", "properties": ["finesse", "light"]},
+            {"name": "Shortbow", "type": "weapon", "equipped": True, "damage_dice": "1d6", "damage_type": "piercing", "ranged": True, "range": "80/320ft", "properties": ["ammunition", "two-handed"]},
             {"name": "Dagger", "type": "weapon", "equipped": True, "damage_dice": "1d4", "damage_type": "piercing", "properties": ["finesse", "light", "thrown"]},
             {"name": "Leather Armor", "type": "armor", "equipped": True},
         ],
@@ -132,7 +133,7 @@ def _seed(db):
 
     cleric = Creature(
         creature_type="pc",
-        name="Brother Orin (Cleric)",
+        name="Orin the Cleric",
         max_hp=36, ac=16, speed=30,
         strength=14, dexterity=10, constitution=14,
         intelligence=10, wisdom=18, charisma=12,
@@ -196,11 +197,8 @@ def _seed(db):
         ],
     )
 
-    goblins = [
-        Creature(name=f"Goblin {i+1}", **goblin_stats)
-        for i in range(4)
-    ]
-    db.add_all(goblins)
+    goblin = Creature(name="Goblin", **goblin_stats)
+    db.add(goblin)
     db.flush()
 
     # ------------------------------------------------------------------
@@ -293,7 +291,8 @@ def _seed(db):
             start_x=x, start_y=y,
             team="players",
         ))
-    for goblin, (x, y) in zip(goblins, goblin_positions):
+    # Four placements all referencing the single goblin template
+    for (x, y) in goblin_positions:
         placements.append(EncounterCreature(
             encounter_id=encounter.id,
             creature_id=goblin.id,
@@ -310,7 +309,7 @@ def _seed(db):
 
     print(f"  Created: Fighter (id={fighter.id}), Wizard (id={wizard.id}), "
           f"Rogue (id={rogue.id}), Cleric (id={cleric.id})")
-    print(f"  Created: Goblins {[g.id for g in goblins]}, Goblin Boss (id={goblin_boss.id})")
+    print(f"  Created: Goblin template (id={goblin.id}, ×4 placements), Goblin Boss (id={goblin_boss.id})")
     print(f"  Created: Map '{game_map.name}' (id={game_map.id})")
     print(f"  Created: Encounter '{encounter.name}' (id={encounter.id})")
 
