@@ -357,6 +357,8 @@ class CombatRunner:
         path = state.grid.find_path(old_pos, dest, occupied=occupied)
         if not path:
             path = [old_pos, dest]
+        else:
+            path = state.grid.smooth_path(path)
 
         actor.position = dest
         actor.movement_remaining -= cost

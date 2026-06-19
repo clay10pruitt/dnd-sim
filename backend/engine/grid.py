@@ -220,6 +220,28 @@ class GridMap:
         """True if a and b are in melee range (adjacent or same cell)."""
         return self.distance(a, b) <= 1
 
+    def smooth_path(self, path: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        """
+        String-pull the path: greedily skip intermediate waypoints that are
+        in line of sight of the current anchor, producing the fewest bends
+        needed to traverse the route without crossing blocked cells.
+        """
+        if len(path) <= 2:
+            return list(path)
+
+        result: list[tuple[int, int]] = [path[0]]
+        anchor = 0
+        while anchor < len(path) - 1:
+            # Scan from the far end; take the furthest waypoint in LOS
+            reach = anchor + 1  # fallback: one step
+            for j in range(len(path) - 1, anchor + 1, -1):
+                if self.has_line_of_sight(path[anchor], path[j]):
+                    reach = j
+                    break
+            result.append(path[reach])
+            anchor = reach
+        return result
+
     def has_line_of_sight(self, a: tuple[int, int], b: tuple[int, int]) -> bool:
         """
         Return True if there is an unobstructed line of sight between cells a and b.
