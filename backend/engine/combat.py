@@ -96,6 +96,11 @@ class CreatureState:
     # Class feature uses snapshot
     class_feature_uses: Optional[dict] = None
 
+    # Persistent target memory (set/updated by AI each turn)
+    target_id: Optional[int] = None
+    # Last creature that landed a successful hit on this creature (reactive aggression)
+    last_attacker_id: Optional[int] = None
+
     def modifier(self, score_name: str) -> int:
         score = getattr(self.raw, score_name, 10)
         return (score - 10) // 2
@@ -480,6 +485,8 @@ class CombatRunner:
                             "target_hp": target.current_hp,
                             "target_dead": target.is_dead,
                         })
+        if hit:
+            target.last_attacker_id = actor.id
         if hit and target.is_dead:
             self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                             "death", f"{target.name} has died.",
@@ -687,9 +694,13 @@ class CombatRunner:
         from engine.ai.simple import SimpleAI
         from engine.ai.manual import ManualAI
         from engine.ai.tactical import TacticalAI
+        from engine.ai.full_5e import Full5eAI
 
         if run.ai_mode == "manual":
             return ManualAI()
+
+        if run.ai_mode == "full_5e":
+            return Full5eAI()
 
         difficulty = getattr(run, "difficulty", 2)
         if difficulty >= 3:
