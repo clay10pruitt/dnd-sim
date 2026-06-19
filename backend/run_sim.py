@@ -6,7 +6,7 @@ Usage:
     python run_sim.py                                  # list all encounters
     python run_sim.py --encounter "Castle Gate"        # run by name
     python run_sim.py --encounter 1                    # run by ID
-    python run_sim.py -e "Castle Gate" -s 42 -d 3 -m full_5e
+    python run_sim.py -e "Castle Gate" -s 42 -d 2
     python run_sim.py -e "Castle Gate" --rounds-only   # quiet: round headers + summary only
 """
 from __future__ import annotations
@@ -58,7 +58,6 @@ def run_encounter(
     name_or_id: str | int,
     seed: int | None,
     difficulty: int,
-    ai_mode: str,
     rounds_only: bool,
 ) -> None:
     db = SessionLocal()
@@ -79,14 +78,12 @@ def run_encounter(
         print(f"\n{'='*64}")
         print(f"  Encounter  : {enc.name}")
         print(f"  Seed       : {_seed}")
-        print(f"  Difficulty : {['', 'Basic', 'Tactical'][difficulty]}")
-        print(f"  AI mode    : {ai_mode}")
+        print(f"  Difficulty : {['', 'Simple', 'Tactical'][difficulty]}")
         print(f"{'='*64}\n")
 
         run = CombatRun(
             encounter_id=enc.id,
             seed=_seed,
-            ai_mode=ai_mode,
             difficulty=difficulty,
             status="pending",
         )
@@ -147,11 +144,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--difficulty", "-d", type=int, default=1, choices=[1, 2],
-        help="AI difficulty: 1=Basic, 2=Tactical (default: 1).",
-    )
-    parser.add_argument(
-        "--ai-mode", "-m", default="simple", choices=["simple", "full_5e"],
-        help="AI mode (default: simple).",
+        help="AI difficulty: 1=Simple, 2=Tactical (default: 1).",
     )
     parser.add_argument(
         "--rounds-only", action="store_true",
@@ -171,7 +164,6 @@ def main() -> None:
         name_or_id=args.encounter,
         seed=args.seed,
         difficulty=args.difficulty,
-        ai_mode=args.ai_mode,
         rounds_only=args.rounds_only,
     )
 

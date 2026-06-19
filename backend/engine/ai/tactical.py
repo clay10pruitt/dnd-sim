@@ -1,62 +1,41 @@
 """
-Tactical AI: priority-driven, survivability-aware combat decisions.
+Tactical AI: full 5E action economy with survivability-aware positioning.
 
-- Survivability metric adjusts aggression: low HP → prefer ranged, very low → flee
-- Target priority: finish near-dead enemies first, then closest/lowest-HP
-- Wall-aware movement via _choose_move (BaseAI): candidate pool with bypass discovery
-- Proactive flanking: flanking cells injected as extra candidates into _choose_move
-- Threat protection: intercept enemies adjacent to critically injured allies
-- Focus fire: coordinate on the same target allied creatures are already engaging
+Combines spell/feature/multiattack decision-making (formerly Full5eAI) with
+flanking movement and threat-based target selection.
+
+Turn order:
+  1. Flee          — survivability < 0.3, disengage and run
+  2. Heal           — healing spell on most-wounded ally (below 50% HP)
+  3. Control spell  — AoE control when 2+ enemies present
+  4. Resolve target — threat-score argmax (see engine/ai/threat.py)
+  5. Damage spell   — highest-level damage spell at threat target
+  6. Class feature  — Action Surge etc.
+  7. Move           — candidate-pool + flanking injection
+  8. Attack         — weapon attack (+ multiattack for monsters)
+  9. Bonus action   — if available
+
+Spell matching uses field-presence, not name allowlists:
+  damage  → "damage_dice" key present in spell dict
+  healing → "healing": true flag in spell dict
+  control → "control": true flag in spell dict
+
+Survivability thresholds:
+  >= 0.6  full aggression: rush in, melee preferred
+  0.3–0.6 guarded: prefer ranged, avoid charging
+  < 0.3   desperate: disengage and flee
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
-from engine.ai.simple import _choose_attack, _choose_bonus_action
+from engine.ai.simple import _action_available, _choose_attack, _choose_bonus_action
+from engine.ai.threat import compute_threat_score
 
 if TYPE_CHECKING:
     from engine.combat import CombatState, CreatureState
 
-
-# ---------------------------------------------------------------------------
-# Expected damage estimate (used for kill-priority check)
-# ---------------------------------------------------------------------------
-
-def _expected_damage(actor: "CreatureState") -> float:
-    """Average damage per attack — used to judge whether a near-dead enemy can be finished."""
-    def _dice_avg(dice_str: str) -> float:
-        try:
-            if "d" in dice_str:
-                n_str, rest = dice_str.split("d", 1)
-                n = int(n_str) if n_str.strip() else 1
-                s = int(rest.split("+")[0].split("-")[0].strip())
-                return n * (s + 1) / 2.0
-        except (ValueError, IndexError, AttributeError):
-            pass
-        return 0.0
-
-    if actor.creature_type == "monster" and actor.raw.actions:
-        for action in actor.raw.actions:
-            dmg = _dice_avg(action.get("damage_dice", ""))
-            if dmg > 0:
-                return dmg
-
-    if actor.creature_type == "pc" and actor.raw.equipment:
-        for item in actor.raw.equipment:
-            if item.get("type") == "weapon" and item.get("equipped"):
-                dmg = _dice_avg(item.get("damage_dice", ""))
-                if dmg > 0:
-                    return dmg
-
-    return 4.0  # fallback: unarmed-strike level
-
-
-# ---------------------------------------------------------------------------
-# Flanking geometry
-# ---------------------------------------------------------------------------
-
-# Allies within this many cells of the target are considered "engaging" it
 _FLANK_RADIUS = 4
 
 
@@ -65,12 +44,7 @@ def _is_flanking_cell(
     enemy_pos: tuple[int, int],
     ally_ref: tuple[float, float] | tuple[int, int],
 ) -> bool:
-    """
-    True when `cell` and `ally_ref` are on roughly opposite sides of `enemy_pos`.
-
-    Computed via dot product of the two direction vectors from enemy outward —
-    a negative dot product means the vectors point in opposite directions.
-    """
+    """True when cell and ally_ref are on roughly opposite sides of enemy_pos."""
     dx1 = cell[0] - enemy_pos[0]
     dy1 = cell[1] - enemy_pos[1]
     dx2 = ally_ref[0] - enemy_pos[0]
@@ -78,36 +52,9 @@ def _is_flanking_cell(
     return (dx1 * dx2 + dy1 * dy2) < 0
 
 
-# ---------------------------------------------------------------------------
-# TacticalAI
-# ---------------------------------------------------------------------------
-
 class TacticalAI(BaseAI):
-    """
-    Full tactical AI.
-
-    Thresholds (survivability score):
-      >= 0.6  full aggression: rush in, melee preferred
-      0.3–0.6 guarded: prefer ranged, avoid charging
-      < 0.3   desperate: disengage and flee
-    """
-
     # ------------------------------------------------------------------
-    # Target selection (overrides BaseAI._pick_target)
-    # ------------------------------------------------------------------
-
-    def _pick_target(
-        self,
-        actor: "CreatureState",
-        state: "CombatState",
-    ) -> "CreatureState":
-        """Delegate to the full tactical target priority logic."""
-        enemies = state.living_enemies_of(actor)
-        allies = state.living_allies_of(actor)
-        return self._select_target(actor, enemies, allies, state)
-
-    # ------------------------------------------------------------------
-    # Main turn logic
+    # Main turn
     # ------------------------------------------------------------------
 
     def decide_turn(
@@ -115,13 +62,11 @@ class TacticalAI(BaseAI):
         actor: "CreatureState",
         state: "CombatState",
     ) -> list[dict[str, Any]]:
-        actions: list[dict[str, Any]] = []
         enemies = state.living_enemies_of(actor)
-        allies = state.living_allies_of(actor)
-
         if not enemies:
             return [{"type": "skip"}]
 
+        allies = state.living_allies_of(actor)
         allies_and_self = allies + [actor]
         survivability = self._compute_survivability(actor, allies_and_self)
 
@@ -131,106 +76,165 @@ class TacticalAI(BaseAI):
             if flee:
                 return flee
 
-        prefer_ranged = survivability < 0.6
+        # --- Healing spell (highest priority after flee) ---
+        healing = self._try_heal(actor, allies)
+        if healing:
+            return [healing]
 
-        # --- Target ---
+        # --- Control spell on grouped enemies ---
+        control = self._try_control_spell(actor, enemies)
+        if control:
+            return control
+
+        # --- Resolve threat target (used for damage spell and combat) ---
         target = self._refresh_target(actor, state)
         if target is None:
             return [{"type": "skip"}]
 
-        # --- Move ---
+        # --- Damage spell at threat target ---
+        dmg_spell = self._try_damage_spell(actor, target)
+        if dmg_spell:
+            return dmg_spell
+
+        # --- Class features (Action Surge, etc.) ---
+        actions: list[dict[str, Any]] = []
+        feature = self._try_class_feature(actor)
+        if feature:
+            actions.extend(feature)
+
+        # --- Move (with flanking candidates) ---
+        prefer_ranged = survivability < 0.6
         grid = state.grid
-        is_adjacent = grid.adjacent(actor.position, target.position)
-        if not is_adjacent:
+        if not grid.adjacent(actor.position, target.position):
             flank_candidates = self._get_flank_candidates(actor, target, allies, state)
             move = self._choose_move(actor, target, state, extra_candidates=flank_candidates)
             if move:
                 actions.append(move)
 
-        # --- Attack ---
+        # --- Attack (+ multiattack for monsters) ---
         is_adjacent = grid.adjacent(actor.position, target.position)
         has_los = grid.has_line_of_sight(actor.position, target.position)
-
         if is_adjacent or has_los:
-            # Pass adjacent=False when prefer_ranged so the weapon chooser
-            # selects a ranged weapon if one exists.
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
             if attack:
-                actions.append({
-                    "type": "attack",
-                    "target_id": target.id,
-                    "attack": attack,
-                })
+                for _ in range(max(1, self._multiattack_count(actor))):
+                    actions.append({"type": "attack", "target_id": target.id, "attack": attack})
 
         # --- Bonus action ---
         ba = _choose_bonus_action(actor)
         if ba:
-            actions.append({
-                "type": "bonus_action",
-                "action": ba,
-                "target_id": target.id,
-            })
+            actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
 
         return actions if actions else [{"type": "skip"}]
 
     # ------------------------------------------------------------------
-    # Target selection priority
+    # Spell helpers
     # ------------------------------------------------------------------
 
-    def _select_target(
+    def _try_heal(
+        self,
+        actor: "CreatureState",
+        allies: list["CreatureState"],
+    ) -> dict[str, Any] | None:
+        """Cast a healing spell on the most wounded ally (below 50% HP)."""
+        if not actor.raw.spell_list:
+            return None
+        wounded = [a for a in allies if a.current_hp < a.max_hp * 0.5]
+        if not wounded:
+            return None
+        target = min(wounded, key=lambda a: a.current_hp)
+        for spell in actor.raw.spell_list:
+            if spell.get("healing") and self._has_spell_slot(actor, spell.get("level", 1)):
+                return {"type": "cast_spell", "spell": spell, "target_id": target.id}
+        return None
+
+    def _try_control_spell(
         self,
         actor: "CreatureState",
         enemies: list["CreatureState"],
-        allies: list["CreatureState"],
-        state: "CombatState",
-    ) -> "CreatureState":
-        grid = state.grid
-        expected_dmg = _expected_damage(actor)
+    ) -> list[dict[str, Any]] | None:
+        """Cast an AoE control spell when facing 2+ enemies."""
+        if len(enemies) < 2 or not actor.raw.spell_list:
+            return None
+        for spell in actor.raw.spell_list:
+            if spell.get("control") and self._has_spell_slot(actor, spell.get("level", 1)):
+                return [{"type": "cast_spell", "spell": spell, "target_id": None, "aoe": True}]
+        return None
 
-        # Priority 1: finish off near-dead enemies (≤25% HP and within expected damage range).
-        near_dead = [
-            e for e in enemies
-            if e.current_hp / e.max_hp <= 0.25 and e.current_hp <= expected_dmg * 1.5
+    def _try_damage_spell(
+        self,
+        actor: "CreatureState",
+        target: "CreatureState",
+    ) -> list[dict[str, Any]] | None:
+        """Cast the highest-level available damage spell at the threat target.
+
+        A spell is considered a damage spell if it has a 'damage_dice' key —
+        no name allowlist needed.
+        """
+        if not actor.raw.spell_list:
+            return None
+        candidates = [
+            s for s in actor.raw.spell_list
+            if "damage_dice" in s and self._has_spell_slot(actor, s.get("level", 1))
         ]
-        if near_dead:
-            return min(
-                near_dead,
-                key=lambda e: (e.current_hp, grid.distance(actor.position, e.position)),
-            )
+        if not candidates:
+            return None
+        spell = max(candidates, key=lambda s: s.get("level", 0))
+        return [{"type": "cast_spell", "spell": spell, "target_id": target.id}]
 
-        # Protect a critically injured ally by targeting the closest threat adjacent to them.
-        if allies:
-            critical_allies = [a for a in allies if a.current_hp / a.max_hp <= 0.25]
-            if critical_allies:
-                threatening = [
-                    e for e in enemies
-                    if any(grid.adjacent(e.position, ca.position) for ca in critical_allies)
-                ]
-                if threatening:
-                    return min(
-                        threatening,
-                        key=lambda e: grid.distance(actor.position, e.position),
-                    )
+    def _try_class_feature(
+        self,
+        actor: "CreatureState",
+    ) -> list[dict[str, Any]] | None:
+        """Use a triggered class feature such as Action Surge."""
+        if not actor.raw.class_features:
+            return None
+        for feature in actor.raw.class_features:
+            if not _action_available(feature, actor):
+                continue
+            if "action surge" in feature.get("name", "").lower():
+                return [{"type": "use_feature", "feature": feature, "grants": "extra_action"}]
+        return None
 
-        # Focus fire: join the fight on an enemy an ally is already engaging (adjacent to).
-        if allies:
-            being_attacked = {
-                e.id: e
-                for e in enemies
-                if any(grid.adjacent(a.position, e.position) for a in allies)
-            }
-            if being_attacked:
-                return min(
-                    being_attacked.values(),
-                    key=lambda e: (e.current_hp, grid.distance(actor.position, e.position)),
-                )
+    def _multiattack_count(self, actor: "CreatureState") -> int:
+        """Number of attacks for monsters with the Multiattack trait."""
+        if not actor.raw.traits:
+            return 1
+        for trait in actor.raw.traits:
+            if "multiattack" in trait.get("name", "").lower():
+                desc = trait.get("description", "")
+                for word, count in [("three", 3), ("twice", 2), ("two", 2)]:
+                    if word in desc.lower():
+                        return count
+        return 1
 
-        # Default: closest enemy, tie-break lowest HP.
-        return min(enemies, key=lambda e: (grid.distance(actor.position, e.position), e.current_hp))
+    def _has_spell_slot(self, actor: "CreatureState", level: int) -> bool:
+        """True if the actor has at least one remaining spell slot of the given level."""
+        if not actor.raw.spell_slots:
+            return False
+        slot = actor.raw.spell_slots.get(str(level), {})
+        return slot.get("current", 0) > 0
 
     # ------------------------------------------------------------------
-    # Flanking candidates (injected into _choose_move as extra_candidates)
+    # Target selection — threat-score argmax (overrides BaseAI._refresh_target)
+    # ------------------------------------------------------------------
+
+    def _refresh_target(
+        self,
+        actor: "CreatureState",
+        state: "CombatState",
+    ) -> "CreatureState | None":
+        """Pick the living enemy with the highest threat score this turn."""
+        enemies = state.living_enemies_of(actor)
+        if not enemies:
+            return None
+        best = max(enemies, key=lambda e: compute_threat_score(actor, e, state))
+        actor.target_id = best.id
+        return best
+
+    # ------------------------------------------------------------------
+    # Flanking
     # ------------------------------------------------------------------
 
     def _get_flank_candidates(
@@ -240,21 +244,14 @@ class TacticalAI(BaseAI):
         allies: list["CreatureState"],
         state: "CombatState",
     ) -> list[tuple[tuple[int, int], float]]:
-        """
-        Return reachable flanking cells as (cell, cost) pairs for injection into
-        _choose_move when allies are engaging the target.
-        """
+        """Reachable cells on the opposite side of the target from allied engagers."""
         if not allies:
             return []
-
         grid = state.grid
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
 
-        engaging = [
-            a for a in allies
-            if grid.distance(a.position, target.position) <= _FLANK_RADIUS
-        ]
+        engaging = [a for a in allies if grid.distance(a.position, target.position) <= _FLANK_RADIUS]
         if not engaging:
             return []
 
@@ -280,12 +277,9 @@ class TacticalAI(BaseAI):
     ) -> list[dict[str, Any]] | None:
         grid = state.grid
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
-        reachable = grid.reachable_cells(
-            actor.position, actor.movement_remaining, occupied=occupied
-        )
+        reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
         if not reachable:
             return None
-
         best = max(
             reachable.keys(),
             key=lambda c: min(grid.distance(c, e.position) for e in enemies),

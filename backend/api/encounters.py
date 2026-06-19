@@ -91,7 +91,6 @@ def create_run(body: CombatRunCreate, background_tasks: BackgroundTasks, db: DbD
     run = CombatRun(
         encounter_id=body.encounter_id,
         seed=seed,
-        ai_mode=body.ai_mode,
         difficulty=body.difficulty,
         status="pending",
     )
@@ -126,32 +125,11 @@ def list_runs_for_encounter(encounter_id: int, db: DbDep):
 
 @router.patch("/runs/{run_id}", response_model=CombatRunResponse)
 def patch_run(run_id: int, body: CombatRunPatch, db: DbDep):
-    """
-    Update ai_mode mid-run and/or supply a pending_action for manual mode.
-    If a pending_action is submitted and the run is paused, resume combat.
-    """
     run = db.get(CombatRun, run_id)
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
     if run.status == "complete":
         raise HTTPException(status_code=400, detail="Run is already complete")
-
-    if body.ai_mode is not None:
-        run.ai_mode = body.ai_mode
-    if body.pending_action is not None:
-        run.pending_action = body.pending_action
-
     db.commit()
-
-    # If the run was paused and we have a pending action, resume it
-    if run.status == "paused" and run.pending_action:
-        try:
-            runner = CombatRunner(db, run)
-            runner.execute()
-        except Exception as e:
-            logger.exception("Combat run %d resume failed: %s", run.id, e)
-            db.rollback()
-            raise HTTPException(status_code=500, detail=str(e))
-
     db.refresh(run)
     return run

@@ -1,7 +1,7 @@
 import { useRef, useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { createRun, getRun, getMap, getCreatures, patchRun } from '../../api/client';
-import type { AiMode, Encounter } from '../../api/types';
+import { createRun, getRun, getMap, getCreatures } from '../../api/client';
+import type { Encounter } from '../../api/types';
 
 const GUTTER = 20; // px reserved along the top and left for grid labels
 const CELL_SIZES = [24, 32, 40, 48, 56, 64];
@@ -42,7 +42,7 @@ const EVENT_COLORS: Record<string, string> = {
 };
 
 const DIFFICULTY_LABELS: Record<number, string> = {
-  1: 'Basic',
+  1: 'Simple',
   2: 'Tactical',
   // legacy values from the old 4-tier scale
   3: 'Tactical',
@@ -50,12 +50,12 @@ const DIFFICULTY_LABELS: Record<number, string> = {
 };
 
 const DIFFICULTY_DESCRIPTIONS: Record<number, string> = {
-  1: 'Move toward nearest enemy, attack if possible.',
-  2: 'Full tactics: focus fire, protect allies, flank enemies, survivability-aware.',
+  1: 'Move toward nearest enemy and attack.',
+  2: 'Full tactics: threat targeting, spells, class features, flanking, survivability-aware.',
 };
 
 function difficultyLabel(d: number): string {
-  return DIFFICULTY_LABELS[d] ?? 'Basic';
+  return DIFFICULTY_LABELS[d] ?? 'Simple';
 }
 
 // ---------------------------------------------------------------------------
@@ -212,13 +212,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const rafRef = useRef<number>(0);
 
   const [seed, setSeed] = useState<string>('');
-  const [aiMode, setAiMode] = useState<AiMode>('simple');
   const [difficulty, setDifficulty] = useState<number>(1);
   const [runId, setRunId] = useState<number | null>(initialRunId);
   const [viewRound, setViewRound] = useState<number | null>(null);
   const [viewTurn, setViewTurn] = useState<number | null>(null);
   const [cellSize, setCellSize] = useState(56);
-  const [manualAction, setManualAction] = useState('');
 
   const { data: mapData } = useQuery({
     queryKey: ['map', encounter.map_id],
@@ -239,15 +237,9 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       createRun({
         encounter_id: encounter.id,
         seed: seed ? Number(seed) : undefined,
-        ai_mode: aiMode,
         difficulty,
       }),
     onSuccess: (data) => setRunId(data.id),
-  });
-
-  const patchMut = useMutation({
-    mutationFn: (data: Parameters<typeof patchRun>[1]) => patchRun(runId!, data),
-    onSuccess: () => refetchRun(),
   });
 
   const isPaused = run?.status === 'paused';
@@ -1125,20 +1117,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           )}
         </div>
 
-        {run && !isComplete && (
-          <div className="flex items-center gap-3">
-            <label className="text-xs text-gray-400">AI Mode:</label>
-            <select
-              className="bg-gray-900 border border-gray-700 rounded px-2 py-1 text-white text-xs"
-              value={run.ai_mode}
-              onChange={(e) => patchMut.mutate({ ai_mode: e.target.value as AiMode })}
-            >
-              <option value="simple">Simple</option>
-              <option value="full_5e">Full 5E</option>
-              <option value="manual">Manual</option>
-            </select>
-          </div>
-        )}
+        
       </div>
 
       <div className="flex flex-1 overflow-hidden">
@@ -1161,39 +1140,24 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">AI Mode</label>
-                  <select
-                    className="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-white text-sm"
-                    value={aiMode}
-                    onChange={(e) => setAiMode(e.target.value as AiMode)}
-                  >
-                    <option value="simple">Auto</option>
-                    <option value="manual">Manual (you decide each action)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">
-                    AI Difficulty
-                    <span className="ml-2 text-amber-400 font-semibold">
-                      {difficultyLabel(difficulty)}
-                    </span>
-                  </label>
-                  <input
-                    type="range"
-                    min={1}
-                    max={2}
-                    step={1}
-                    value={difficulty}
-                    onChange={(e) => setDifficulty(Number(e.target.value))}
-                    className="w-full accent-amber-500"
-                  />
-                  <div className="flex justify-between text-xs text-gray-500 mt-0.5">
-                    <span>Basic</span>
-                    <span>Tactical</span>
+                  <label className="block text-xs text-gray-400 mb-2">AI Difficulty</label>
+                  <div className="flex gap-2">
+                    {([1, 2] as const).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setDifficulty(d)}
+                        className={`flex-1 py-1.5 rounded border text-sm font-medium transition-colors ${
+                          difficulty === d
+                            ? 'border-amber-500 bg-amber-900/40 text-amber-300'
+                            : 'border-gray-700 bg-gray-900 text-gray-400 hover:border-gray-500 hover:text-gray-200'
+                        }`}
+                      >
+                        {DIFFICULTY_LABELS[d]}
+                      </button>
+                    ))}
                   </div>
-                  <p className="text-xs text-gray-500 mt-1">
-                    {DIFFICULTY_DESCRIPTIONS[difficulty]}
-                  </p>
+                  <p className="text-xs text-gray-500 mt-1.5">{DIFFICULTY_DESCRIPTIONS[difficulty]}</p>
                 </div>
                 <button
                   onClick={() => startMut.mutate()}
@@ -1361,39 +1325,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                 <canvas ref={canvasRef} />
               </div>
 
-              {/* Manual action input */}
-              {isPaused && run.ai_mode === 'manual' && (
-                <div className="bg-gray-800 border border-amber-600 rounded p-4 space-y-2">
-                  <p className="text-amber-300 text-sm font-medium">
-                    Waiting for your action (JSON):
-                  </p>
-                  <textarea
-                    className="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-white text-xs font-mono h-20 resize-none"
-                    value={manualAction}
-                    onChange={(e) => setManualAction(e.target.value)}
-                    placeholder={`{"type": "attack", "target_id": 2, "attack": {"source": "unarmed"}}`}
-                  />
-                  <button
-                    onClick={() => {
-                      try {
-                        const action = JSON.parse(manualAction);
-                        const actorEvent = run.events.findLast(
-                          (e) => e.event_type === 'waiting_for_input',
-                        );
-                        patchMut.mutate({
-                          pending_action: { ...action, actor_id: actorEvent?.actor_id },
-                        });
-                        setManualAction('');
-                      } catch {
-                        alert('Invalid JSON');
-                      }
-                    }}
-                    className="px-4 py-1.5 bg-amber-600 hover:bg-amber-500 rounded text-sm font-medium"
-                  >
-                    Submit Action
-                  </button>
-                </div>
-              )}
+              
             </>
           )}
         </div>

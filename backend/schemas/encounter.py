@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Optional
 from pydantic import BaseModel, Field
 
 
@@ -44,13 +44,11 @@ class EncounterResponse(BaseModel):
 class CombatRunCreate(BaseModel):
     encounter_id: int
     seed: Optional[int] = None
-    ai_mode: str = Field(default="simple", pattern="^(simple|full_5e|manual)$")
     difficulty: int = Field(default=1, ge=1, le=2)
 
 
 class CombatRunPatch(BaseModel):
-    ai_mode: Optional[str] = Field(default=None, pattern="^(simple|full_5e|manual)$")
-    pending_action: Optional[dict[str, Any]] = None
+    pass
 
 
 class CombatEventResponse(BaseModel):
@@ -72,7 +70,6 @@ class CombatRunResponse(BaseModel):
     id: int
     encounter_id: int
     seed: Optional[int] = None
-    ai_mode: str
     difficulty: int = 1
     status: str
     created_at: datetime
