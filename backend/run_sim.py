@@ -79,7 +79,7 @@ def run_encounter(
         print(f"\n{'='*64}")
         print(f"  Encounter  : {enc.name}")
         print(f"  Seed       : {_seed}")
-        print(f"  Difficulty : {difficulty}")
+        print(f"  Difficulty : {['', 'Basic', 'Tactical'][difficulty]}")
         print(f"  AI mode    : {ai_mode}")
         print(f"{'='*64}\n")
 
@@ -146,8 +146,8 @@ def main() -> None:
         help="Random seed for reproducible runs (default: random).",
     )
     parser.add_argument(
-        "--difficulty", "-d", type=int, default=2, choices=[1, 2, 3, 4],
-        help="AI difficulty 1–4 (default: 2).",
+        "--difficulty", "-d", type=int, default=1, choices=[1, 2],
+        help="AI difficulty: 1=Basic, 2=Tactical (default: 1).",
     )
     parser.add_argument(
         "--ai-mode", "-m", default="simple", choices=["simple", "full_5e"],

@@ -702,11 +702,10 @@ class CombatRunner:
         if run.ai_mode == "full_5e":
             return Full5eAI()
 
-        difficulty = getattr(run, "difficulty", 2)
-        if difficulty >= 3:
-            return TacticalAI(difficulty=difficulty)
-        # difficulty 1: random target selection; difficulty 2: closest/lowest-HP (default)
-        return SimpleAI(random_targets=(difficulty == 1))
+        difficulty = getattr(run, "difficulty", 1)
+        if difficulty >= 2:
+            return TacticalAI()
+        return SimpleAI()
 
     def _log_event(
         self,
