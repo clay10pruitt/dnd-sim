@@ -13,6 +13,7 @@ Creates:
   - 4 Encounters with creature placements
 """
 import argparse
+import random
 import sys
 import os
 
@@ -67,6 +68,108 @@ def _edge_difficult_terrain(map_id: int, width: int, height: int) -> list[Terrai
         for x in range(width):
             cells.append(TerrainCell(map_id=map_id, x=x, y=y, is_difficult_terrain=True))
     return cells
+
+
+def _object_cells(x: int, y: int, w: int, h: int) -> set[tuple[int, int]]:
+    return {(x + dx, y + dy) for dx in range(w) for dy in range(h)}
+
+
+def _scatter_positions(
+    width: int,
+    height: int,
+    blocked: set[tuple[int, int]],
+    count: int,
+    seed: int,
+) -> list[tuple[int, int]]:
+    """Pick random passable cells for creature placement."""
+    rng = random.Random(seed)
+    candidates = [
+        (x, y) for x in range(width) for y in range(height) if (x, y) not in blocked
+    ]
+    rng.shuffle(candidates)
+    return candidates[:count]
+
+
+def _scatter_rocks(
+    width: int,
+    height: int,
+    count: int,
+    seed: int,
+    blocked: set[tuple[int, int]] | None = None,
+) -> list[tuple[int, int]]:
+    """Scatter non-overlapping 1×1 blocking rocks."""
+    rng = random.Random(seed)
+    occupied = set(blocked or ())
+    rocks: list[tuple[int, int]] = []
+    attempts = 0
+    while len(rocks) < count and attempts < count * 50:
+        attempts += 1
+        pos = (rng.randint(0, width - 1), rng.randint(0, height - 1))
+        if pos not in occupied:
+            rocks.append(pos)
+            occupied.add(pos)
+    return rocks
+
+
+def _scatter_terrain_patches(
+    width: int,
+    height: int,
+    count: int,
+    patch_size: int,
+    seed: int,
+    blocked: set[tuple[int, int]] | None = None,
+) -> list[tuple[int, int]]:
+    """Scatter non-overlapping patch origins for difficult terrain."""
+    rng = random.Random(seed)
+    occupied = set(blocked or ())
+    patches: list[tuple[int, int]] = []
+    attempts = 0
+    while len(patches) < count and attempts < count * 50:
+        attempts += 1
+        ox = rng.randint(0, width - patch_size)
+        oy = rng.randint(0, height - patch_size)
+        cells = _object_cells(ox, oy, patch_size, patch_size)
+        if cells.isdisjoint(occupied):
+            patches.append((ox, oy))
+            occupied |= cells
+    return patches
+
+
+_CREATURE_ROSTER = [
+    ("fighter", "players"),
+    ("wizard", "players"),
+    ("rogue", "players"),
+    ("cleric", "players"),
+    ("goblin", "monsters"),
+    ("goblin", "monsters"),
+    ("goblin", "monsters"),
+    ("goblin", "monsters"),
+    ("goblin_boss", "monsters"),
+]
+
+
+def _scatter_encounter_placements(
+    db,
+    encounter_id: int,
+    fighter,
+    wizard,
+    rogue,
+    cleric,
+    goblin,
+    goblin_boss,
+    width: int,
+    height: int,
+    blocked: set[tuple[int, int]],
+    seed: int,
+) -> None:
+    positions = _scatter_positions(width, height, blocked, len(_CREATURE_ROSTER), seed)
+    placements = [
+        (key, x, y, team)
+        for (key, team), (x, y) in zip(_CREATURE_ROSTER, positions)
+    ]
+    _add_placements(
+        db, encounter_id, fighter, wizard, rogue, cleric, goblin, goblin_boss, placements
+    )
 
 
 def seed(reset: bool = False):
@@ -327,15 +430,17 @@ def _seed(db):
     ])
 
     # ------------------------------------------------------------------
-    # Map 2: "Dungeon Corridors" (20×20)
+    # Map 2: "Dungeon Corridors" (12×12)
     # ------------------------------------------------------------------
     # Four 3×3 pillars one row/column in from each corner.
 
-    dungeon_corridors = Map(name="Dungeon Corridors", width=20, height=20)
+    dc_size = 12
+    dungeon_corridors = Map(name="Dungeon Corridors", width=dc_size, height=dc_size)
     db.add(dungeon_corridors)
     db.flush()
 
-    pillar_positions = [(1, 1), (16, 1), (1, 16), (16, 16)]
+    dc_pillar_origin = dc_size - 4  # one row/col in from edge for a 3×3 pillar
+    pillar_positions = [(1, 1), (dc_pillar_origin, 1), (1, dc_pillar_origin), (dc_pillar_origin, dc_pillar_origin)]
     db.add_all([
         MapObject(
             map_id=dungeon_corridors.id, label="Stone Pillar",
@@ -346,21 +451,19 @@ def _seed(db):
     ])
     db.flush()
 
+    dc_blocked = set()
+    for x, y in pillar_positions:
+        dc_blocked |= _object_cells(x, y, 3, 3)
+
     encounter_dungeon_corridors = Encounter(name="Dungeon Corridors", map_id=dungeon_corridors.id)
     db.add(encounter_dungeon_corridors)
     db.flush()
 
-    _add_placements(db, encounter_dungeon_corridors.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, [
-        ("fighter", 10, 0, "players"),
-        ("wizard", 0, 9, "players"),
-        ("rogue", 19, 10, "players"),
-        ("cleric", 9, 19, "players"),
-        ("goblin", 10, 10, "monsters"),
-        ("goblin", 5, 5, "monsters"),
-        ("goblin", 14, 5, "monsters"),
-        ("goblin", 5, 14, "monsters"),
-        ("goblin_boss", 14, 14, "monsters"),
-    ])
+    _scatter_encounter_placements(
+        db, encounter_dungeon_corridors.id,
+        fighter, wizard, rogue, cleric, goblin, goblin_boss,
+        dc_size, dc_size, dc_blocked, seed=201,
+    )
 
     # ------------------------------------------------------------------
     # Map 3: "Chaotic Cavern" (20×20)
@@ -371,10 +474,8 @@ def _seed(db):
     db.add(chaotic_cavern)
     db.flush()
 
-    rock_positions = [
-        (3, 6), (7, 2), (12, 8), (17, 3), (2, 13),
-        (9, 16), (15, 11), (6, 17), (11, 4), (18, 14),
-    ]
+    cc_size = 20
+    rock_positions = _scatter_rocks(cc_size, cc_size, count=20, seed=301)
     db.add_all([
         MapObject(
             map_id=chaotic_cavern.id, label="Rock",
@@ -384,7 +485,10 @@ def _seed(db):
         for x, y in rock_positions
     ])
 
-    terrain_patch_origins = [(5, 5), (13, 3), (8, 12), (16, 16), (3, 15), (10, 7)]
+    cc_blocked = set(rock_positions)
+    terrain_patch_origins = _scatter_terrain_patches(
+        cc_size, cc_size, count=12, patch_size=2, seed=302, blocked=cc_blocked,
+    )
     db.add_all([
         TerrainCell(map_id=chaotic_cavern.id, x=ox + dx, y=oy + dy, is_difficult_terrain=True)
         for ox, oy in terrain_patch_origins
@@ -397,17 +501,11 @@ def _seed(db):
     db.add(encounter_chaotic_cavern)
     db.flush()
 
-    _add_placements(db, encounter_chaotic_cavern.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, [
-        ("fighter", 1, 0, "players"),
-        ("wizard", 18, 1, "players"),
-        ("rogue", 1, 18, "players"),
-        ("cleric", 18, 18, "players"),
-        ("goblin", 7, 10, "monsters"),
-        ("goblin", 13, 13, "monsters"),
-        ("goblin", 4, 4, "monsters"),
-        ("goblin", 16, 6, "monsters"),
-        ("goblin_boss", 10, 10, "monsters"),
-    ])
+    _scatter_encounter_placements(
+        db, encounter_chaotic_cavern.id,
+        fighter, wizard, rogue, cleric, goblin, goblin_boss,
+        cc_size, cc_size, cc_blocked, seed=303,
+    )
 
     # ------------------------------------------------------------------
     # Map 4: "Open Field" (20×20)
@@ -422,17 +520,11 @@ def _seed(db):
     db.add(encounter_open_field)
     db.flush()
 
-    _add_placements(db, encounter_open_field.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, [
-        ("fighter", 0, 9, "players"),
-        ("wizard", 19, 10, "players"),
-        ("rogue", 10, 0, "players"),
-        ("cleric", 9, 19, "players"),
-        ("goblin", 5, 5, "monsters"),
-        ("goblin", 14, 5, "monsters"),
-        ("goblin", 5, 14, "monsters"),
-        ("goblin", 14, 14, "monsters"),
-        ("goblin_boss", 10, 10, "monsters"),
-    ])
+    _scatter_encounter_placements(
+        db, encounter_open_field.id,
+        fighter, wizard, rogue, cleric, goblin, goblin_boss,
+        20, 20, set(), seed=401,
+    )
 
     print(f"  Created: Fighter (id={fighter.id}), Wizard (id={wizard.id}), "
           f"Rogue (id={rogue.id}), Cleric (id={cleric.id})")
