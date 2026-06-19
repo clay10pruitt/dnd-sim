@@ -2,9 +2,13 @@
 Simple AI: move toward the nearest enemy and attack with a basic attack.
 Prioritizes the lowest-HP enemy when multiple are equally close.
 Uses a bonus action if one is available and applicable.
+
+When random_targets=True (difficulty 1) the target is chosen at random —
+simulating mindless or panicked creatures with no tactical awareness.
 """
 from __future__ import annotations
 
+import random
 from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
@@ -14,6 +18,9 @@ if TYPE_CHECKING:
 
 
 class SimpleAI(BaseAI):
+    def __init__(self, random_targets: bool = False) -> None:
+        self.random_targets = random_targets
+
     def decide_turn(
         self,
         actor: "CreatureState",
@@ -25,12 +32,16 @@ class SimpleAI(BaseAI):
         if not enemies:
             return [{"type": "skip"}]
 
-        # Pick target: closest, break ties by lowest HP
         grid = state.grid
-        target = min(
-            enemies,
-            key=lambda e: (grid.distance(actor.position, e.position), e.current_hp),
-        )
+
+        # Pick target: random (difficulty 1) or closest / lowest HP (difficulty 2).
+        if self.random_targets:
+            target = random.choice(enemies)
+        else:
+            target = min(
+                enemies,
+                key=lambda e: (grid.distance(actor.position, e.position), e.current_hp),
+            )
 
         # Move toward target if not already adjacent
         if not grid.adjacent(actor.position, target.position):

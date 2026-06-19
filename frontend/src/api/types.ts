@@ -154,6 +154,7 @@ export interface CombatRun {
   encounter_id: number;
   seed?: number;
   ai_mode: AiMode;
+  difficulty: number;
   status: RunStatus;
   created_at: string;
   completed_at?: string;
@@ -165,4 +166,5 @@ export interface CombatRunCreate {
   encounter_id: number;
   seed?: number;
   ai_mode: AiMode;
+  difficulty: number;
 }

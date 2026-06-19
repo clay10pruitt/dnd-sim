@@ -92,6 +92,7 @@ def create_run(body: CombatRunCreate, background_tasks: BackgroundTasks, db: DbD
         encounter_id=body.encounter_id,
         seed=seed,
         ai_mode=body.ai_mode,
+        difficulty=body.difficulty,
         status="pending",
     )
     db.add(run)

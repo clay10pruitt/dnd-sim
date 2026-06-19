@@ -138,6 +138,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
   const [seed, setSeed] = useState<string>('');
   const [aiMode, setAiMode] = useState<AiMode>('simple');
+  const [difficulty, setDifficulty] = useState<number>(2);
   const [runId, setRunId] = useState<number | null>(initialRunId);
   const [viewRound, setViewRound] = useState<number | null>(null);
   const [viewTurn, setViewTurn] = useState<number | null>(null);
@@ -164,6 +165,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         encounter_id: encounter.id,
         seed: seed ? Number(seed) : undefined,
         ai_mode: aiMode,
+        difficulty,
       }),
     onSuccess: (data) => setRunId(data.id),
   });
@@ -720,19 +722,24 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           </button>
           <h1 className="text-lg font-bold text-amber-200">{encounter.name}</h1>
           {run && (
-            <span
-              className={`text-xs px-2 py-0.5 rounded font-medium ${
-                isComplete
-                  ? 'bg-green-800 text-green-200'
-                  : isPaused
-                  ? 'bg-yellow-800 text-yellow-200'
-                  : run.status === 'running'
-                  ? 'bg-blue-800 text-blue-200'
-                  : 'bg-gray-700 text-gray-300'
-              }`}
-            >
-              {run.status.toUpperCase()}
-            </span>
+            <>
+              <span
+                className={`text-xs px-2 py-0.5 rounded font-medium ${
+                  isComplete
+                    ? 'bg-green-800 text-green-200'
+                    : isPaused
+                    ? 'bg-yellow-800 text-yellow-200'
+                    : run.status === 'running'
+                    ? 'bg-blue-800 text-blue-200'
+                    : 'bg-gray-700 text-gray-300'
+                }`}
+              >
+                {run.status.toUpperCase()}
+              </span>
+              <span className="text-xs px-2 py-0.5 rounded bg-gray-700 text-amber-300 font-medium">
+                {['', 'Mindless', 'Simple', 'Tactical', 'Legendary'][run.difficulty ?? 2]}
+              </span>
+            </>
           )}
         </div>
 
@@ -839,10 +846,36 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                     value={aiMode}
                     onChange={(e) => setAiMode(e.target.value as AiMode)}
                   >
-                    <option value="simple">Simple (auto)</option>
-                    <option value="full_5e">Full 5E (auto)</option>
+                    <option value="simple">Auto</option>
                     <option value="manual">Manual (you decide each action)</option>
                   </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">
+                    AI Difficulty
+                    <span className="ml-2 text-amber-400 font-semibold">
+                      {['', 'Mindless', 'Simple', 'Tactical', 'Legendary'][difficulty]}
+                    </span>
+                  </label>
+                  <input
+                    type="range"
+                    min={1}
+                    max={4}
+                    step={1}
+                    value={difficulty}
+                    onChange={(e) => setDifficulty(Number(e.target.value))}
+                    className="w-full accent-amber-500"
+                  />
+                  <div className="flex justify-between text-xs text-gray-500 mt-0.5">
+                    <span>1 – Mindless</span>
+                    <span>4 – Legendary</span>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">
+                    {difficulty === 1 && 'Random target selection, no tactics.'}
+                    {difficulty === 2 && 'Move toward nearest enemy, attack if possible.'}
+                    {difficulty === 3 && 'Survivability-aware: finishes weak enemies, retreats when injured, prefers ranged when hurt.'}
+                    {difficulty === 4 && 'Full tactics: focus fire, protect allies, flank enemies, coordinated retreat.'}
+                  </p>
                 </div>
                 <button
                   onClick={() => startMut.mutate()}

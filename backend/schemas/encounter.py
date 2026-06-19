@@ -45,6 +45,7 @@ class CombatRunCreate(BaseModel):
     encounter_id: int
     seed: Optional[int] = None
     ai_mode: str = Field(default="simple", pattern="^(simple|full_5e|manual)$")
+    difficulty: int = Field(default=2, ge=1, le=4)
 
 
 class CombatRunPatch(BaseModel):
@@ -72,6 +73,7 @@ class CombatRunResponse(BaseModel):
     encounter_id: int
     seed: Optional[int] = None
     ai_mode: str
+    difficulty: int = 2
     status: str
     created_at: datetime
     completed_at: Optional[datetime] = None

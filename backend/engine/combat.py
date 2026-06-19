@@ -279,7 +279,7 @@ class CombatRunner:
         turn_pos: int,
     ) -> bool:
         """Execute one creature's turn. Returns True if the run should pause."""
-        ai = self._get_ai(run.ai_mode)
+        ai = self._get_ai(run)
         actions = ai.decide_turn(actor, state)
 
         for action in actions:
@@ -628,11 +628,19 @@ class CombatRunner:
             pass
         return 1, 4
 
-    def _get_ai(self, ai_mode: str):
+    def _get_ai(self, run: CombatRun):
         from engine.ai.simple import SimpleAI
-        from engine.ai.full_5e import Full5eAI
         from engine.ai.manual import ManualAI
-        return {"simple": SimpleAI(), "full_5e": Full5eAI(), "manual": ManualAI()}.get(ai_mode, SimpleAI())
+        from engine.ai.tactical import TacticalAI
+
+        if run.ai_mode == "manual":
+            return ManualAI()
+
+        difficulty = getattr(run, "difficulty", 2)
+        if difficulty >= 3:
+            return TacticalAI(difficulty=difficulty)
+        # difficulty 1: random target selection; difficulty 2: closest/lowest-HP (default)
+        return SimpleAI(random_targets=(difficulty == 1))
 
     def _log_event(
         self,

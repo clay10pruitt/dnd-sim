@@ -53,6 +53,7 @@ class CombatRun(Base):
     seed makes runs reproducible; same seed + encounter = identical outcome.
     ai_mode is mutable so it can be changed mid-run.
     status: "pending" | "running" | "complete" | "paused"
+    difficulty: 1 (mindless) → 2 (simple) → 3 (tactical) → 4 (legendary)
     """
 
     __tablename__ = "combat_runs"
@@ -65,6 +66,9 @@ class CombatRun(Base):
 
     # "simple" | "full_5e" | "manual"
     ai_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="simple")
+
+    # 1=Mindless, 2=Simple, 3=Tactical, 4=Legendary
+    difficulty: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
 
     # "pending" | "running" | "paused" | "complete"
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
