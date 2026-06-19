@@ -34,10 +34,9 @@ The app will be available at http://localhost:5173
 - **Creatures**: Full D&D 5E player character sheets and monster stat blocks
 - **Maps**: Canvas-based grid editor with blocking objects and difficult terrain
 - **Encounters**: Place creatures on maps with team assignments
-- **Combat Simulation**: Seeded, reproducible combat runs with three AI modes:
-  - **Simple** — creatures automatically attack the nearest/lowest-HP enemy
-  - **Full 5E** — sophisticated decision-making including spells, class features, multi-attack, and flee logic
-  - **Manual** — you provide each creature's action via JSON; AI mode can be switched mid-run
+- **Combat Simulation**: Seeded, reproducible combat runs with two AI difficulties:
+  - **Simple** (difficulty 1) — move toward target, attack, bonus action
+  - **Tactical** (difficulty 2) — threat-based targeting, spells, class features, flanking, survivability-aware movement
 - **Turn-by-turn log** with a round scrubber and live grid visualization
 
 ## Configuration

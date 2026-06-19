@@ -226,7 +226,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     queryKey: ['creatures'],
     queryFn: () => getCreatures(),
   });
-  const { data: run, refetch: refetchRun } = useQuery({
+  const { data: run } = useQuery({
     queryKey: ['run', runId],
     queryFn: () => getRun(runId!),
     enabled: runId !== null,
@@ -242,7 +242,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     onSuccess: (data) => setRunId(data.id),
   });
 
-  const isPaused = run?.status === 'paused';
   const isComplete = run?.status === 'complete';
 
   // ---------------------------------------------------------------------------
@@ -1101,8 +1100,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                 className={`text-xs px-2 py-0.5 rounded font-medium ${
                   isComplete
                     ? 'bg-green-800 text-green-200'
-                    : isPaused
-                    ? 'bg-yellow-800 text-yellow-200'
                     : run.status === 'running'
                     ? 'bg-blue-800 text-blue-200'
                     : 'bg-gray-700 text-gray-300'

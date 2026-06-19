@@ -6,9 +6,10 @@ BaseAI also provides shared helpers used by every subclass:
   _compute_survivability  — 0–1 score combining personal HP ratio and relative
                              team HP ratio (lower = closer to death)
   _pick_target            — default target selection (closest, tie-break lowest HP);
-                             subclasses may override for smarter priority
+                             SimpleAI uses this via _refresh_target
   _refresh_target         — evaluate per-turn target-switch conditions in priority
-                             order and update actor.target_id
+                             order and update actor.target_id; TacticalAI overrides
+                             with threat-score argmax
   _has_ranged_attack      — True when the creature has a usable ranged attack
   _optimal_ranged_range   — weapon's normal range in cells (default 12 = 60 ft)
   _choose_move            — candidate-pool + weighted-random movement decision
