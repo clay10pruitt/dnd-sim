@@ -1,16 +1,18 @@
 """
-Seed script: inserts a default test encounter into the database.
+Seed script: inserts default encounters into the database.
 
 Run from the backend/ directory with the venv active:
     python seed.py
+    python seed.py --reset   # drop all tables and re-seed
 
 Creates:
   - 4 Player Characters (Fighter, Wizard, Rogue, Cleric)
   - 4 standard Goblins
   - 1 Goblin Boss
-  - 1 Map (20×20) with a stone wall and a patch of difficult terrain
-  - 1 Encounter placing PCs on the left and goblins on the right
+  - 4 Maps (Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field)
+  - 4 Encounters with creature placements
 """
+import argparse
 import sys
 import os
 
@@ -25,7 +27,54 @@ from models.encounter import Encounter, EncounterCreature
 Base.metadata.create_all(bind=engine)
 
 
-def seed():
+def _add_placements(
+    db,
+    encounter_id: int,
+    fighter,
+    wizard,
+    rogue,
+    cleric,
+    goblin,
+    goblin_boss,
+    positions: list[tuple],
+) -> None:
+    """Add creature placements from (creature_key, x, y, team) tuples."""
+    creatures = {
+        "fighter": fighter,
+        "wizard": wizard,
+        "rogue": rogue,
+        "cleric": cleric,
+        "goblin": goblin,
+        "goblin_boss": goblin_boss,
+    }
+    placements = [
+        EncounterCreature(
+            encounter_id=encounter_id,
+            creature_id=creatures[key].id,
+            start_x=x,
+            start_y=y,
+            team=team,
+        )
+        for key, x, y, team in positions
+    ]
+    db.add_all(placements)
+
+
+def _edge_difficult_terrain(map_id: int, width: int, height: int) -> list[TerrainCell]:
+    """Difficult terrain on the top two and bottom two rows."""
+    cells = []
+    for y in (0, 1, height - 2, height - 1):
+        for x in range(width):
+            cells.append(TerrainCell(map_id=map_id, x=x, y=y, is_difficult_terrain=True))
+    return cells
+
+
+def seed(reset: bool = False):
+    if reset:
+        print("Dropping all tables...")
+        Base.metadata.drop_all(bind=engine)
+        Base.metadata.create_all(bind=engine)
+
     db = SessionLocal()
     try:
         _seed(db)
@@ -237,82 +286,170 @@ def _seed(db):
     db.flush()
 
     # ------------------------------------------------------------------
-    # Map: "Dungeon Corridor" (20×20)
+    # Map 1: "Castle Gate" (20×20)
     # ------------------------------------------------------------------
-    # Layout:
-    #   - A stone wall running roughly through the middle (cols 8–10, rows 3–16)
-    #     with a gap at row 9–10 to allow passage
-    #   - Difficult terrain patch in the bottom-right corner (cols 13–17, rows 14–18)
+    # Stone wall through the middle (cols 8–10) with a 2-cell gap at rows 9–10.
+    # Difficult terrain on the top two and bottom two rows.
 
-    game_map = Map(name="Dungeon Corridor", width=20, height=20)
-    db.add(game_map)
+    castle_gate = Map(name="Castle Gate", width=20, height=20)
+    db.add(castle_gate)
     db.flush()
 
-    # Stone wall (blocking, 3 wide × 14 tall) with a 2-cell gap in the middle
-    wall_top = MapObject(
-        map_id=game_map.id, label="Stone Wall",
-        x=8, y=2, cell_width=3, cell_height=7,
-        blocks_movement=True, is_difficult_terrain=False,
-    )
-    wall_bottom = MapObject(
-        map_id=game_map.id, label="Stone Wall",
-        x=8, y=11, cell_width=3, cell_height=7,
-        blocks_movement=True, is_difficult_terrain=False,
-    )
-    db.add_all([wall_top, wall_bottom])
+    db.add_all([
+        MapObject(
+            map_id=castle_gate.id, label="Stone Wall",
+            x=8, y=2, cell_width=3, cell_height=7,
+            blocks_movement=True, is_difficult_terrain=False,
+        ),
+        MapObject(
+            map_id=castle_gate.id, label="Stone Wall",
+            x=8, y=11, cell_width=3, cell_height=7,
+            blocks_movement=True, is_difficult_terrain=False,
+        ),
+    ])
+    db.add_all(_edge_difficult_terrain(castle_gate.id, 20, 20))
+    db.flush()
 
-    # Difficult terrain: rubble in bottom-right corner (5×5 patch)
-    terrain_cells = [
-        TerrainCell(map_id=game_map.id, x=x, y=y, is_difficult_terrain=True)
-        for x in range(13, 18)
-        for y in range(14, 19)
+    encounter_castle_gate = Encounter(name="Castle Gate", map_id=castle_gate.id)
+    db.add(encounter_castle_gate)
+    db.flush()
+
+    _add_placements(db, encounter_castle_gate.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, [
+        ("fighter", 2, 5, "players"),
+        ("wizard", 2, 8, "players"),
+        ("rogue", 2, 11, "players"),
+        ("cleric", 2, 14, "players"),
+        ("goblin", 15, 4, "monsters"),
+        ("goblin", 17, 7, "monsters"),
+        ("goblin", 15, 12, "monsters"),
+        ("goblin", 17, 15, "monsters"),
+        ("goblin_boss", 16, 10, "monsters"),
+    ])
+
+    # ------------------------------------------------------------------
+    # Map 2: "Dungeon Corridors" (20×20)
+    # ------------------------------------------------------------------
+    # Four 3×3 pillars one row/column in from each corner.
+
+    dungeon_corridors = Map(name="Dungeon Corridors", width=20, height=20)
+    db.add(dungeon_corridors)
+    db.flush()
+
+    pillar_positions = [(1, 1), (16, 1), (1, 16), (16, 16)]
+    db.add_all([
+        MapObject(
+            map_id=dungeon_corridors.id, label="Stone Pillar",
+            x=x, y=y, cell_width=3, cell_height=3,
+            blocks_movement=True, is_difficult_terrain=False,
+        )
+        for x, y in pillar_positions
+    ])
+    db.flush()
+
+    encounter_dungeon_corridors = Encounter(name="Dungeon Corridors", map_id=dungeon_corridors.id)
+    db.add(encounter_dungeon_corridors)
+    db.flush()
+
+    _add_placements(db, encounter_dungeon_corridors.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, [
+        ("fighter", 10, 0, "players"),
+        ("wizard", 0, 9, "players"),
+        ("rogue", 19, 10, "players"),
+        ("cleric", 9, 19, "players"),
+        ("goblin", 10, 10, "monsters"),
+        ("goblin", 5, 5, "monsters"),
+        ("goblin", 14, 5, "monsters"),
+        ("goblin", 5, 14, "monsters"),
+        ("goblin_boss", 14, 14, "monsters"),
+    ])
+
+    # ------------------------------------------------------------------
+    # Map 3: "Chaotic Cavern" (20×20)
+    # ------------------------------------------------------------------
+    # Scattered 1×1 rocks and 2×2 difficult terrain patches.
+
+    chaotic_cavern = Map(name="Chaotic Cavern", width=20, height=20)
+    db.add(chaotic_cavern)
+    db.flush()
+
+    rock_positions = [
+        (3, 6), (7, 2), (12, 8), (17, 3), (2, 13),
+        (9, 16), (15, 11), (6, 17), (11, 4), (18, 14),
     ]
-    db.add_all(terrain_cells)
+    db.add_all([
+        MapObject(
+            map_id=chaotic_cavern.id, label="Rock",
+            x=x, y=y, cell_width=1, cell_height=1,
+            blocks_movement=True, is_difficult_terrain=False,
+        )
+        for x, y in rock_positions
+    ])
+
+    terrain_patch_origins = [(5, 5), (13, 3), (8, 12), (16, 16), (3, 15), (10, 7)]
+    db.add_all([
+        TerrainCell(map_id=chaotic_cavern.id, x=ox + dx, y=oy + dy, is_difficult_terrain=True)
+        for ox, oy in terrain_patch_origins
+        for dx in range(2)
+        for dy in range(2)
+    ])
     db.flush()
 
-    # ------------------------------------------------------------------
-    # Encounter: "Test Encounter"
-    # PCs on the left side (cols 1–4), goblins on the right (cols 14–18)
-    # ------------------------------------------------------------------
-
-    encounter = Encounter(name="Test Encounter", map_id=game_map.id)
-    db.add(encounter)
+    encounter_chaotic_cavern = Encounter(name="Chaotic Cavern", map_id=chaotic_cavern.id)
+    db.add(encounter_chaotic_cavern)
     db.flush()
 
-    pc_positions = [(2, 5), (2, 8), (2, 11), (2, 14)]
-    goblin_positions = [(15, 4), (17, 7), (15, 12), (17, 15)]
-    boss_position = (16, 10)
+    _add_placements(db, encounter_chaotic_cavern.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, [
+        ("fighter", 1, 0, "players"),
+        ("wizard", 18, 1, "players"),
+        ("rogue", 1, 18, "players"),
+        ("cleric", 18, 18, "players"),
+        ("goblin", 7, 10, "monsters"),
+        ("goblin", 13, 13, "monsters"),
+        ("goblin", 4, 4, "monsters"),
+        ("goblin", 16, 6, "monsters"),
+        ("goblin_boss", 10, 10, "monsters"),
+    ])
 
-    placements = []
-    for pc, (x, y) in zip([fighter, wizard, rogue, cleric], pc_positions):
-        placements.append(EncounterCreature(
-            encounter_id=encounter.id,
-            creature_id=pc.id,
-            start_x=x, start_y=y,
-            team="players",
-        ))
-    # Four placements all referencing the single goblin template
-    for (x, y) in goblin_positions:
-        placements.append(EncounterCreature(
-            encounter_id=encounter.id,
-            creature_id=goblin.id,
-            start_x=x, start_y=y,
-            team="monsters",
-        ))
-    placements.append(EncounterCreature(
-        encounter_id=encounter.id,
-        creature_id=goblin_boss.id,
-        start_x=boss_position[0], start_y=boss_position[1],
-        team="monsters",
-    ))
-    db.add_all(placements)
+    # ------------------------------------------------------------------
+    # Map 4: "Open Field" (20×20)
+    # ------------------------------------------------------------------
+    # No objects or difficult terrain.
+
+    open_field = Map(name="Open Field", width=20, height=20)
+    db.add(open_field)
+    db.flush()
+
+    encounter_open_field = Encounter(name="Open Field", map_id=open_field.id)
+    db.add(encounter_open_field)
+    db.flush()
+
+    _add_placements(db, encounter_open_field.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, [
+        ("fighter", 0, 9, "players"),
+        ("wizard", 19, 10, "players"),
+        ("rogue", 10, 0, "players"),
+        ("cleric", 9, 19, "players"),
+        ("goblin", 5, 5, "monsters"),
+        ("goblin", 14, 5, "monsters"),
+        ("goblin", 5, 14, "monsters"),
+        ("goblin", 14, 14, "monsters"),
+        ("goblin_boss", 10, 10, "monsters"),
+    ])
 
     print(f"  Created: Fighter (id={fighter.id}), Wizard (id={wizard.id}), "
           f"Rogue (id={rogue.id}), Cleric (id={cleric.id})")
-    print(f"  Created: Goblin template (id={goblin.id}, ×4 placements), Goblin Boss (id={goblin_boss.id})")
-    print(f"  Created: Map '{game_map.name}' (id={game_map.id})")
-    print(f"  Created: Encounter '{encounter.name}' (id={encounter.id})")
+    print(f"  Created: Goblin template (id={goblin.id}, ×4 placements each), Goblin Boss (id={goblin_boss.id})")
+    print(f"  Created: Map '{castle_gate.name}' (id={castle_gate.id})")
+    print(f"  Created: Map '{dungeon_corridors.name}' (id={dungeon_corridors.id})")
+    print(f"  Created: Map '{chaotic_cavern.name}' (id={chaotic_cavern.id})")
+    print(f"  Created: Map '{open_field.name}' (id={open_field.id})")
+    print(f"  Created: Encounters — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
 
 
 if __name__ == "__main__":
-    seed()
+    parser = argparse.ArgumentParser(description="Seed the database with default encounters.")
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="Drop all tables before seeding",
+    )
+    args = parser.parse_args()
+    seed(reset=args.reset)

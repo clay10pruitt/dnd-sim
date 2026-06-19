@@ -71,9 +71,14 @@ class SimpleAI(BaseAI):
                             best_dest = step
                             best_cost = reachable[step]
                             break
-                # Last resort: raw Chebyshev if A* finds no path at all
+                # Last resort: wall-aware reverse Dijkstra from target (ignoring creature occupancy)
                 if best_dest is None:
-                    best_dest = min(reachable, key=lambda c: grid.distance(c, target.position))
+                    dist_from_target = grid.reachable_cells(
+                        target.position, max_movement=1000, occupied=set()
+                    )
+                    best_dest = min(
+                        reachable, key=lambda c: dist_from_target.get(c, float("inf"))
+                    )
                     best_cost = reachable[best_dest]
 
             if best_dest:
