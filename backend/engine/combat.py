@@ -20,6 +20,7 @@ from models.creature import Creature
 from models.encounter import CombatEvent, CombatRun, Encounter, EncounterCreature
 
 _MAX_ROUNDS = 100  # safety cap to prevent infinite loops
+_END_ROUND = -1   # synthetic round number for combat_end events (displayed as "End")
 
 
 def _cell_label(pos: tuple[int, int]) -> str:
@@ -29,22 +30,36 @@ def _cell_label(pos: tuple[int, int]) -> str:
     return f"{col}{y + 1}"
 
 
-def _is_melee_attack(attack_info: dict) -> bool:
-    """Return True when the attack can only be used at melee range (adjacent)."""
+def _resolve_attack_mode(
+    attack_info: dict,
+    actor_pos: tuple[int, int],
+    target_pos: tuple[int, int],
+    grid: "GridMap",
+) -> str:
+    """
+    Return 'melee', 'ranged', or 'thrown'.
+
+    Thrown weapons used at adjacent range count as melee; at longer range they
+    count as a thrown (ranged) attack that requires line of sight.
+    """
+    is_adjacent = grid.adjacent(actor_pos, target_pos)
     source = attack_info.get("source", "")
 
     if source == "unarmed":
-        return True
+        return "melee"
 
     if source == "weapon":
         weapon = attack_info.get("weapon", {})
         props = weapon.get("properties", [])
-        # Explicitly ranged or thrown weapons are not purely melee
-        return not weapon.get("ranged", False) and "thrown" not in props
+        if weapon.get("ranged", False):
+            return "ranged"
+        if "thrown" in props:
+            return "melee" if is_adjacent else "thrown"
+        return "melee"
 
-    # Monster action: treat "5ft" range (or no range field) as melee
+    # Monster action: 5ft range = melee
     action_range = attack_info.get("range", "5ft")
-    return action_range.startswith("5")
+    return "melee" if action_range.startswith("5") else "ranged"
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +254,7 @@ class CombatRunner:
             for team in {c.team for c in state.creatures if c.team}:
                 living_in_team = [c for c in state.all_living() if c.team == team]
                 if not living_in_team:
-                    self._log_event(run, round_num, None, None, None, "combat_end",
+                    self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                                     f"Team '{team}' has been wiped out. Combat ends.", {})
                     run.status = "complete"
                     from datetime import datetime, timezone
@@ -250,7 +265,7 @@ class CombatRunner:
             # Rebuild initiative order (remove dead)
             initiative_order = [c for c in initiative_order if not c.is_dead]
             if len({c.team for c in initiative_order if c.team}) <= 1:
-                self._log_event(run, round_num, None, None, None, "combat_end",
+                self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                                 "Only one side remains. Combat ends.", {})
                 run.status = "complete"
                 from datetime import datetime, timezone
@@ -259,7 +274,7 @@ class CombatRunner:
                 return
 
         # Round cap reached
-        self._log_event(run, _MAX_ROUNDS, None, None, None, "combat_end",
+        self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                         f"Combat ended after {_MAX_ROUNDS} rounds (cap reached).", {})
         run.status = "complete"
         from datetime import datetime, timezone
@@ -384,9 +399,12 @@ class CombatRunner:
             return
 
         attack_info = action.get("attack", {})
+        attack_mode = _resolve_attack_mode(
+            attack_info, actor.position, target.position, state.grid
+        )
 
-        # Enforce melee range: must be adjacent to use a melee weapon/strike
-        if _is_melee_attack(attack_info) and not state.grid.adjacent(actor.position, target.position):
+        # Range enforcement based on resolved mode
+        if attack_mode == "melee" and not state.grid.adjacent(actor.position, target.position):
             self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                             "skip",
                             f"{actor.name} cannot reach {target.name} "
@@ -394,18 +412,20 @@ class CombatRunner:
                             {"reason": "out_of_melee_range"})
             return
 
-        # Enforce line of sight: ranged attacks cannot pass through blocking terrain
-        if not _is_melee_attack(attack_info) and \
+        if attack_mode in ("ranged", "thrown") and \
                 not state.grid.has_line_of_sight(actor.position, target.position):
             self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                             "skip",
-                            f"{actor.name}'s ranged attack at {target.name} is blocked by terrain.",
+                            f"{actor.name}'s {attack_mode} attack at {target.name} is blocked by terrain.",
                             {"reason": "no_line_of_sight"})
             return
-        attack_bonus, damage_dice, damage_type = self._resolve_attack_stats(actor, attack_info)
-        weapon_name = self._attack_name(attack_info)
 
-        # Disadvantage if dodging
+        attack_bonus, damage_dice, damage_type = self._resolve_attack_stats(actor, attack_info)
+        damage_mod = self._resolve_damage_modifier(actor, attack_info)
+        weapon_name = self._attack_name(attack_info)
+        mode_label = {"melee": "melee", "ranged": "ranged", "thrown": "thrown"}.get(attack_mode, "melee")
+
+        # Roll attack
         if "dodging" in target.conditions:
             d1, d2, roll = self.roller.roll_disadvantage()
             roll_note = f"(disadvantage: {d1}, {d2})"
@@ -413,21 +433,24 @@ class CombatRunner:
             roll = self.roller.roll(20)
             roll_note = ""
 
+        fumble = (roll == 1)
         total_attack = roll + attack_bonus
         crit = roll == 20
-        hit = crit or (roll != 1 and total_attack >= target.ac)
+        hit = crit or (not fumble and total_attack >= target.ac)
+
+        damage = 0
+        damage_rolls_list: list[int] = []
 
         if hit:
             dice_count, dice_sides = self._parse_dice(damage_dice)
-            if crit:
-                damage = self.roller.roll_sum(dice_count * 2, dice_sides)
-                note = "CRITICAL HIT! "
-            else:
-                damage = self.roller.roll_sum(dice_count, dice_sides)
-                note = ""
-            damage = max(1, damage)
+            roll_count = dice_count * 2 if crit else dice_count
+            damage_rolls_list = self.roller.roll_dice(roll_count, dice_sides)
+            damage = max(1, sum(damage_rolls_list) + damage_mod)
+            note = "CRITICAL HIT! " if crit else ""
             target.current_hp -= damage
-            result = f"{note}{actor.name} hits {target.name} with {weapon_name} for {damage} {damage_type} damage (roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac})."
+            result = (f"{note}{actor.name} hits {target.name} with {mode_label} {weapon_name} "
+                      f"for {damage} {damage_type} damage "
+                      f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac}).")
 
             if target.current_hp <= 0:
                 target.current_hp = 0
@@ -437,14 +460,29 @@ class CombatRunner:
                                 "death", f"{target.name} has died.",
                                 {"victim_id": target.id, "victim_name": target.name})
         else:
-            result = f"{actor.name} misses {target.name} with {weapon_name} (roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac})."
+            fumble_note = "FUMBLE! " if fumble else ""
+            result = (f"{fumble_note}{actor.name} misses {target.name} with {mode_label} {weapon_name} "
+                      f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac}).")
 
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                         "attack", result,
-                        {"target_id": target.id, "roll": roll, "total": total_attack,
-                         "hit": hit, "crit": crit,
-                         "damage": damage if hit else 0, "damage_type": damage_type,
-                         "target_hp": target.current_hp, "target_dead": target.is_dead})
+                        {
+                            "target_id": target.id,
+                            "attack_mode": attack_mode,
+                            "attack_bonus": attack_bonus,
+                            "roll": roll,
+                            "total": total_attack,
+                            "hit": hit,
+                            "crit": crit,
+                            "fumble": fumble,
+                            "damage": damage,
+                            "damage_type": damage_type,
+                            "damage_dice": damage_dice,
+                            "damage_rolls": damage_rolls_list,
+                            "damage_modifier": damage_mod,
+                            "target_hp": target.current_hp,
+                            "target_dead": target.is_dead,
+                        })
         actor.action_used = True
 
     def _apply_spell(
@@ -576,6 +614,22 @@ class CombatRunner:
     # ------------------------------------------------------------------
     # Utilities
     # ------------------------------------------------------------------
+
+    def _resolve_damage_modifier(self, actor: CreatureState, attack_info: dict) -> int:
+        """Return the ability score modifier applied to damage (not proficiency bonus)."""
+        source = attack_info.get("source", "")
+        if source == "unarmed":
+            return actor.str_mod
+        if source == "weapon":
+            weapon = attack_info.get("weapon", {})
+            props = weapon.get("properties", [])
+            if "finesse" in props:
+                return max(actor.str_mod, actor.dex_mod)
+            if weapon.get("ranged", False):
+                return actor.dex_mod
+            return actor.str_mod
+        # Monster actions: modifier baked into damage_dice string
+        return 0
 
     def _resolve_attack_stats(
         self, actor: CreatureState, attack_info: dict

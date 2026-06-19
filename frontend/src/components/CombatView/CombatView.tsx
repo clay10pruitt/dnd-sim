@@ -121,6 +121,30 @@ function drawCreatureLabel(
   ctx.restore();
 }
 
+/** Draw a floating text label above a canvas position with a drop-shadow. */
+function drawFloatingLabel(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+  alpha: number,
+  color: string,
+  fontSize: number,
+  bold: boolean = false,
+) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.font = `${bold ? 'bold ' : ''}${fontSize}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = '#000';
+  ctx.shadowBlur = 5;
+  ctx.fillStyle = color;
+  ctx.fillText(text, cx, cy);
+  ctx.restore();
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -175,13 +199,23 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     onSuccess: () => refetchRun(),
   });
 
+  const isPaused = run?.status === 'paused';
+  const isComplete = run?.status === 'complete';
+
   // ---------------------------------------------------------------------------
   // Derived navigation state
   // ---------------------------------------------------------------------------
 
+  // rounds = [0, 1, 2, ...] — excludes the synthetic End round (-1)
   const rounds = run
-    ? [...new Set(run.events.map((e) => e.round_number))].sort((a, b) => a - b)
+    ? [...new Set(run.events.map((e) => e.round_number).filter((r) => r >= 0))].sort(
+        (a, b) => a - b,
+      )
     : [];
+  // Show "End" tab when the run is complete and a combat_end event exists at round -1
+  const hasEndRound =
+    isComplete && (run?.events.some((e) => e.round_number === -1) ?? false);
+
   const displayRound = viewRound ?? (rounds.at(0) ?? 0);
 
   const turnsInDisplayRound = run
@@ -202,20 +236,24 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     turnsInDisplayRound.length === 0 || displayTurn === turnsInDisplayRound.at(0);
   const isLastRound = displayRound === rounds.at(-1);
   const isFirstRound = displayRound === rounds.at(0);
-  const atEnd = isLastTurn && isLastRound;
-  const atStart = isFirstTurn && isFirstRound;
+  // atEnd: reached the last navigable position (End round, or last turn if no End round)
+  const atEnd =
+    displayRound === -1 || (isLastTurn && isLastRound && !hasEndRound);
+  const atStart = isFirstTurn && isFirstRound && displayRound !== -1;
 
   const visibleEvents =
     run?.events.filter((e) => {
+      // End round: show all events including combat_end
+      if (displayRound === -1) return true;
+      // Normal rounds: exclude everything with round_number -1 (End events)
+      if (e.round_number === -1) return false;
       if (e.round_number < displayRound) return true;
       if (e.round_number > displayRound) return false;
       if (e.turn_order == null) return true;
       return displayTurn != null && e.turn_order <= displayTurn;
     }) ?? [];
 
-  const isPaused = run?.status === 'paused';
-  const isComplete = run?.status === 'complete';
-  const isViewingEnd = isLastRound && isLastTurn;
+  const isViewingEnd = displayRound === -1 || (isLastRound && isLastTurn && !hasEndRound);
 
   // ---------------------------------------------------------------------------
   // Navigation handlers
@@ -227,6 +265,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   };
 
   const handleNext = () => {
+    if (displayRound === -1) return; // already at End
     if (!isLastTurn) {
       const idx = turnsInDisplayRound.indexOf(displayTurn!);
       setViewTurn(turnsInDisplayRound[idx + 1]);
@@ -234,10 +273,29 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       const nextRound = rounds[rounds.indexOf(displayRound) + 1];
       setViewRound(nextRound);
       setViewTurn(null);
+    } else if (hasEndRound) {
+      setViewRound(-1);
+      setViewTurn(null);
     }
   };
 
   const handlePrev = () => {
+    // Coming back from End round: jump to last turn of last combat round
+    if (displayRound === -1 && run) {
+      const lastCombatRound = rounds.at(-1);
+      if (lastCombatRound != null) {
+        const prevTurns = [
+          ...new Set(
+            run.events
+              .filter((e) => e.round_number === lastCombatRound && e.turn_order != null)
+              .map((e) => e.turn_order!),
+          ),
+        ].sort((a, b) => a - b);
+        setViewRound(lastCombatRound);
+        setViewTurn(prevTurns.at(-1) ?? null);
+      }
+      return;
+    }
     if (!isFirstTurn && displayTurn != null) {
       const idx = turnsInDisplayRound.indexOf(displayTurn);
       setViewTurn(turnsInDisplayRound[idx - 1]);
@@ -321,14 +379,19 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
     if (run) {
       for (const evt of run.events) {
-        if (evt.round_number > displayRound) break;
-        if (
-          evt.round_number === displayRound &&
-          evt.turn_order != null &&
-          displayTurn != null &&
-          evt.turn_order > displayTurn
-        )
-          continue;
+        // On the synthetic End round (displayRound=-1) replay everything except
+        // the combat_end event itself (which has no positional data to apply).
+        if (displayRound !== -1) {
+          if (evt.round_number === -1) continue; // skip End-round events on normal views
+          if (evt.round_number > displayRound) break;
+          if (
+            evt.round_number === displayRound &&
+            evt.turn_order != null &&
+            displayTurn != null &&
+            evt.turn_order > displayTurn
+          )
+            continue;
+        }
 
         if (evt.event_type === 'move' && evt.details?.to) {
           if (evt.actor_id) positions.set(evt.actor_id, evt.details.to as [number, number]);
@@ -390,7 +453,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       }
     }
 
-    // First attack event this turn (for lunge animation)
+    // First attack event this turn (for lunge animation + floating labels)
     const attackEventThisTurn = (run?.events ?? []).find(
       (e) =>
         e.round_number === displayRound &&
@@ -402,6 +465,42 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       (attackEventThisTurn?.details?.target_id as number | undefined) ?? null;
     const attackHit: boolean =
       (attackEventThisTurn?.details?.hit as boolean | undefined) ?? false;
+    const attackCrit: boolean =
+      (attackEventThisTurn?.details?.crit as boolean | undefined) ?? false;
+    const attackFumble: boolean =
+      (attackEventThisTurn?.details?.fumble as boolean | undefined) ?? false;
+    const attackMode: string =
+      (attackEventThisTurn?.details?.attack_mode as string | undefined) ?? 'melee';
+    const attackRoll: number =
+      (attackEventThisTurn?.details?.roll as number | undefined) ?? 0;
+    const attackBonus: number =
+      (attackEventThisTurn?.details?.attack_bonus as number | undefined) ?? 0;
+    const attackTotal: number =
+      (attackEventThisTurn?.details?.total as number | undefined) ?? 0;
+    const attackDamage: number =
+      (attackEventThisTurn?.details?.damage as number | undefined) ?? 0;
+    const attackTargetDead: boolean =
+      (attackEventThisTurn?.details?.target_dead as boolean | undefined) ?? false;
+
+    // IDs killed on this specific turn — death visual deferred until animation hits
+    const deferredDeadIds = new Set<number>();
+    if (attackTargetDead && attackTargetId != null) {
+      deferredDeadIds.add(attackTargetId);
+    }
+
+    // Detect moved-to-adjacent: skip lunge when creature walked up next to target.
+    // Inlined: hasMovement = trailPath.length >= 2, hasAttack = both IDs non-null
+    const isRangedAttack = attackMode === 'ranged' || attackMode === 'thrown';
+    const movedToAdjacent =
+      activePlacementId != null &&
+      attackTargetId != null &&
+      trailPath.length >= 2 &&
+      (() => {
+        const lastPt = trailPath[trailPath.length - 1];
+        const tPos = positions.get(attackTargetId);
+        if (!lastPt || !tPos) return false;
+        return Math.max(Math.abs(lastPt[0] - tPos[0]), Math.abs(lastPt[1] - tPos[1])) <= 1;
+      })();
 
     const TEAM_COLORS: Record<string, string> = {
       players: '#3b82f6',
@@ -565,20 +664,22 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
           const t = phase.t;
 
-          // Attacker lunge: 0→0.3 approach (0→30% of dist), 0.3→0.4 snap back (30%→0)
-          let lungeFraction: number;
-          if (t <= 0.3) {
-            lungeFraction = t / 0.3;
-          } else if (t <= 0.4) {
-            lungeFraction = (0.4 - t) / 0.1;
-          } else {
-            lungeFraction = 0;
+          // Attacker lunge: skip when walked up adjacent this turn or for ranged/thrown attacks
+          if (!movedToAdjacent && !isRangedAttack) {
+            let lungeFraction: number;
+            if (t <= 0.3) {
+              lungeFraction = t / 0.3;
+            } else if (t <= 0.4) {
+              lungeFraction = (0.4 - t) / 0.1;
+            } else {
+              lungeFraction = 0;
+            }
+            const MAX_LUNGE = 0.3;
+            pixelDelta.set(activePlacementId, [
+              (tCx - aCx) * lungeFraction * MAX_LUNGE,
+              (tCy - aCy) * lungeFraction * MAX_LUNGE,
+            ]);
           }
-          const MAX_LUNGE = 0.3;
-          pixelDelta.set(activePlacementId, [
-            (tCx - aCx) * lungeFraction * MAX_LUNGE,
-            (tCy - aCy) * lungeFraction * MAX_LUNGE,
-          ]);
 
           // Target shake: only when the attack actually hit, starts at t=0.25
           if (t > 0.25 && attackHit) {
@@ -596,7 +697,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         const creature = creatures.find((c) => c.id === placementCreature[cid]);
         const team = placementTeam[cid] ?? '';
         const color = TEAM_COLORS[team] ?? TEAM_COLORS[''];
-        const isDead = dead.has(cid);
+
+        // Defer death visual until the attack animation hits the kill moment
+        const isPermaDead = dead.has(cid) && !deferredDeadIds.has(cid);
+        const isDeferred = deferredDeadIds.has(cid);
+        let isDead: boolean;
+        if (isDeferred) {
+          isDead = phase.kind === 'idle' || (phase.kind === 'attacking' && phase.t >= 0.7);
+        } else {
+          isDead = isPermaDead;
+        }
 
         // Pixel centre — override for the actively moving creature
         let cx: number;
@@ -645,8 +755,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         const displayName = placementName[cid] ?? creature?.name ?? '??';
         drawCreatureLabel(ctx, displayName, cx, cy, r, cellSize);
 
-        // HP bar (skip for dead)
-        const hpData = hp.get(cid);
+        // HP bar (skip for dead; during attack animation defer HP drop until hit moment t=0.35)
+        let hpData = hp.get(cid);
+        if (hpData && isDeferred && phase.kind === 'attacking' && phase.t < 0.35) {
+          hpData = { ...hpData, current: Math.min(hpData.max, hpData.current + attackDamage) };
+        }
         if (hpData && !isDead) {
           const ratio = Math.max(0, hpData.current / hpData.max);
           const barW = cellSize - 6;
@@ -659,7 +772,100 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           ctx.fillRect(barX, barY, barW * ratio, 4);
         }
 
+        // Skull emoji above permanently dead or freshly-dead tokens
+        if (isDead && !isDeferred) {
+          ctx.save();
+          ctx.globalAlpha = 1.0;
+          ctx.font = `${Math.max(10, cellSize * 0.35)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('💀', cx, cy - r - 10);
+          ctx.restore();
+        }
+
         ctx.globalAlpha = 1.0;
+      }
+
+      // -----------------------------------------------------------------------
+      // Floating labels + crit/fumble burst (drawn after tokens, on top)
+      // -----------------------------------------------------------------------
+
+      if (phase.kind === 'attacking' && activePlacementId != null && attackEventThisTurn) {
+        const t = phase.t;
+        const attackerPos = positions.get(activePlacementId);
+        const targetPos = attackTargetId != null ? positions.get(attackTargetId) : null;
+
+        // ── Crit / fumble expanding ring around attacker ──
+        if ((attackCrit || attackFumble) && t >= 0.15 && t <= 0.65) {
+          const burstT = (t - 0.15) / 0.5;
+          const ringAlpha = 1 - burstT;
+          if (attackerPos) {
+            const aCx =
+              GUTTER + attackerPos[0] * cellSize + cellSize / 2 +
+              (pixelDelta.get(activePlacementId)?.[0] ?? 0);
+            const aCy =
+              GUTTER + attackerPos[1] * cellSize + cellSize / 2 +
+              (pixelDelta.get(activePlacementId)?.[1] ?? 0);
+            const r = cellSize / 2 - 3;
+            ctx.save();
+            ctx.globalAlpha = ringAlpha;
+            ctx.beginPath();
+            ctx.arc(aCx, aCy, r + 4 + burstT * 16, 0, Math.PI * 2);
+            ctx.strokeStyle = attackCrit ? '#fbbf24' : '#ef4444';
+            ctx.lineWidth = 3;
+            ctx.shadowColor = attackCrit ? '#fbbf24' : '#ef4444';
+            ctx.shadowBlur = 20;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // ── Attack roll label above attacker: "1d20 + 5 = 17" ──
+        if (attackerPos && t >= 0.05 && t <= 0.75) {
+          const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
+          const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
+          const r = cellSize / 2 - 3;
+          const fadeIn = Math.min(1, (t - 0.05) / 0.15);
+          const fadeOut = t > 0.5 ? 1 - (t - 0.5) / 0.25 : 1;
+          const alpha = Math.min(fadeIn, fadeOut);
+          const bonusStr = attackBonus >= 0 ? `+ ${attackBonus}` : `- ${Math.abs(attackBonus)}`;
+          const rollLabel = `1d20 ${bonusStr} = ${attackTotal}`;
+          const labelColor = attackCrit ? '#fbbf24' : attackFumble ? '#ef4444' : '#e5e7eb';
+          const floatY = aCy - r - 14 - t * 10;
+          drawFloatingLabel(ctx, rollLabel, aCx, floatY, alpha, labelColor, Math.max(9, cellSize * 0.2), attackCrit || attackFumble);
+        }
+
+        // ── Damage / MISS label above target ──
+        if (targetPos && t >= 0.3 && t <= 0.95) {
+          const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
+          const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
+          const r = cellSize / 2 - 3;
+          const fadeIn = Math.min(1, (t - 0.3) / 0.12);
+          const fadeOut = t > 0.72 ? 1 - (t - 0.72) / 0.23 : 1;
+          const alpha = Math.min(fadeIn, fadeOut);
+          const floatY = tCy - r - 14 - (t - 0.3) * 14;
+          if (attackHit) {
+            drawFloatingLabel(ctx, `-${attackDamage}`, tCx, floatY, alpha, '#f87171', Math.max(11, cellSize * 0.26), true);
+          } else {
+            drawFloatingLabel(ctx, 'MISS', tCx, floatY, alpha, '#9ca3af', Math.max(9, cellSize * 0.2), false);
+          }
+        }
+
+        // ── Skull pop-up above target when kill moment hits (t ≥ 0.65) ──
+        if (attackTargetDead && targetPos && t >= 0.65) {
+          const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
+          const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
+          const r = cellSize / 2 - 3;
+          const appearT = (t - 0.65) / 0.15;
+          const skullAlpha = Math.min(1, appearT);
+          ctx.save();
+          ctx.globalAlpha = skullAlpha;
+          ctx.font = `${Math.max(10, cellSize * 0.38)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('💀', tCx, tCy - r - 12 - appearT * 6);
+          ctx.restore();
+        }
       }
     };
 
@@ -811,11 +1017,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   )}
                 </div>
               ))}
-              {isComplete && isViewingEnd && (
-                <div className="border-t border-gray-600 pt-2 mt-2 text-center text-amber-300 font-semibold">
-                  🏁 Combat Complete
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -909,7 +1110,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                     disabled={atStart}
                     className="px-3 py-1 rounded text-xs font-semibold transition-colors bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed text-white"
                   >
-                    {isFirstTurn ? '‹ PREV ROUND' : '‹ PREV TURN'}
+                    {displayRound === -1 ? '‹ PREV ROUND' : isFirstTurn ? '‹ PREV ROUND' : '‹ PREV TURN'}
                   </button>
 
                   {/* NEXT */}
@@ -918,7 +1119,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                     disabled={atEnd}
                     className="px-3 py-1 rounded text-xs font-semibold transition-colors bg-blue-700 hover:bg-blue-600 disabled:opacity-40 disabled:cursor-not-allowed text-white"
                   >
-                    {isLastTurn ? '› NEXT ROUND' : '› NEXT TURN'}
+                    {displayRound === -1
+                      ? '› NEXT TURN'
+                      : isLastTurn && isLastRound && hasEndRound
+                        ? '› END'
+                        : isLastTurn
+                          ? '› NEXT ROUND'
+                          : '› NEXT TURN'}
                   </button>
 
                   <span className="text-gray-400 text-xs ml-1">Round:</span>
@@ -935,6 +1142,18 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                       {r === 0 ? 'Init' : r}
                     </button>
                   ))}
+                  {hasEndRound && (
+                    <button
+                      onClick={() => goToRound(-1)}
+                      className={`px-2 py-0.5 rounded text-xs transition-colors ${
+                        displayRound === -1
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                      }`}
+                    >
+                      End
+                    </button>
+                  )}
 
                   {/* Zoom controls */}
                   <div className="flex items-center gap-1 ml-auto border border-gray-700 rounded overflow-hidden">
