@@ -529,9 +529,9 @@ class CombatRunner:
             target_name = target.name if target else "unknown"
 
         damage_dice = spell.get("damage_dice")
+        target_obj = state.get_by_id(target_id) if target_id else None
         if damage_dice:
             damage = self.roller.parse_and_roll(damage_dice)
-            target_obj = state.get_by_id(target_id) if target_id else None
             if target_obj and not target_obj.is_dead:
                 target_obj.current_hp = max(0, target_obj.current_hp - damage)
                 if target_obj.current_hp == 0:
@@ -545,10 +545,16 @@ class CombatRunner:
         else:
             desc = f"{actor.name} casts {spell_name} (level {spell_level}) targeting {target_name}."
 
+        spell_details: dict = {
+            "spell": spell_name,
+            "level": spell_level,
+            "target_id": target_id,
+            "aoe": is_aoe,
+        }
+        if damage_dice and target_obj:
+            spell_details["target_hp"] = target_obj.current_hp
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
-                        "spell_cast", desc,
-                        {"spell": spell_name, "level": spell_level,
-                         "target_id": target_id, "aoe": is_aoe})
+                        "spell_cast", desc, spell_details)
         actor.action_used = True
         actor.is_concentrating = spell.get("concentration", False)
 
@@ -576,11 +582,13 @@ class CombatRunner:
 
         # Simple resolution: if it's an attack-like bonus action, roll it
         damage_dice = ba.get("damage_dice")
+        hit = False
         if damage_dice and target and not target.is_dead:
             attack_bonus = ba.get("attack_bonus", actor.str_mod + actor.raw.proficiency_bonus)
             roll = self.roller.roll(20)
             total = roll + attack_bonus
             if total >= target.ac or roll == 20:
+                hit = True
                 dmg = self.roller.parse_and_roll(damage_dice)
                 target.current_hp = max(0, target.current_hp - dmg)
                 if target.current_hp == 0:
@@ -595,9 +603,11 @@ class CombatRunner:
         else:
             desc = f"{actor.name} uses bonus action: {ba_name}."
 
+        bonus_details: dict = {"bonus_action": ba_name, "target_id": target_id}
+        if hit and target:
+            bonus_details["target_hp"] = target.current_hp
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
-                        "bonus_action", desc,
-                        {"bonus_action": ba_name, "target_id": target_id})
+                        "bonus_action", desc, bonus_details)
 
     def _apply_feature(
         self,
