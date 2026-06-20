@@ -1,7 +1,8 @@
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect, useState, useMemo } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createRun, getRun, getMap, getCreatures } from '../../api/client';
 import type { Encounter } from '../../api/types';
+import { replayCreatureStats, hpBarColor } from './replayCreatureStats';
 
 const GUTTER = 20; // px reserved along the top and left for grid labels
 const CELL_SIZES = [24, 32, 40, 48, 56, 64];
@@ -301,6 +302,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         )?.actor_id ?? null)
       : null;
 
+  const creatureStats = useMemo(
+    () => replayCreatureStats(run, displayRound, displayTurn),
+    [run, displayRound, displayTurn],
+  );
+
   // ---------------------------------------------------------------------------
   // Navigation handlers
   // ---------------------------------------------------------------------------
@@ -414,16 +420,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       for (const c of run.initial_state.creatures as {
         id: number;
         position: [number, number];
-        current_hp: number;
-        max_hp: number;
-        ac: number;
         name: string;
       }[]) {
         positions.set(c.id, c.position);
-        hp.set(c.id, { current: c.current_hp, max: c.max_hp });
-        acMap.set(c.id, c.ac);
         placementName[c.id] = c.name;
       }
+    }
+
+    for (const [id, stats] of creatureStats) {
+      hp.set(id, { current: stats.current, max: stats.max });
+      acMap.set(id, stats.ac);
     }
 
     if (run) {
@@ -447,15 +453,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         }
         if (evt.event_type === 'death' && evt.details?.victim_id) {
           dead.add(evt.details.victim_id as number);
-        }
-        if (
-          evt.event_type === 'attack' &&
-          evt.details?.target_id != null &&
-          evt.details?.target_hp != null
-        ) {
-          const tid = evt.details.target_id as number;
-          const existing = hp.get(tid);
-          if (existing) hp.set(tid, { ...existing, current: evt.details.target_hp as number });
         }
       }
     }
@@ -1076,7 +1073,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     }
 
     return () => cancelAnimationFrame(rafRef.current);
-  }, [mapData, run, displayRound, displayTurn, cellSize, encounter, creatures, activePlacementId]);
+  }, [mapData, run, displayRound, displayTurn, cellSize, encounter, creatures, activePlacementId, creatureStats]);
 
   // ---------------------------------------------------------------------------
   // Render
@@ -1190,10 +1187,15 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                     );
                     const isActive =
                       displayRound > 0 && e.actor_id === activePlacementId;
+                    const stats = e.actor_id != null ? creatureStats.get(e.actor_id) : undefined;
+                    const hpRatio =
+                      stats && stats.max > 0
+                        ? Math.max(0, stats.current / stats.max)
+                        : 0;
                     return (
                       <div
                         key={e.id}
-                        className={`flex justify-between text-xs px-2 py-1 rounded ${
+                        className={`px-2 py-1.5 rounded ${
                           isDead
                             ? 'opacity-30 line-through'
                             : isActive
@@ -1201,10 +1203,30 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                               : 'bg-gray-700'
                         }`}
                       >
-                        <span>{e.actor_name}</span>
-                        <span className="text-amber-300 font-mono">
-                          {e.details?.total as number}
-                        </span>
+                        <div className="flex justify-between text-xs">
+                          <span>{e.actor_name}</span>
+                          <span className="text-amber-300 font-mono">
+                            {e.details?.total as number}
+                          </span>
+                        </div>
+                        {stats && (
+                          <div className="mt-1 flex items-center gap-2">
+                            <div className="flex-1 min-w-0">
+                              <div className="h-1 bg-gray-600 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${hpBarColor(hpRatio)}`}
+                                  style={{ width: `${hpRatio * 100}%` }}
+                                />
+                              </div>
+                            </div>
+                            <span className="text-[10px] text-gray-400 whitespace-nowrap">
+                              {stats.current}/{stats.max}
+                            </span>
+                            <span className="text-[10px] text-gray-400 whitespace-nowrap">
+                              AC {stats.ac}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
