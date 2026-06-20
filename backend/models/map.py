@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String
+from sqlalchemy import Boolean, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -33,7 +32,7 @@ class MapObject(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     map_id: Mapped[int] = mapped_column(Integer, ForeignKey("maps.id"), nullable=False, index=True)
-    label: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    label: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     # Position and size in grid cells
     x: Mapped[int] = mapped_column(Integer, nullable=False)

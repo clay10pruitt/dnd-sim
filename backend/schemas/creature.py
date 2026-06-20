@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field
+from typing import Any, Literal
 
+from pydantic import BaseModel, Field
 
 # ---------------------------------------------------------------------------
 # Shared base
@@ -46,19 +46,19 @@ class PCCreate(CreatureBase):
 
     pc_class: str
     level: int = Field(ge=1, le=20)
-    pc_subclass: Optional[str] = None
-    race: Optional[str] = None
-    background: Optional[str] = None
-    alignment: Optional[str] = None
-    personality_traits: Optional[str] = None
-    ideals: Optional[str] = None
-    bonds: Optional[str] = None
-    flaws: Optional[str] = None
+    pc_subclass: str | None = None
+    race: str | None = None
+    background: str | None = None
+    alignment: str | None = None
+    personality_traits: str | None = None
+    ideals: str | None = None
+    bonds: str | None = None
+    flaws: str | None = None
 
-    spell_slots: Optional[dict[str, dict[str, int]]] = None
-    spell_list: Optional[list[dict[str, Any]]] = None
-    equipment: Optional[list[dict[str, Any]]] = None
-    class_features: Optional[list[dict[str, Any]]] = None
+    spell_slots: dict[str, dict[str, int]] | None = None
+    spell_list: list[dict[str, Any]] | None = None
+    equipment: list[dict[str, Any]] | None = None
+    class_features: list[dict[str, Any]] | None = None
     inspiration: bool = False
     exhaustion_level: int = Field(ge=0, le=6, default=0)
 
@@ -74,15 +74,15 @@ class PCUpdate(PCCreate):
 class MonsterCreate(CreatureBase):
     creature_type: Literal["monster"] = "monster"
 
-    challenge_rating: Optional[str] = None
-    experience_points: Optional[int] = None
-    creature_size: Optional[str] = None
-    creature_subtype: Optional[str] = None
-    hit_dice: Optional[str] = None
+    challenge_rating: str | None = None
+    experience_points: int | None = None
+    creature_size: str | None = None
+    creature_subtype: str | None = None
+    hit_dice: str | None = None
 
-    actions: Optional[list[dict[str, Any]]] = None
-    legendary_actions: Optional[dict[str, Any]] = None
-    traits: Optional[list[dict[str, Any]]] = None
+    actions: list[dict[str, Any]] | None = None
+    legendary_actions: dict[str, Any] | None = None
+    traits: list[dict[str, Any]] | None = None
 
 
 class MonsterUpdate(MonsterCreate):
@@ -107,43 +107,43 @@ class CreatureResponse(BaseModel):
     wisdom: int
     charisma: int
     proficiency_bonus: int
-    saving_throw_proficiencies: Optional[list] = None
-    skill_proficiencies: Optional[dict] = None
-    reactions: Optional[list] = None
-    bonus_actions: Optional[list] = None
-    condition_immunities: Optional[list] = None
-    damage_resistances: Optional[list] = None
-    damage_immunities: Optional[list] = None
-    damage_vulnerabilities: Optional[list] = None
-    senses: Optional[dict] = None
-    languages: Optional[list] = None
+    saving_throw_proficiencies: list | None = None
+    skill_proficiencies: dict | None = None
+    reactions: list | None = None
+    bonus_actions: list | None = None
+    condition_immunities: list | None = None
+    damage_resistances: list | None = None
+    damage_immunities: list | None = None
+    damage_vulnerabilities: list | None = None
+    senses: dict | None = None
+    languages: list | None = None
 
     # PC fields
-    pc_class: Optional[str] = None
-    pc_subclass: Optional[str] = None
-    level: Optional[int] = None
-    race: Optional[str] = None
-    background: Optional[str] = None
-    alignment: Optional[str] = None
-    personality_traits: Optional[str] = None
-    ideals: Optional[str] = None
-    bonds: Optional[str] = None
-    flaws: Optional[str] = None
-    spell_slots: Optional[dict] = None
-    spell_list: Optional[list] = None
-    equipment: Optional[list] = None
-    class_features: Optional[list] = None
-    inspiration: Optional[bool] = None
-    exhaustion_level: Optional[int] = None
+    pc_class: str | None = None
+    pc_subclass: str | None = None
+    level: int | None = None
+    race: str | None = None
+    background: str | None = None
+    alignment: str | None = None
+    personality_traits: str | None = None
+    ideals: str | None = None
+    bonds: str | None = None
+    flaws: str | None = None
+    spell_slots: dict | None = None
+    spell_list: list | None = None
+    equipment: list | None = None
+    class_features: list | None = None
+    inspiration: bool | None = None
+    exhaustion_level: int | None = None
 
     # Monster fields
-    challenge_rating: Optional[str] = None
-    experience_points: Optional[int] = None
-    creature_size: Optional[str] = None
-    creature_subtype: Optional[str] = None
-    hit_dice: Optional[str] = None
-    actions: Optional[list] = None
-    legendary_actions: Optional[dict] = None
-    traits: Optional[list] = None
+    challenge_rating: str | None = None
+    experience_points: int | None = None
+    creature_size: str | None = None
+    creature_subtype: str | None = None
+    hit_dice: str | None = None
+    actions: list | None = None
+    legendary_actions: dict | None = None
+    traits: list | None = None
 
     model_config = {"from_attributes": True}

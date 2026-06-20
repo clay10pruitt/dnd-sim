@@ -3,13 +3,14 @@ from logging.config import fileConfig
 from pathlib import Path
 
 from sqlalchemy import engine_from_config, pool
+
 from alembic import context
 
 # Make the backend package importable when running alembic from the backend dir
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from config import settings  # noqa: E402
 import models  # noqa: E402 — registers all ORM models with Base
+from config import settings  # noqa: E402
 from database import Base  # noqa: E402
 
 config = context.config

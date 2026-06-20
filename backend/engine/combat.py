@@ -10,8 +10,7 @@ from __future__ import annotations
 import copy
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -35,7 +34,7 @@ def _resolve_attack_mode(
     attack_info: dict,
     actor_pos: tuple[int, int],
     target_pos: tuple[int, int],
-    grid: "GridMap",
+    grid: GridMap,
 ) -> str:
     """
     Return 'melee', 'ranged', or 'thrown'.
@@ -73,7 +72,7 @@ class CreatureState:
     creature_template_id: int  # original Creature.id for reference
     name: str
     creature_type: str  # "pc" | "monster"
-    team: Optional[str]
+    team: str | None
     raw: Creature        # reference to ORM object (read-only during run)
 
     max_hp: int
@@ -93,14 +92,14 @@ class CreatureState:
     conditions: list[str] = field(default_factory=list)
 
     # Spell slot snapshot (mutable during run)
-    spell_slots: Optional[dict] = None
+    spell_slots: dict | None = None
     # Class feature uses snapshot
-    class_feature_uses: Optional[dict] = None
+    class_feature_uses: dict | None = None
 
     # Persistent target memory (set/updated by AI each turn)
-    target_id: Optional[int] = None
+    target_id: int | None = None
     # Last creature that landed a successful hit on this creature (reactive aggression)
-    last_attacker_id: Optional[int] = None
+    last_attacker_id: int | None = None
 
     def modifier(self, score_name: str) -> int:
         score = getattr(self.raw, score_name, 10)
@@ -134,13 +133,13 @@ class ThreatLedger:
     kills = list of (killer_id, victim_id, victim_team, round_num)
     """
     damage: dict[int, dict[int, int]] = field(default_factory=dict)
-    kills: list[tuple[int, int, Optional[str], int]] = field(default_factory=list)
+    kills: list[tuple[int, int, str | None, int]] = field(default_factory=list)
 
     def record_damage(self, attacker_id: int, victim_id: int, amount: int) -> None:
         self.damage.setdefault(attacker_id, {})
         self.damage[attacker_id][victim_id] = self.damage[attacker_id].get(victim_id, 0) + amount
 
-    def record_kill(self, killer_id: int, victim_id: int, victim_team: Optional[str], round_num: int) -> None:
+    def record_kill(self, killer_id: int, victim_id: int, victim_team: str | None, round_num: int) -> None:
         self.kills.append((killer_id, victim_id, victim_team, round_num))
 
 
@@ -170,7 +169,7 @@ class CombatState:
             return []
         return [c for c in self.all_living() if c.team == actor.team and c.id != actor.id]
 
-    def get_by_id(self, creature_id: int) -> Optional[CreatureState]:
+    def get_by_id(self, creature_id: int) -> CreatureState | None:
         return next((c for c in self.creatures if c.id == creature_id), None)
 
 
@@ -280,7 +279,7 @@ class CombatRunner:
                     self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                                     f"Team '{team}' has been wiped out. Combat ends.", {})
                     run.status = "complete"
-                    run.completed_at = datetime.now(timezone.utc)
+                    run.completed_at = datetime.now(UTC)
                     db.commit()
                     return
 
@@ -290,7 +289,7 @@ class CombatRunner:
                 self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                                 "Only one side remains. Combat ends.", {})
                 run.status = "complete"
-                run.completed_at = datetime.now(timezone.utc)
+                run.completed_at = datetime.now(UTC)
                 db.commit()
                 return
 
@@ -298,7 +297,7 @@ class CombatRunner:
         self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                         f"Combat ended after {_MAX_ROUNDS} rounds (cap reached).", {})
         run.status = "complete"
-        run.completed_at = datetime.now(timezone.utc)
+        run.completed_at = datetime.now(UTC)
         db.commit()
 
     # ------------------------------------------------------------------
@@ -725,9 +724,9 @@ class CombatRunner:
         self,
         run: CombatRun,
         round_number: int,
-        turn_order: Optional[int],
-        actor_id: Optional[int],
-        actor_name: Optional[str],
+        turn_order: int | None,
+        actor_id: int | None,
+        actor_name: str | None,
         event_type: str,
         description: str,
         details: dict,

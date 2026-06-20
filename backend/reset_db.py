@@ -5,8 +5,8 @@ WARNING: this permanently deletes all data.
 Usage (from backend/ with venv active):
     python reset_db.py
 """
-import sys
 import os
+import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 

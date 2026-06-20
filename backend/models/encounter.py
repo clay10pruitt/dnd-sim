@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, func
+
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -42,7 +42,7 @@ class EncounterCreature(Base):
     start_y: Mapped[int] = mapped_column(Integer, nullable=False)
 
     # Optional team label (e.g. "players", "monsters", "neutral")
-    team: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    team: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     encounter: Mapped[Encounter] = relationship("Encounter", back_populates="creature_placements")
 
@@ -61,7 +61,7 @@ class CombatRun(Base):
     encounter_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("encounters.id"), nullable=False, index=True
     )
-    seed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    seed: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # 1=Simple, 2=Tactical
     difficulty: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -70,10 +70,10 @@ class CombatRun(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
 
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
-    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Snapshot of creature states at the start of the run (JSON)
-    initial_state: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    initial_state: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     encounter: Mapped[Encounter] = relationship("Encounter", back_populates="combat_runs")
     events: Mapped[list[CombatEvent]] = relationship(
@@ -99,11 +99,11 @@ class CombatEvent(Base):
     )
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)  # global ordering within run
     round_number: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    turn_order: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # initiative position
-    actor_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)   # creature id
-    actor_name: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    turn_order: Mapped[int | None] = mapped_column(Integer, nullable=True)  # initiative position
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # creature id
+    actor_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     event_type: Mapped[str] = mapped_column(String(50), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
-    details: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     run: Mapped[CombatRun] = relationship("CombatRun", back_populates="events")

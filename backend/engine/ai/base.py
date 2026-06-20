@@ -29,8 +29,8 @@ class BaseAI(ABC):
     @abstractmethod
     def decide_turn(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
+        actor: CreatureState,
+        state: CombatState,
     ) -> list[dict[str, Any]]:
         """
         Given the current actor and full combat state, return an ordered list
@@ -52,8 +52,8 @@ class BaseAI(ABC):
 
     @staticmethod
     def _compute_survivability(
-        actor: "CreatureState",
-        allies_and_self: list["CreatureState"],
+        actor: CreatureState,
+        allies_and_self: list[CreatureState],
     ) -> float:
         """
         Score from 0.0 (near death) to 1.0 (full health).
@@ -74,9 +74,9 @@ class BaseAI(ABC):
 
     def _pick_target(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
-    ) -> "CreatureState":
+        actor: CreatureState,
+        state: CombatState,
+    ) -> CreatureState:
         """
         Default target selection: closest enemy, tie-break by lowest HP.
         Subclasses override this for smarter priority (e.g. finish near-dead,
@@ -88,9 +88,9 @@ class BaseAI(ABC):
 
     def _refresh_target(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
-    ) -> "CreatureState | None":
+        actor: CreatureState,
+        state: CombatState,
+    ) -> CreatureState | None:
         """
         Evaluate target-switch conditions in priority order, update
         actor.target_id, and return the chosen target.
@@ -141,7 +141,7 @@ class BaseAI(ABC):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _has_ranged_attack(actor: "CreatureState") -> bool:
+    def _has_ranged_attack(actor: CreatureState) -> bool:
         """True if the creature has at least one usable ranged attack."""
         if actor.creature_type == "monster" and actor.raw.actions:
             return any(
@@ -158,7 +158,7 @@ class BaseAI(ABC):
         return False
 
     @staticmethod
-    def _optimal_ranged_range(actor: "CreatureState") -> float:
+    def _optimal_ranged_range(actor: CreatureState) -> float:
         """
         Return the weapon's normal range in cells (default 12 = 60 ft).
         Tries to read range_normal (feet) from the equipped ranged weapon or
@@ -186,12 +186,12 @@ class BaseAI(ABC):
 
     def _choose_move(
         self,
-        actor: "CreatureState",
-        target: "CreatureState",
-        state: "CombatState",
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
         *,
         extra_candidates: list[tuple[tuple[int, int], float]] | None = None,
-    ) -> "dict[str, Any] | None":
+    ) -> dict[str, Any] | None:
         """
         Build a pool of valid destination cells and return one drawn via
         weighted random sampling.

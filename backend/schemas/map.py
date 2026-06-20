@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from typing import Optional
 from pydantic import BaseModel, Field
 
 
 class MapObjectBase(BaseModel):
-    label: Optional[str] = None
+    label: str | None = None
     x: int = Field(ge=0)
     y: int = Field(ge=0)
     cell_width: int = Field(ge=1, default=1)
@@ -51,11 +50,11 @@ class MapCreate(BaseModel):
 
 
 class MapUpdate(BaseModel):
-    name: Optional[str] = None
-    width: Optional[int] = Field(default=None, ge=1)
-    height: Optional[int] = Field(default=None, ge=1)
-    objects: Optional[list[MapObjectCreate]] = None
-    terrain_cells: Optional[list[TerrainCellCreate]] = None
+    name: str | None = None
+    width: int | None = Field(default=None, ge=1)
+    height: int | None = Field(default=None, ge=1)
+    objects: list[MapObjectCreate] | None = None
+    terrain_cells: list[TerrainCellCreate] | None = None
 
 
 class MapResponse(BaseModel):

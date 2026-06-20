@@ -62,7 +62,6 @@ function difficultyLabel(d: number): string {
 // Animation helpers
 // ---------------------------------------------------------------------------
 
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t);
 
 /** Catmull-Rom spline: smooth interpolation through p1→p2 given neighbours p0, p3. */
@@ -294,8 +293,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       if (e.turn_order == null) return true;
       return displayTurn != null && e.turn_order <= displayTurn;
     }) ?? [];
-
-  const isViewingEnd = displayRound === -1 || (isLastRound && isLastTurn && !hasEndRound);
 
   const activePlacementId =
     run && displayTurn != null

@@ -40,15 +40,15 @@ def _chebyshev(a: tuple[int, int], b: tuple[int, int]) -> int:
 
 
 def compute_threat_score(
-    actor: "CreatureState",
-    enemy: "CreatureState",
-    state: "CombatState",
+    actor: CreatureState,
+    enemy: CreatureState,
+    state: CombatState,
 ) -> float:
     """Return a threat score for *enemy* as seen from *actor*'s perspective.
 
     Higher = more threatening = preferred target.
     """
-    ledger: "ThreatLedger" = state.threat
+    ledger: ThreatLedger = state.threat
 
     # --- PROXIMITY ---
     dist = _chebyshev(actor.position, enemy.position)
