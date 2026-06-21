@@ -10,6 +10,7 @@ import models  # ensure all models are registered before create_all
 from api.creatures import router as creatures_router
 from api.encounters import router as encounters_router
 from api.maps import router as maps_router
+from api.spells import router as spells_router
 from config import settings
 from database import Base, engine
 
@@ -50,6 +51,7 @@ app.add_middleware(
 app.include_router(creatures_router, prefix="/api")
 app.include_router(maps_router, prefix="/api")
 app.include_router(encounters_router, prefix="/api")
+app.include_router(spells_router, prefix="/api")
 
 
 @app.get("/api/health")

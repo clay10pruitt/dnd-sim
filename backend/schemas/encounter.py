@@ -21,12 +21,14 @@ class EncounterCreatureResponse(EncounterCreatureCreate):
 
 class EncounterCreate(BaseModel):
     name: str
+    description: str | None = None
     map_id: int
     creature_placements: list[EncounterCreatureCreate] = Field(default_factory=list)
 
 
 class EncounterUpdate(BaseModel):
     name: str | None = None
+    description: str | None = None
     map_id: int | None = None
     creature_placements: list[EncounterCreatureCreate] | None = None
 
@@ -34,6 +36,7 @@ class EncounterUpdate(BaseModel):
 class EncounterResponse(BaseModel):
     id: int
     name: str
+    description: str | None = None
     map_id: int
     created_at: datetime
     creature_placements: list[EncounterCreatureResponse] = Field(default_factory=list)

@@ -1,11 +1,11 @@
 """
 Tactical AI: full 5E action economy with survivability-aware positioning.
 
-Combines spell/feature/multiattack decision-making (formerly Full5eAI) with
-flanking movement and threat-based target selection.
+Combines spell/feature/multiattack decision-making with flanking movement
+and threat-based target selection.
 
 Turn order:
-  1. Flee          — survivability < 0.3, disengage and run
+  1. Flee           — survivability < 0.3, disengage and run
   2. Heal           — healing spell on most-wounded ally (below 50% HP)
   3. Control spell  — AoE control when 2+ enemies present
   4. Resolve target — threat-score argmax (see engine/ai/threat.py)
@@ -13,12 +13,10 @@ Turn order:
   6. Class feature  — Action Surge etc.
   7. Move           — candidate-pool + flanking injection
   8. Attack         — weapon attack (+ multiattack for monsters)
-  9. Bonus action   — if available
+  9. Bonus-action spell — Healing Word, Spiritual Weapon, Misty Step
 
-Spell matching uses field-presence, not name allowlists:
-  damage  → "damage_dice" key present in spell dict
-  healing → "healing": true flag in spell dict
-  control → "control": true flag in spell dict
+Spell lookup: state.spells[spell_id] returns a Spell ORM object.
+Tags drive AI decisions: "healing", "control", "damage", "buff", "aoe".
 
 Survivability thresholds:
   >= 0.6  full aggression: rush in, melee preferred
@@ -30,8 +28,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
+from engine.ai.planner import ActionPlanner
 from engine.ai.simple import _action_available, _choose_attack, _choose_bonus_action
 from engine.ai.threat import compute_threat_score
+from engine.spell_targeting import (
+    can_cast_spell_at,
+    count_enemies_in_aoe,
+    find_best_aoe_placement,
+    is_damage_spell,
+)
 
 if TYPE_CHECKING:
     from engine.combat import CombatState, CreatureState
@@ -77,24 +82,47 @@ class TacticalAI(BaseAI):
                 return flee
 
         # --- Healing spell (highest priority after flee) ---
-        healing = self._try_heal(actor, allies)
+        healing = self._try_heal(actor, allies, state)
         if healing:
+            # For bonus-action heals, still take other actions this turn
+            if healing.get("is_bonus_action"):
+                actions: list[dict[str, Any]] = [healing]
+                target = self._refresh_target(actor, state)
+                if target:
+                    dmg_spell = self._try_damage_spell(actor, target, state)
+                    if dmg_spell:
+                        actions.extend(dmg_spell)
+                    else:
+                        attack = _choose_attack(actor, adjacent=state.grid.adjacent(actor.position, target.position) if target else False)
+                        if attack:
+                            actions.append({"type": "attack", "target_id": target.id, "attack": attack})
+                return actions
             return [healing]
 
         # --- Control spell on grouped enemies ---
-        control = self._try_control_spell(actor, enemies)
+        control = self._try_control_spell(actor, enemies, state)
         if control:
             return control
 
-        # --- Resolve threat target (used for damage spell and combat) ---
+        # --- Resolve threat target ---
         target = self._refresh_target(actor, state)
         if target is None:
             return [{"type": "skip"}]
 
-        # --- Damage spell at threat target ---
-        dmg_spell = self._try_damage_spell(actor, target)
-        if dmg_spell:
-            return dmg_spell
+        planner = ActionPlanner(self)
+        intent_plan = planner.try_fulfill_intent(actor, state)
+        if intent_plan:
+            return self._apply_plan(actor, target, state, intent_plan, survivability)
+
+        prefer_ranged = survivability < 0.6
+        plan = planner.pick_best(
+            actor, target, state,
+            survivability=survivability,
+            prefer_ranged=prefer_ranged,
+        )
+        if plan and plan.score > 0:
+            actor.ai_intent = plan.intent
+            return self._apply_plan(actor, target, state, plan, survivability)
 
         # --- Class features (Action Surge, etc.) ---
         actions: list[dict[str, Any]] = []
@@ -102,8 +130,7 @@ class TacticalAI(BaseAI):
         if feature:
             actions.extend(feature)
 
-        # --- Move (with flanking candidates) ---
-        prefer_ranged = survivability < 0.6
+        # --- Fallback move toward target ---
         grid = state.grid
         if not grid.adjacent(actor.position, target.position):
             flank_candidates = self._get_flank_candidates(actor, target, allies, state)
@@ -111,7 +138,6 @@ class TacticalAI(BaseAI):
             if move:
                 actions.append(move)
 
-        # --- Attack (+ multiattack for monsters) ---
         is_adjacent = grid.adjacent(actor.position, target.position)
         has_los = grid.has_line_of_sight(actor.position, target.position)
         if is_adjacent or has_los:
@@ -121,12 +147,31 @@ class TacticalAI(BaseAI):
                 for _ in range(max(1, self._multiattack_count(actor))):
                     actions.append({"type": "attack", "target_id": target.id, "attack": attack})
 
-        # --- Bonus action ---
-        ba = _choose_bonus_action(actor)
-        if ba:
-            actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
+        ba_spell = self._try_bonus_action_spell(actor, target, state)
+        if ba_spell:
+            actions.append(ba_spell)
+        else:
+            ba = _choose_bonus_action(actor)
+            if ba:
+                actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
 
         return actions if actions else [{"type": "skip"}]
+
+    def _apply_plan(
+        self,
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+        plan: Any,
+        survivability: float,
+    ) -> list[dict[str, Any]]:
+        actions = list(plan.actions)
+        cast_used = any(a.get("type") == "cast_spell" for a in actions)
+        if cast_used:
+            ba_spell = self._try_bonus_action_spell(actor, target, state)
+            if ba_spell:
+                actions.append(ba_spell)
+        return actions
 
     # ------------------------------------------------------------------
     # Spell helpers
@@ -136,52 +181,289 @@ class TacticalAI(BaseAI):
         self,
         actor: CreatureState,
         allies: list[CreatureState],
+        state: CombatState,
     ) -> dict[str, Any] | None:
         """Cast a healing spell on the most wounded ally (below 50% HP)."""
-        if not actor.raw.spell_list:
+        spell_ids = self._usable_spell_ids(actor, state)
+        if not spell_ids:
             return None
         wounded = [a for a in allies if a.current_hp < a.max_hp * 0.5]
         if not wounded:
+            # Also heal self when badly hurt (but not at full HP)
+            if actor.current_hp < actor.max_hp * 0.4:
+                wounded = [actor]
+        if not wounded:
             return None
-        target = min(wounded, key=lambda a: a.current_hp)
-        for spell in actor.raw.spell_list:
-            if spell.get("healing") and self._has_spell_slot(actor, spell.get("level", 1)):
-                return {"type": "cast_spell", "spell": spell, "target_id": target.id}
-        return None
+        heal_target = min(wounded, key=lambda a: a.current_hp)
+
+        # Find the best healing spell (prefer bonus-action for efficiency)
+        heal_spells = [
+            (sid, state.spells[sid])
+            for sid in spell_ids
+            if state.spells[sid].healing_dice and self._has_spell_slot(actor, state.spells[sid].level)
+        ]
+        if not heal_spells:
+            return None
+
+        # Prefer bonus-action spell if available and actor still has their action
+        ba_spells = [(sid, sp) for sid, sp in heal_spells if sp.casting_time == "bonus_action"]
+        action_spells = [(sid, sp) for sid, sp in heal_spells if sp.casting_time == "action"]
+
+        chosen_id: int | None = None
+        is_bonus = False
+
+        if ba_spells and not actor.bonus_action_used:
+            chosen_id = ba_spells[0][0]
+            is_bonus = True
+        elif action_spells and not actor.action_used:
+            chosen_id = action_spells[0][0]
+
+        if chosen_id is None:
+            return None
+
+        return {
+            "type": "cast_spell",
+            "spell_id": chosen_id,
+            "target_id": heal_target.id,
+            "is_bonus_action": is_bonus,
+        }
 
     def _try_control_spell(
         self,
         actor: CreatureState,
         enemies: list[CreatureState],
+        state: CombatState,
     ) -> list[dict[str, Any]] | None:
-        """Cast an AoE control spell when facing 2+ enemies."""
-        if len(enemies) < 2 or not actor.raw.spell_list:
+        """Cast an AoE control spell when 2+ enemies would be caught in the AoE."""
+        if len(enemies) < 2:
             return None
-        for spell in actor.raw.spell_list:
-            if spell.get("control") and self._has_spell_slot(actor, spell.get("level", 1)):
-                return [{"type": "cast_spell", "spell": spell, "target_id": None, "aoe": True}]
+        spell_ids = self._usable_spell_ids(actor, state)
+        for sid in spell_ids:
+            sp = state.spells[sid]
+            if (sp.tags and "control" in sp.tags and sp.aoe_type
+                    and self._has_spell_slot(actor, sp.level)
+                    and not actor.is_concentrating):
+                anchor = self._best_aoe_anchor(actor, enemies, state)
+                if not anchor:
+                    continue
+                placement = find_best_aoe_placement(state, actor, sp, [anchor], avoid_allies=True)
+                if placement is None:
+                    continue
+                origin, direction = placement
+                hits = self._count_aoe_hits_at(actor, sid, state, origin, direction)
+                if hits < 2:
+                    continue
+                return [{
+                    "type": "cast_spell",
+                    "spell_id": sid,
+                    "target_id": anchor.id,
+                    "aoe_origin": list(origin),
+                    "aoe_direction": list(direction),
+                }]
         return None
 
     def _try_damage_spell(
         self,
         actor: CreatureState,
         target: CreatureState,
+        state: CombatState,
     ) -> list[dict[str, Any]] | None:
         """Cast the highest-level available damage spell at the threat target.
 
-        A spell is considered a damage spell if it has a 'damage_dice' key —
-        no name allowlist needed.
+        Prefers AoE spells when 2+ enemies would be caught.
         """
-        if not actor.raw.spell_list:
-            return None
+        spell_ids = self._usable_spell_ids(actor, state)
         candidates = [
-            s for s in actor.raw.spell_list
-            if "damage_dice" in s and self._has_spell_slot(actor, s.get("level", 1))
+            (sid, state.spells[sid])
+            for sid in spell_ids
+            if (state.spells[sid].damage_dice
+                and state.spells[sid].tags and "damage" in state.spells[sid].tags
+                and self._has_spell_slot(actor, state.spells[sid].level))
         ]
         if not candidates:
             return None
-        spell = max(candidates, key=lambda s: s.get("level", 0))
-        return [{"type": "cast_spell", "spell": spell, "target_id": target.id}]
+
+        # Score: level + AoE bonus (1 extra per additional enemy hit)
+        def _score(item: tuple[int, Any]) -> float:
+            sid, sp = item
+            if sp.aoe_type:
+                placement = find_best_aoe_placement(state, actor, sp, [target], avoid_allies=True)
+                if placement is None:
+                    return -1.0
+                origin, direction = placement
+                hits = self._count_aoe_hits_at(actor, sid, state, origin, direction)
+                return sp.level + max(0, hits - 1) * 0.5
+            return float(sp.level)
+
+        best_id, best_sp = max(candidates, key=_score)
+        if _score((best_id, best_sp)) < 0:
+            return None
+        placement = (
+            find_best_aoe_placement(state, actor, best_sp, [target], avoid_allies=True)
+            if best_sp.aoe_type else None
+        )
+        if best_sp.aoe_type and placement is None:
+            return None
+        action: dict[str, Any] = {
+            "type": "cast_spell",
+            "spell_id": best_id,
+            "target_id": target.id,
+        }
+        if placement:
+            origin, direction = placement
+            action["aoe_origin"] = list(origin)
+            action["aoe_direction"] = list(direction)
+        if not can_cast_spell_at(state, actor, best_sp, target.id, action, avoid_allies=True):
+            return None
+        actions: list[dict[str, Any]] = []
+        if (
+            best_sp.aoe_type
+            and is_damage_spell(best_sp)
+            and getattr(best_sp, "range_type", None) == "self"
+            and best_sp.aoe_type in ("line", "cone", "cube")
+        ):
+            move = self._try_aoe_positioning_move(actor, best_sp, target, state)
+            if move:
+                actions.append(move)
+        actions.append(action)
+        return actions
+
+    def _try_bonus_action_spell(
+        self,
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+    ) -> dict[str, Any] | None:
+        """Try to use a bonus-action spell (Healing Word, Spiritual Weapon, Misty Step)."""
+        if actor.bonus_action_used:
+            return None
+        spell_ids = self._usable_spell_ids(actor, state)
+        for sid in spell_ids:
+            sp = state.spells[sid]
+            if sp.casting_time != "bonus_action":
+                continue
+            if not self._has_spell_slot(actor, sp.level):
+                continue
+            # Healing Word → target most wounded ally
+            if sp.healing_dice:
+                allies = state.living_allies_of(actor)
+                wounded = [
+                    a for a in allies + [actor]
+                    if a.current_hp < a.max_hp
+                ]
+                if not wounded:
+                    continue
+                heal_target = min(wounded, key=lambda a: a.current_hp)
+                return {
+                    "type": "cast_spell",
+                    "spell_id": sid,
+                    "target_id": heal_target.id,
+                    "is_bonus_action": True,
+                }
+            # Damage / utility → target the threat target
+            if sp.damage_dice or sp.effects:
+                action = {
+                    "type": "cast_spell",
+                    "spell_id": sid,
+                    "target_id": target.id,
+                    "is_bonus_action": True,
+                }
+                if can_cast_spell_at(state, actor, sp, target.id, action):
+                    return action
+        return None
+
+    def _usable_spell_ids(
+        self, actor: CreatureState, state: CombatState
+    ) -> list[int]:
+        """Return spell IDs this actor has that are also preloaded in state.spells."""
+        spell_list = actor.raw.spell_list or []
+        return [sid for sid in spell_list if isinstance(sid, int) and sid in state.spells]
+
+    def _best_aoe_anchor(
+        self,
+        actor: CreatureState,
+        enemies: list[CreatureState],
+        state: CombatState,
+    ) -> CreatureState | None:
+        """Pick the enemy position that has the most enemies nearby (best AoE anchor)."""
+        if not enemies:
+            return None
+        best = max(
+            enemies,
+            key=lambda e: sum(
+                1 for o in enemies
+                if state.grid.distance(e.position, o.position) <= 4
+            ),
+        )
+        return best
+
+    def _count_aoe_hits_at(
+        self,
+        actor: CreatureState,
+        spell_id: int,
+        state: CombatState,
+        origin: tuple[int, int],
+        direction: tuple[int, int] | None = None,
+    ) -> int:
+        """Enemies caught in occluded AoE at a specific origin."""
+        sp = state.spells.get(spell_id)
+        if not sp:
+            return 0
+        return count_enemies_in_aoe(state, actor, sp, origin, direction)
+
+    def _count_aoe_hits(
+        self,
+        actor: CreatureState,
+        spell_id: int,
+        state: CombatState,
+    ) -> int:
+        """Estimate max enemies caught using best ally-safe cast point."""
+        sp = state.spells.get(spell_id)
+        if not sp or not sp.aoe_size_ft:
+            return 0
+        enemies = state.living_enemies_of(actor)
+        best = 0
+        for anchor in enemies:
+            placement = find_best_aoe_placement(state, actor, sp, [anchor], avoid_allies=True)
+            if placement:
+                origin, direction = placement
+                best = max(best, self._count_aoe_hits_at(actor, spell_id, state, origin, direction))
+        return best
+
+    def _try_aoe_positioning_move(
+        self,
+        actor: CreatureState,
+        spell: Any,
+        target: CreatureState,
+        state: CombatState,
+    ) -> dict[str, Any] | None:
+        """Move before a self-origin damage AoE when standing still would clip allies."""
+        if find_best_aoe_placement(state, actor, spell, [target], avoid_allies=True):
+            return None
+
+        grid = state.grid
+        occupied = {c.position for c in state.all_living() if c.id != actor.id}
+        reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
+
+        best_cell: tuple[int, int] | None = None
+        best_score = -1
+        for cell in reachable:
+            if cell == actor.position:
+                continue
+            placement = find_best_aoe_placement(
+                state, actor, spell, [target], caster_position=cell, avoid_allies=True,
+            )
+            if not placement:
+                continue
+            origin, direction = placement
+            score = count_enemies_in_aoe(state, actor, spell, origin, direction)
+            if score > best_score:
+                best_score = score
+                best_cell = cell
+
+        if best_cell is None:
+            return None
+        return {"type": "move", "destination": best_cell, "cost": reachable[best_cell]}
 
     def _try_class_feature(
         self,
@@ -211,6 +493,8 @@ class TacticalAI(BaseAI):
 
     def _has_spell_slot(self, actor: CreatureState, level: int) -> bool:
         """True if the actor has at least one remaining spell slot of the given level."""
+        if level == 0:
+            return bool(actor.raw.spell_list)
         if not actor.spell_slots:
             return False
         slot = actor.spell_slots.get(str(level), {})

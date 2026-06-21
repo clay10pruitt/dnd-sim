@@ -56,7 +56,7 @@ class PCCreate(CreatureBase):
     flaws: str | None = None
 
     spell_slots: dict[str, dict[str, int]] | None = None
-    spell_list: list[dict[str, Any]] | None = None
+    spell_list: list[int] | None = None  # list of Spell.id references
     equipment: list[dict[str, Any]] | None = None
     class_features: list[dict[str, Any]] | None = None
     inspiration: bool = False

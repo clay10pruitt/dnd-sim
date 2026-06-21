@@ -81,7 +81,10 @@ export default function EncountersPage() {
           <div key={enc.id} className="flex items-center justify-between bg-gray-800 rounded-lg px-4 py-3 border border-gray-700">
             <div>
               <p className="font-semibold text-white">{enc.name}</p>
-              <p className="text-xs text-gray-400">
+              {enc.description && (
+                <p className="text-sm text-gray-300 mt-0.5">{enc.description}</p>
+              )}
+              <p className="text-xs text-gray-400 mt-1">
                 Map #{enc.map_id} · {enc.creature_placements.length} creature{enc.creature_placements.length !== 1 ? 's' : ''} · Created {new Date(enc.created_at).toLocaleDateString()}
               </p>
             </div>

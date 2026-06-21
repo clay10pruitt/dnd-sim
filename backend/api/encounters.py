@@ -41,7 +41,7 @@ def get_encounter(encounter_id: int, db: DbDep):
 
 @router.post("/encounters", response_model=EncounterResponse, status_code=201)
 def create_encounter(body: EncounterCreate, db: DbDep):
-    enc = Encounter(name=body.name, map_id=body.map_id)
+    enc = Encounter(name=body.name, description=body.description, map_id=body.map_id)
     db.add(enc)
     db.flush()
     for cp in body.creature_placements:
@@ -58,6 +58,8 @@ def update_encounter(encounter_id: int, body: EncounterUpdate, db: DbDep):
         raise HTTPException(status_code=404, detail="Encounter not found")
     if body.name is not None:
         enc.name = body.name
+    if body.description is not None:
+        enc.description = body.description
     if body.map_id is not None:
         enc.map_id = body.map_id
     if body.creature_placements is not None:

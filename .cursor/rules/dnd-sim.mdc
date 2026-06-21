@@ -42,10 +42,12 @@ Browser GUI for creatures, maps, and encounters. Combat is **seeded AI-vs-AI**: 
 
 ```bash
 cd backend && source .venv/bin/activate
-python seed.py --reset          # after seed data changes
+python seed.py --reset          # after seed data or schema changes (see below)
 uvicorn main:app --reload
-python run_sim.py -e "Castle Gate" -s 42 -d 2
+python run_sim.py -e "Tier III" -s 42 -d 2
 ```
+
+**Reseed after major changes:** When you change `seed.py`, encounter/map defaults, Alembic models that affect seeded data, or migrations that alter tables seed touches, run `python seed.py --reset` yourself before finishing — do not wait for the user to ask. Prototype workflow uses full reset (not `alembic upgrade head` alone). Mention reseed in your summary if the user needs to restart `uvicorn` to see fresh data.
 
 ## CI
 
@@ -56,6 +58,7 @@ Four jobs: `backend-unit`, `backend-lint`, `backend-smoke`, `frontend`. Smoke te
 - Minimal, focused diffs; match existing naming and style
 - Add pytest coverage for engine logic changes
 - Branch `cursor/*`, open PR; **commit and push only when asked**
+- **Reseed the DB** (`python seed.py --reset`) after seed/schema work — agent responsibility, not user prompt
 
 ## Known bugs (see `todo.md`)
 

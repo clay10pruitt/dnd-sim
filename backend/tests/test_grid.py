@@ -1,4 +1,5 @@
 from engine.grid import GridMap
+from engine.spell_targeting import visible_aoe_cells
 
 
 class TestGridMap:
@@ -49,3 +50,11 @@ class TestGridMap:
         grid = GridMap(5, 5, set(), set())
         path = grid.find_path((0, 0), (2, 0), occupied={(1, 0)})
         assert path == [] or (1, 0) not in path[:-1]
+
+    def test_aoe_occlusion_filters_cells_behind_wall(self):
+        grid = GridMap(10, 10, {(4, 0)}, set())
+        origin = (2, 0)
+        template = grid.cells_in_sphere(origin, 4)
+        visible = visible_aoe_cells(grid, origin, template)
+        assert (2, 0) in visible
+        assert (6, 0) not in visible

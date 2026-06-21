@@ -50,6 +50,30 @@ function replayEvents(
         evt.details.target_hp as number,
       );
     }
+
+    if (evt.event_type === 'spell_cast' && Array.isArray(evt.details?.results)) {
+      for (const r of evt.details.results as { target_id?: number; target_hp?: number }[]) {
+        if (r.target_id != null && r.target_hp != null) {
+          applyTargetHp(stats, r.target_id, r.target_hp);
+        }
+      }
+    }
+
+    if (
+      evt.event_type === 'saving_throw' &&
+      evt.actor_id != null &&
+      evt.details?.target_hp != null
+    ) {
+      applyTargetHp(stats, evt.actor_id, evt.details.target_hp as number);
+    }
+
+    if (
+      evt.event_type === 'aoe_damage' &&
+      evt.actor_id != null &&
+      evt.details?.target_hp != null
+    ) {
+      applyTargetHp(stats, evt.actor_id, evt.details.target_hp as number);
+    }
   }
 }
 

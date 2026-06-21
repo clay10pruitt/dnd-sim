@@ -75,6 +75,106 @@ Incremental rules depth.
 - [ ] **100-round cap** — stalemates end artificially (`_MAX_ROUNDS = 100`)
 - [ ] **Synchronous runs** — no background worker for long fights
 
+### Tiered default encounters — seeded but not enforced
+
+PC class features and monster abilities from the Tier I–IV seed data that appear in stat blocks but have no engine effect yet.
+
+#### PC class features
+- [ ] **Sneak Attack** (Rogue) — seeded in `class_features`; no bonus damage on qualifying attacks
+- [ ] **Extra Attack** (Fighter L5+) — seeded as passive; engine does not grant a second weapon attack per action
+- [ ] **Channel Divinity** (Cleric L5+) — Turn Undead / Preserve Life logged only
+- [ ] **Uncanny Dodge** (Rogue L5+) — reaction seeded; not in combat loop (see P2 Reactions)
+- [ ] **Protection** (Fighter) — reaction seeded; not in combat loop
+
+#### Tier I — Goblins (Open Field)
+- [ ] **Goblin — Pack Tactics** — trait descriptive only (see Monster traits above)
+- [ ] **Goblin Boss — Redirect Attack** — reaction; not in combat loop
+- [ ] **Goblin — Nimble Escape** — bonus action logged only
+
+#### Tier II — Pirates (Dungeon Corridors)
+- [ ] **Pirate — Enthralling Panache** — WIS save charm; action seeded, `charmed` not applied
+- [ ] **Pirate Captain — Captain's Charm** — same as above
+
+#### Tier III — Cultists (Castle Gate)
+- [ ] **Fiend Cultist — Hellish Rebuke** — reaction spell; blocked by missing reaction system
+- [ ] **Fiend Cultist — Pact Axe fire rider** — slashing only; extra 3d8 fire not modeled
+- [ ] **Cultist Hierophant — spell stand-ins** — `Flame Strike` / `Dominate Person` used in place of Jallarzi's Storm / Mass Suggestion (not in catalogue)
+
+#### Tier IV — Mummy Lord (Chaotic Cavern)
+- [ ] **Mummy Lord — Dreadful Glare** — save-based monster action; `save_dc` on actions not resolved
+- [ ] **Mummy Lord — legendary actions** — Dread Command, Glare, Necrotic Strike (see P2 Legendary actions)
+- [ ] **Mummy Lord — Whirlwind of Sand** — reaction teleport + blind; not implemented
+- [ ] **Mummy Lord — Undead Restoration / Legendary Resistance** — traits descriptive only
+- [ ] **Mummy Lord — spell stand-ins** — `Harm` / `Circle of Death` used in place of at-will Dispel Magic / Insect Plague
+- [ ] **Damage resistances/immunities/vulnerabilities** — Mummy Lord fire vulnerability and necrotic/poison immunity not applied (see P3)
+
+---
+
+## Spell system backlog — 2024 PHB exclusions (reference)
+
+Spells from the 2024 Player's Handbook that are **not yet seeded or implemented** in the combat engine. Grouped by reason. Revisit after the spell architecture overhaul (PRs A–C) lands.
+
+### Reaction-based spells (blocked by missing reaction system — see P2 Reactions)
+- [ ] **Absorb Elements** (L1 — abjuration, wizard/druid/ranger): halves incoming elemental damage and stores it for next melee attack
+- [ ] **Counterspell** (L3 — abjuration, wizard/sorcerer/warlock): reaction to negate a spell being cast
+- [ ] **Fire Shield** (L4 — evocation, wizard): triggered cold/fire damage when struck in melee
+- [ ] **Soul Cage** (L6 — necromancy, wizard/warlock): reaction triggered on creature death
+
+### Weapon-attack modifier spells (need `_apply_attack` rider layer)
+These buff a weapon attack in flight rather than acting as standalone spells.
+- [ ] **Booming Blade** (C — evocation, wizard/sorcerer/warlock): bonus thunder damage if target moves
+- [ ] **Green-Flame Blade** (C — evocation, wizard/sorcerer/warlock): splash to adjacent target
+- [ ] **True Strike** (C — divination, wizard/sorcerer/bard): weapon attack using spellcasting mod
+- [ ] **Divine Favor** (L1 — evocation, paladin): concentration, +1d4 radiant on weapon attacks
+- [ ] **Hex** (L1 — enchantment, warlock): concentration bonus action, +1d6 necrotic + disadvantage on chosen ability
+- [ ] **Hunter's Mark** (L1 — divination, ranger): concentration bonus action, +1d6 to weapon attacks, track quarry
+- [ ] **Searing Smite** (L1 — evocation, paladin): concentration, fire rider on weapon hit
+- [ ] **Thunderous Smite** (L1 — evocation, paladin): concentration, thunder rider + 10ft push
+- [ ] **Wrathful Smite** (L1 — evocation, paladin): concentration, psychic rider + frightened condition
+- [ ] **Magic Weapon** (L2 — transmutation, wizard/paladin): weapon counts as magical, +1 to hit/damage
+- [ ] **Elemental Weapon** (L3 — transmutation, wizard/paladin/druid): elemental rider + resistance bypass
+
+### Summon / Transform mechanics (out of scope — no multi-creature summon or stat-block swap)
+- [ ] **Find Familiar** (L1 — conjuration, wizard): summon a familiar creature
+- [ ] **Find Steed** (L2 — conjuration, paladin): summon a mount
+- [ ] **Animate Dead** (L3 — necromancy, wizard/cleric/warlock): create skeleton/zombie servants
+- [ ] **Conjure Animals** (L3 — conjuration, druid/ranger): summon beast swarms
+- [ ] **Conjure Minor Elementals** (L4 — conjuration, wizard/druid): summon small elementals
+- [ ] **Giant Insect** (L4 — transmutation, druid): transform insects into combat creatures
+- [ ] **Animate Objects** (L5 — transmutation, wizard/sorcerer/bard): animate up to 10 objects
+- [ ] **Conjure Elemental** (L5 — conjuration, wizard/druid): summon an elemental
+- [ ] **Steel Wind Strike** (L5 — conjuration, wizard/ranger): teleport and melee-attack 5 targets
+- [ ] **Conjure Fey** (L6 — conjuration, druid/warlock): summon a fey creature
+- [ ] **Create Undead** (L6 — necromancy, wizard/cleric/warlock): create powerful undead minions
+- [ ] **Planar Ally** (L6 — conjuration, cleric): summon a celestial/fiend/elemental
+
+### Complex action-economy / engine-overhaul required
+- [ ] **Mirror Image** (L2 — illusion, wizard/sorcerer/warlock): three illusions, per-hit probability redirect
+- [ ] **Enlarge/Reduce** (L2 — transmutation, wizard/sorcerer/druid): resize creature, scale attack dice
+- [ ] **Haste** (L3 — transmutation, wizard/sorcerer/druid): double speed + extra action per turn; concentration
+- [ ] **Blink** (L3 — transmutation, wizard/sorcerer): 50% chance per turn to shift to Ethereal Plane
+- [ ] **Polymorph** (L4 — transmutation, wizard/sorcerer/bard/druid): full stat-block replacement; concentration
+- [ ] **Far Step** (L5 — conjuration, wizard/sorcerer/warlock): teleport + re-use as bonus action each turn
+- [ ] **Contingency** (L6 — evocation, wizard): pre-set a spell that fires when a condition triggers
+- [ ] **Globe of Invulnerability** (L6 — abjuration, wizard/sorcerer): immunity to ≤5th-level spells; requires spell-intercept system
+- [ ] **Tenser's Transformation** (L6 — transmutation, wizard): full combat stat overhaul; concentration
+- [ ] **Tasha's Otherworldly Guise** (L6 — transmutation, warlock): resistance/immunity + multi-stat transform
+
+### Partially implemented — logged but no mechanical effect
+These are seeded as `Spell` rows (so they appear in logs) but the engine does not enforce their special rules.
+- [ ] **Dominate Person** (L5): WIS save, charmed — controlled-ally AI not implemented; target just skips turns
+- [ ] **Mass Suggestion** (L6): WIS save, control many targets — logged only; no NPC-overrides-AI mechanic
+
+### Utility spells (no combat simulation effect)
+Too numerous to list individually; full list is in `.cursor/plans/spell_architecture_overhaul_3d658104.plan.md`. Representative examples by level:
+- **Cantrip:** Guidance, Light, Mending, Message, Minor Illusion, Prestidigitation, Spare the Dying, Thaumaturgy
+- **L1:** Alarm, Animal Friendship, Charm Person, Command, Comprehend Languages, Detect Magic, Disguise Self, Expeditious Retreat, Find Familiar, Goodberry, Identify, Jump, Longstrider, Speak with Animals, Tenser's Floating Disk, Unseen Servant
+- **L2:** Aid, Animal Messenger, Arcane Lock, Augury, Darkvision, Detect Thoughts, Enhance Ability, Enthrall, Find Traps, Gentle Repose, Invisibility, Knock, Lesser Restoration, Locate Object, Magic Mouth, Pass Without Trace, Prayer of Healing, Protection from Poison, Rope Trick, See Invisibility, Silence, Spider Climb, Suggestion
+- **L3:** Beacon of Hope, Catnap, Clairvoyance, Create Food and Water, Daylight, Dispel Magic, Fly, Gaseous Form, Glyph of Warding, Leomund's Tiny Hut, Meld into Stone, Nondetection, Phantom Steed, Plant Growth, Remove Curse, Revivify, Sending, Speak with Dead, Tongues, Water Breathing, Water Walk
+- **L4:** Arcane Eye, Aura of Life, Aura of Purity, Charm Monster, Compulsion, Control Water, Death Ward, Dimension Door, Divination, Fabricate, Freedom of Movement, Guardian of Faith, Hallucinatory Terrain, Locate Creature, Stone Shape, Stoneskin, Zone of Truth
+- **L5:** Antilife Shell, Commune, Contact Other Plane, Control Winds, Creation, Dispel Evil and Good, Dream, Geas, Greater Restoration, Hallow, Legend Lore, Mislead, Modify Memory, Passwall, Planar Binding, Raise Dead, Reincarnate, Scrying, Seeming, Skill Empowerment, Swift Quiver, Telekinesis, Teleportation Circle, Transmute Rock, Tree Stride, Wall of Stone, Wall of Force, Wrath of Nature
+- **L6:** Arcane Gate, Find the Path, Forbiddance, Guards and Wards, Heroes' Feast, Instant Summons, Magic Jar, Move Earth, Programmed Illusion, Scatter, Transport via Plants, True Seeing, Wind Walk, Word of Recall
+
 ---
 
 ## P4 — Pathfinding & movement
@@ -146,7 +246,8 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - Combat animations (move, pause, attack, initiative labels, crit/fumble, deferred death)
 - HP/AC on canvas tokens and initiative tracker (`replayCreatureStats.ts`)
 - `target_hp` logged on spell/bonus damage events (initiative HP replay accuracy)
-- Four seeded maps: Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field
+- Four seeded maps: Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern
+- Four tiered encounters: Tier I (L1 vs goblins), Tier II (L5 vs pirates), Tier III (L9 vs cultists), Tier IV (L13 vs mummy lord)
 - Headless CLI (`run_sim.py`)
 - Movement overhaul (candidate pool, persistent targets, flee cover)
 - Threat-based targeting + Full5e merged into TacticalAI

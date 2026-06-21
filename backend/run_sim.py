@@ -4,10 +4,10 @@ Headless combat runner — no HTTP or frontend required.
 
 Usage:
     python run_sim.py                                  # list all encounters
-    python run_sim.py --encounter "Castle Gate"        # run by name
+    python run_sim.py --encounter "Tier III"           # run by name
     python run_sim.py --encounter 1                    # run by ID
-    python run_sim.py -e "Castle Gate" -s 42 -d 2
-    python run_sim.py -e "Castle Gate" --rounds-only   # quiet: round headers + summary only
+    python run_sim.py -e "Tier III" -s 42 -d 2
+    python run_sim.py -e "Tier III" --rounds-only   # quiet: round headers + summary only
 """
 from __future__ import annotations
 
@@ -27,6 +27,9 @@ _EVENT_PREFIX: dict[str, str] = {
     "attack":             "  **",
     "death":              "  XX",
     "spell_cast":         "  ~~",
+    "saving_throw":       "  SV",
+    "zone_created":       "  Z+",
+    "zone_removed":       "  Z-",
     "bonus_action":       "  +",
     "use_feature":        "  [F]",
     "disengage":          "  [D]",
