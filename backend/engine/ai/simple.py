@@ -115,7 +115,10 @@ def _choose_bonus_action(actor: CreatureState) -> dict[str, Any] | None:
 
 def _action_available(action: dict[str, Any], actor: CreatureState) -> bool:
     uses_per_rest = action.get("uses_per_rest")
-    current_uses = action.get("current_uses", 0)
     if uses_per_rest is None:
         return True
+    fname = action.get("name")
+    if fname and actor.class_feature_uses is not None and fname in actor.class_feature_uses:
+        return actor.class_feature_uses[fname] < uses_per_rest
+    current_uses = action.get("current_uses", 0)
     return current_uses < uses_per_rest

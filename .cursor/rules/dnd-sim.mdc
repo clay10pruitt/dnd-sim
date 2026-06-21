@@ -59,9 +59,4 @@ Four jobs: `backend-unit`, `backend-lint`, `backend-smoke`, `frontend`. Smoke te
 
 ## Known bugs (see `todo.md`)
 
-- Spell slots: `_has_spell_slot` reads `actor.raw.spell_slots` but combat consumes `actor.spell_slots`
-- Class features: `_action_available` reads template `current_uses`; runtime uses `actor.class_feature_uses`
-- No-team encounters: combat can end incorrectly when all `team` values are `None`
-- Healing spells cast by Tactical AI do not restore HP in `_apply_spell`
-
-Full backlog: **`todo.md`** at repo root.
+P0 correctness bugs fixed Jun 2026 (spell slots, class feature uses, no-team combat end, healing spells, Dodge clearing). See **`todo.md`** for remaining backlog.

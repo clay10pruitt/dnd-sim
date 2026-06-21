@@ -2,6 +2,8 @@
 
 Prioritized backlog synthesized from the initial product prompt, agent handoffs, completed PRs, and codebase audit (Jun 2026).
 
+**Agents:** see also `.cursor/rules/dnd-sim.mdc` for architecture and conventions.
+
 ---
 
 ## Vision (from initial prompt)
@@ -25,11 +27,11 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 
 Fix before adding new features.
 
-- [ ] **Spell slot tracking** — `_has_spell_slot` reads `actor.raw.spell_slots` but combat consumes `actor.spell_slots` (`backend/engine/ai/tactical.py` vs `backend/engine/combat.py`)
-- [ ] **Class feature / limited-use tracking** — `_action_available` reads template `current_uses`; `_apply_feature` increments `actor.class_feature_uses` (`backend/engine/ai/simple.py`)
-- [ ] **No-team combat end** — `len({c.team for c in initiative_order if c.team}) <= 1` ends combat when all teams are `None` (`backend/engine/combat.py` ~L288)
-- [ ] **Healing spells** — Tactical AI casts them; `_apply_spell` only applies `damage_dice` — no HP restored
-- [ ] **Dodge condition** — `dodging` appended on Dodge; never cleared at turn/round end
+- [x] **Spell slot tracking** — `_has_spell_slot` reads `actor.raw.spell_slots` but combat consumes `actor.spell_slots` (`backend/engine/ai/tactical.py` vs `backend/engine/combat.py`)
+- [x] **Class feature / limited-use tracking** — `_action_available` reads template `current_uses`; `_apply_feature` increments `actor.class_feature_uses` (`backend/engine/ai/simple.py`)
+- [x] **No-team combat end** — `len({c.team for c in initiative_order if c.team}) <= 1` ends combat when all teams are `None` (`backend/engine/combat.py` ~L288)
+- [x] **Healing spells** — Tactical AI casts them; `_apply_spell` only applies `damage_dice` — no HP restored
+- [x] **Dodge condition** — `dodging` appended on Dodge; never cleared at turn/round end
 
 ---
 
@@ -121,7 +123,7 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - [ ] **Dockerfile + docker-compose** with PostgreSQL (swap `DATABASE_URL`)
 - [ ] Baseline **Alembic migration** matching current models; reduce reliance on `create_all` in production
 - [ ] **Background task queue** for long runs
-- [ ] **README** gaps: limitations/simplifications, `run_sim.py`, `seed.py --reset`, architecture overview, Vite `/api` proxy, Alembic vs `create_all`
+- [ ] **README** gaps: limitations/simplifications, `run_sim.py`, `seed.py --reset`, architecture overview, Vite `/api` proxy, Alembic vs `create_all` (partially covered by `todo.md` + Cursor rules now)
 - [ ] **Deploy/CD** — no hosting target yet
 
 ---
@@ -136,13 +138,14 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - Seeded reproducible combat runs
 - Browser GUI + turn-by-turn log with round scrubber
 
-### Subsequent work (PRs #1–#24)
+### Subsequent work (PRs #1–#25)
 
 - Placement-based combat IDs; suffixed duplicate names ("Goblin A/B")
 - A* pathfinding, LOS, difficult terrain, smooth paths
 - Melee adjacency + ranged LOS enforcement
 - Combat animations (move, pause, attack, initiative labels, crit/fumble, deferred death)
 - HP/AC on canvas tokens and initiative tracker (`replayCreatureStats.ts`)
+- `target_hp` logged on spell/bonus damage events (initiative HP replay accuracy)
 - Four seeded maps: Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field
 - Headless CLI (`run_sim.py`)
 - Movement overhaul (candidate pool, persistent targets, flee cover)
@@ -151,6 +154,7 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - Alembic migration drops `ai_mode` / `pending_action`
 - 51 unit tests + GitHub Actions CI (4 jobs) + Dependabot
 - DB pinned to `backend/dnd_sim.db`
+- **Project backlog doc** (`todo.md`) + **Cursor agent rules** (`.cursor/rules/dnd-sim.mdc`) — PR #25
 
 ### UI polish (formerly in handoff backlog)
 
