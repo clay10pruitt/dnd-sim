@@ -87,7 +87,8 @@ class CombatEvent(Base):
     """
     One entry in the turn-by-turn combat log.
     event_type examples: "initiative", "move", "attack", "damage", "death",
-                         "spell_cast", "bonus_action", "reaction", "condition",
+                         "spell_cast", "saving_throw", "zone_created", "zone_removed",
+                         "bonus_action", "reaction", "condition",
                          "round_start", "combat_end"
     details is a free-form JSON payload specific to the event_type.
     """

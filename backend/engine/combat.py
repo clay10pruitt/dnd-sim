@@ -15,9 +15,10 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from engine.dice import SeededRoller
+from engine.dice import SeededRoller, format_damage_breakdown
 from engine.grid import GridMap
 from engine.spell_targeting import (
+    AOE_DIRECTIONS,
     aoe_direction_for_spell,
     cells_for_spell,
     gather_aoe_creature_targets,
@@ -121,6 +122,8 @@ class CreatureState:
 
     target_id: int | None = None
     last_attacker_id: int | None = None
+    ai_intent: dict | None = None
+    zone_damage_this_turn: set[str] = field(default_factory=set)
 
     def modifier(self, score_name: str) -> int:
         score = getattr(self.raw, score_name, 10)
@@ -174,8 +177,10 @@ class CombatState:
     # Persistent AoE effects (Cloud of Daggers, Spirit Guardians, etc.)
     # Each entry: {source_actor_id, spell_id, spell_name, position, is_aura,
     #              aoe_size_ft, damage_dice, damage_type, save_ability, dc,
-    #              damage_on_save_half, aoe_affects_allies, aoe_affects_enemies, concentration}
+    #              damage_on_save_half, aoe_affects_allies, aoe_affects_enemies, concentration,
+    #              zone_id, aoe_type, aoe_direction, cells, effect_types}
     global_effects: list[dict] = field(default_factory=list)
+    next_zone_id: int = 1
 
     def all_living(self) -> list[CreatureState]:
         return [c for c in self.creatures if not c.is_dead]
@@ -296,6 +301,7 @@ class CombatRunner:
                 actor.movement_remaining = float(actor.speed)
                 actor.action_used = False
                 actor.bonus_action_used = False
+                actor.zone_damage_this_turn = set()
 
                 # Apply ongoing AoE effects at start of turn
                 self._tick_active_effects(run, state, actor, round_num, turn_pos)
@@ -407,6 +413,9 @@ class CombatRunner:
                         f"{actor.name} moves from {_cell_label(old_pos)} to {_cell_label(dest)} ({int(cost * 5)}ft).",
                         {"from": list(old_pos), "to": list(dest), "cost_cells": cost,
                          "path": [list(p) for p in path]})
+        self._check_zone_enter_on_move(
+            run, state, actor, old_pos, dest, round_num, turn_pos,
+        )
 
     def _apply_attack(self, run, state, actor, action, round_num, turn_pos):
         if actor.action_used:
@@ -498,9 +507,12 @@ class CombatRunner:
             damage_rolls_list = self.roller.roll_dice(roll_count, dice_sides)
             damage = max(1, sum(damage_rolls_list) + damage_mod)
             note = "CRITICAL HIT! " if crit else ""
+            dmg_breakdown = format_damage_breakdown(
+                damage_dice, damage_rolls_list, damage_mod, crit=crit, total=damage,
+            )
             target.current_hp -= damage
             result = (f"{note}{actor.name} hits {target.name} with {mode_label} {weapon_name} "
-                      f"for {damage} {damage_type} damage "
+                      f"for {damage} {damage_type} damage ({dmg_breakdown}) "
                       f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac}).")
 
             if target.current_hp <= 0:
@@ -511,7 +523,9 @@ class CombatRunner:
             # --- Concentration break check (state now; log after attack event) ---
             conc_pending = None
             if target.is_concentrating:
-                conc_pending = self._try_concentration_break(state, target, damage)
+                conc_pending = self._try_concentration_break(
+                    state, target, damage, run, round_num, turn_pos,
+                )
         else:
             fumble_note = "FUMBLE! " if fumble else ""
             result = (f"{fumble_note}{actor.name} misses {target.name} with {mode_label} {weapon_name} "
@@ -637,7 +651,7 @@ class CombatRunner:
         # 2. Handle concentration
         if spell.concentration:
             if actor.is_concentrating:
-                self._break_concentration(state, actor)
+                self._break_concentration(state, actor, run, round_num, turn_pos)
             actor.is_concentrating = True
             actor.concentrating_spell_id = spell_id
 
@@ -685,12 +699,33 @@ class CombatRunner:
                     for e in spell.effects
                 )
                 dc = self._spell_save_dc(actor)
-                state.global_effects.append({
+                if origin is None:
+                    origin = spell_origin_from_action(state, actor, spell, target_id, action)
+                if aoe_direction is None:
+                    aoe_direction = spell_direction_from_action(
+                        state, actor, spell, origin, target_id, action,
+                    )
+                zone_cells = cells_for_spell(
+                    state.grid, spell, origin, aoe_direction,
+                )
+                effect_types = [
+                    e.get("type")
+                    for e in spell.effects
+                    if e.get("type") in persistent_types
+                ]
+                zone_id = state.next_zone_id
+                state.next_zone_id += 1
+                geff = {
+                    "zone_id": zone_id,
                     "source_actor_id": actor.id,
                     "spell_id": spell_id,
                     "spell_name": spell.name,
                     "position": origin,
                     "is_aura": is_aura,
+                    "aoe_type": spell.aoe_type,
+                    "aoe_direction": list(aoe_direction) if aoe_direction else None,
+                    "cells": [list(c) for c in sorted(zone_cells)],
+                    "effect_types": effect_types,
                     "aoe_size_ft": spell.aoe_size_ft or 0,
                     "damage_dice": spell.damage_dice,
                     "damage_type": spell.damage_type,
@@ -700,7 +735,9 @@ class CombatRunner:
                     "aoe_affects_allies": spell.aoe_affects_allies,
                     "aoe_affects_enemies": spell.aoe_affects_enemies,
                     "concentration": True,
-                })
+                }
+                state.global_effects.append(geff)
+                self._log_zone_created(run, round_num, turn_pos, actor, geff)
 
         # 8. Log event
         n_targets = len(targets)
@@ -718,12 +755,14 @@ class CombatRunner:
 
         level_suffix = "" if spell.level == 0 else f" (L{spell.level})"
         used_multi_desc = False
-        if n_targets == 1 and all_results:
+        if spell.save_ability and all_results:
+            desc = f"{actor.name} casts {spell.name}{level_suffix} at {target_label}."
+        elif n_targets == 1 and all_results:
             r = all_results[0]
             desc = self._format_spell_cast_description(
                 actor, spell, target_label, r, level_suffix,
             )
-        elif n_targets > 1 and all_results and (spell.save_ability or spell.attack_type):
+        elif n_targets > 1 and all_results and spell.attack_type:
             desc = self._format_multi_target_spell_description(
                 actor, spell, all_results, level_suffix,
             )
@@ -759,6 +798,22 @@ class CombatRunner:
         )
 
         self._log_event(run, round_num, turn_pos, actor.id, actor.name, "spell_cast", desc, details)
+
+        if spell.save_ability:
+            for r in all_results:
+                if r.get("save_roll") is not None:
+                    r_with_type = {**r, "damage_type": spell.damage_type or "damage"}
+                    self._log_saving_throw(
+                        run, round_num, turn_pos,
+                        target_id=r["target_id"],
+                        target_name=r.get("target_name", "?"),
+                        caster_id=actor.id,
+                        spell_name=spell.name,
+                        spell_id=spell_id,
+                        save_ability=spell.save_ability,
+                        result=r_with_type,
+                        source="spell_cast",
+                    )
 
         for conc in pending_concentration:
             self._log_concentration_break(run, round_num, turn_pos, conc)
@@ -912,6 +967,22 @@ class CombatRunner:
             direction = spell_direction_from_action(
                 state, actor, spell, origin, target_id, action,
             )
+            if (
+                getattr(spell, "range_type", None) == "self"
+                and spell.aoe_type in ("cone", "line")
+                and target_id is None
+                and not (action and action.get("aoe_direction"))
+            ):
+                seen: set[int] = set()
+                merged: list[CreatureState] = []
+                for dir_vec in AOE_DIRECTIONS:
+                    for creature in gather_aoe_creature_targets(
+                        state, actor, spell, origin, dir_vec,
+                    ):
+                        if creature.id not in seen:
+                            seen.add(creature.id)
+                            merged.append(creature)
+                return merged
             return gather_aoe_creature_targets(state, actor, spell, origin, direction)
         else:
             target = state.get_by_id(target_id) if target_id else None
@@ -979,8 +1050,12 @@ class CombatRunner:
             if result.get("hit"):
                 note = "CRITICAL HIT! " if crit else ""
                 damage = result.get("damage", 0)
+                breakdown = result.get("damage_breakdown")
+                dmg_text = f"for {damage} {dmg_type} damage"
+                if breakdown:
+                    dmg_text += f" ({breakdown})"
                 desc = (
-                    f"{note}{base} hits {target_label} for {damage} {dmg_type} damage "
+                    f"{note}{base} hits {target_label} {dmg_text} "
                     f"(roll {roll}+{bonus}={total} vs AC {target_ac})."
                 )
             else:
@@ -996,8 +1071,12 @@ class CombatRunner:
             ability = spell.save_ability[:3].upper()
             outcome = "success" if saved else "fail"
             if result.get("damage"):
+                breakdown = result.get("damage_breakdown")
+                dmg_text = f"for {result['damage']} {dmg_type} damage"
+                if breakdown:
+                    dmg_text += f" ({breakdown})"
                 desc = (
-                    f"{base} hits {target_label} for {result['damage']} {dmg_type} damage "
+                    f"{base} hits {target_label} {dmg_text} "
                     f"({ability} save {save_roll} vs DC {dc}, {outcome})."
                 )
             else:
@@ -1036,25 +1115,35 @@ class CombatRunner:
             if spell.save_ability and r.get("save_roll") is not None:
                 outcome = "success" if r.get("saved") else "fail"
                 damage = r.get("damage", 0)
+                damage = r.get("damage", 0)
+                dmg_part = f"{damage} {dmg_type}"
+                if r.get("damage_breakdown"):
+                    dmg_part += f" ({r['damage_breakdown']})"
                 parts.append(
                     f"{name}: {ability} {r['save_roll']} vs DC {r.get('dc', '?')} "
-                    f"{outcome}, {damage} {dmg_type}"
+                    f"{outcome}, {dmg_part}"
                 )
             elif spell.attack_type and r.get("roll") is not None:
                 bonus = r.get("attack_bonus", 0)
                 total = r.get("total", 0)
                 ac = r.get("target_ac", 0)
                 if r.get("hit"):
+                    dmg_part = f"{r.get('damage', 0)} {dmg_type}"
+                    if r.get("damage_breakdown"):
+                        dmg_part += f" ({r['damage_breakdown']})"
                     parts.append(
                         f"{name}: hit (roll {r['roll']}+{bonus}={total} vs AC {ac}), "
-                        f"{r.get('damage', 0)} {dmg_type}"
+                        f"{dmg_part}"
                     )
                 else:
                     parts.append(
                         f"{name}: miss (roll {r['roll']}+{bonus}={total} vs AC {ac})"
                     )
             elif r.get("damage"):
-                parts.append(f"{name}: {r['damage']} {dmg_type}")
+                dmg_part = f"{r['damage']} {dmg_type}"
+                if r.get("damage_breakdown"):
+                    dmg_part += f" ({r['damage_breakdown']})"
+                parts.append(f"{name}: {dmg_part}")
             elif r.get("healing"):
                 parts.append(f"{name}: +{r['healing']} HP")
 
@@ -1114,6 +1203,14 @@ class CombatRunner:
                 details["fumble"] = True
             if r.get("damage"):
                 details["damage"] = r["damage"]
+            if r.get("damage_dice"):
+                details["damage_dice"] = r["damage_dice"]
+            if r.get("damage_rolls") is not None:
+                details["damage_rolls"] = r["damage_rolls"]
+            if r.get("damage_modifier") is not None:
+                details["damage_modifier"] = r["damage_modifier"]
+            if r.get("damage_breakdown"):
+                details["damage_breakdown"] = r["damage_breakdown"]
             if r.get("healing"):
                 details["healing"] = r["healing"]
             if r.get("save_roll") is not None:
@@ -1207,12 +1304,20 @@ class CombatRunner:
             result["fumble"] = fumble
 
             if hit:
-                damage = self._roll_spell_damage(actor, spell, crit=crit)
+                dmg_info = self._roll_spell_damage(actor, spell, crit=crit)
+                damage = dmg_info["total"]
                 result["damage"] = damage
+                result["damage_dice"] = dmg_info["dice_expr"]
+                result["damage_rolls"] = dmg_info["rolls"]
+                result["damage_modifier"] = dmg_info["modifier"]
+                result["damage_breakdown"] = dmg_info["breakdown"]
+                result["damage_crit"] = crit
                 self._deal_damage(state, actor, target, damage, spell.damage_type or "force")
 
                 if target.is_concentrating and damage > 0:
-                    conc = self._try_concentration_break(state, target, damage)
+                    conc = self._try_concentration_break(
+                        state, target, damage, run, round_num, turn_pos,
+                    )
                     if conc:
                         result["_concentration_pending"] = conc
 
@@ -1238,7 +1343,8 @@ class CombatRunner:
             result["save_roll"] = save_roll
 
             if spell.damage_dice:
-                full_damage = self._roll_spell_damage(actor, spell)
+                dmg_info = self._roll_spell_damage(actor, spell)
+                full_damage = dmg_info["total"]
                 if saved:
                     damage = full_damage // 2 if spell.damage_on_save_half else 0
                 else:
@@ -1246,9 +1352,18 @@ class CombatRunner:
 
                 if damage > 0:
                     result["damage"] = damage
+                    result["damage_dice"] = dmg_info["dice_expr"]
+                    result["damage_rolls"] = dmg_info["rolls"]
+                    result["damage_modifier"] = dmg_info["modifier"]
+                    breakdown = dmg_info["breakdown"]
+                    if saved and spell.damage_on_save_half and damage != full_damage:
+                        breakdown = f"{breakdown}, halved"
+                    result["damage_breakdown"] = breakdown
                     self._deal_damage(state, actor, target, damage, spell.damage_type or "force")
                     if target.is_concentrating and damage > 0:
-                        conc = self._try_concentration_break(state, target, damage)
+                        conc = self._try_concentration_break(
+                        state, target, damage, run, round_num, turn_pos,
+                    )
                         if conc:
                             result["_concentration_pending"] = conc
 
@@ -1359,6 +1474,9 @@ class CombatRunner:
         state: CombatState,
         target: CreatureState,
         damage: int,
+        run: CombatRun | None = None,
+        round_num: int | None = None,
+        turn_pos: int | None = None,
     ) -> dict[str, Any] | None:
         """Roll CON save; break concentration on failure. Returns log payload or None."""
         dc = max(10, damage // 2)
@@ -1367,7 +1485,7 @@ class CombatRunner:
         if "constitution" in profs:
             con_roll += target.raw.proficiency_bonus
         if con_roll < dc:
-            self._break_concentration(state, target)
+            self._break_concentration(state, target, run, round_num, turn_pos)
             return {
                 "target_id": target.id,
                 "target_name": target.name,
@@ -1393,7 +1511,14 @@ class CombatRunner:
             {"dc": dc, "roll": con_roll},
         )
 
-    def _break_concentration(self, state: CombatState, actor: CreatureState) -> None:
+    def _break_concentration(
+        self,
+        state: CombatState,
+        actor: CreatureState,
+        run: CombatRun | None = None,
+        round_num: int | None = None,
+        turn_pos: int | None = None,
+    ) -> None:
         """End the actor's concentration and remove sourced conditions/effects."""
         actor.is_concentrating = False
         actor.concentrating_spell_id = None
@@ -1412,10 +1537,313 @@ class CombatRunner:
                         creature.conditions.remove(cond)
 
         # Remove global AoE effects from this caster
+        zones_to_remove = [
+            e for e in state.global_effects
+            if e.get("concentration") and e.get("source_actor_id") == actor.id
+        ]
+        if run is not None:
+            for geff in zones_to_remove:
+                self._log_zone_removed(run, round_num, turn_pos, geff, "concentration")
         state.global_effects = [
             e for e in state.global_effects
             if not (e.get("concentration") and e.get("source_actor_id") == actor.id)
         ]
+
+    # ------------------------------------------------------------------
+    # Persistent zone helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _zone_cell_set(geff: dict) -> set[tuple[int, int]]:
+        cells = geff.get("cells")
+        if not cells:
+            return set()
+        return {tuple(c) for c in cells}
+
+    def _position_in_zone(
+        self,
+        position: tuple[int, int],
+        geff: dict,
+        grid: GridMap,
+        source: CreatureState,
+    ) -> bool:
+        if geff.get("is_aura"):
+            radius_cells = geff.get("aoe_size_ft", 0) // 5
+            return grid.distance(position, source.position) <= radius_cells
+        cell_set = self._zone_cell_set(geff)
+        if cell_set:
+            return position in cell_set
+        origin = geff.get("position", source.position)
+        radius_cells = geff.get("aoe_size_ft", 0) // 5
+        return grid.distance(position, origin) <= radius_cells
+
+    def _creature_in_zone(
+        self,
+        actor: CreatureState,
+        geff: dict,
+        grid: GridMap,
+        source: CreatureState,
+    ) -> bool:
+        return self._position_in_zone(actor.position, geff, grid, source)
+
+    def _zone_affects_creature(
+        self,
+        actor: CreatureState,
+        geff: dict,
+        source: CreatureState,
+    ) -> bool:
+        if actor.id == source.id:
+            return False
+        is_ally = bool(actor.team and source.team and actor.team == source.team)
+        if is_ally and not geff.get("aoe_affects_allies", True):
+            return False
+        if not is_ally and not geff.get("aoe_affects_enemies", True):
+            return False
+        return True
+
+    def _zone_triggers_on_turn_start(self, geff: dict) -> bool:
+        effect_types = geff.get("effect_types")
+        if not effect_types:
+            return bool(geff.get("damage_dice"))
+        return any(
+            t in (
+                "aoe_damage_on_start",
+                "aoe_damage_on_enter_or_start",
+                "caster_aura_damage_on_enter_or_start",
+            )
+            for t in effect_types
+        )
+
+    def _zone_triggers_on_enter(self, geff: dict) -> bool:
+        effect_types = geff.get("effect_types")
+        if not effect_types:
+            return False
+        return any(
+            t in ("aoe_damage_on_enter_or_start", "caster_aura_damage_on_enter_or_start")
+            for t in effect_types
+        )
+
+    def _log_zone_created(
+        self,
+        run: CombatRun,
+        round_num: int,
+        turn_pos: int,
+        caster: CreatureState,
+        geff: dict,
+    ) -> None:
+        self._log_event(
+            run, round_num, turn_pos, caster.id, caster.name,
+            "zone_created",
+            f"{caster.name}'s {geff.get('spell_name', 'zone')} appears on the battlefield.",
+            {
+                "zone_id": geff.get("zone_id"),
+                "spell_name": geff.get("spell_name"),
+                "spell_id": geff.get("spell_id"),
+                "source_actor_id": geff.get("source_actor_id"),
+                "aoe_type": geff.get("aoe_type"),
+                "cells": geff.get("cells", []),
+                "damage_type": geff.get("damage_type"),
+            },
+        )
+
+    def _log_zone_removed(
+        self,
+        run: CombatRun,
+        round_num: int | None,
+        turn_pos: int | None,
+        geff: dict,
+        reason: str,
+    ) -> None:
+        spell_name = geff.get("spell_name", "zone")
+        self._log_event(
+            run, round_num, turn_pos, None, None,
+            "zone_removed",
+            f"{spell_name} fades away ({reason.replace('_', ' ')}).",
+            {"zone_id": geff.get("zone_id"), "reason": reason},
+        )
+
+    def _log_saving_throw(
+        self,
+        run: CombatRun,
+        round_num: int,
+        turn_pos: int,
+        *,
+        target_id: int,
+        target_name: str,
+        caster_id: int,
+        spell_name: str,
+        spell_id: int | None,
+        save_ability: str,
+        result: dict[str, Any],
+        source: str,
+    ) -> None:
+        save_roll = result.get("save_roll", 0)
+        dc = result.get("dc", 0)
+        saved = result.get("saved", False)
+        damage = result.get("damage", 0)
+        damage_type = result.get("damage_type", "damage")
+        ability = save_ability[:3].upper()
+        outcome = "success" if saved else "fail"
+        if damage > 0:
+            desc = (
+                f"{target_name} makes a {ability} save: {save_roll} vs DC {dc} "
+                f"({outcome}), takes {damage} {damage_type} damage."
+            )
+        else:
+            desc = (
+                f"{target_name} makes a {ability} save: {save_roll} vs DC {dc} "
+                f"({outcome})."
+            )
+        breakdown = result.get("damage_breakdown")
+        if breakdown and damage > 0:
+            desc = desc.replace(
+                f"takes {damage} {damage_type} damage.",
+                f"takes {damage} {damage_type} damage ({breakdown}).",
+            )
+        details: dict[str, Any] = {
+            "save_roll": save_roll,
+            "dc": dc,
+            "saved": saved,
+            "save_ability": save_ability,
+            "spell_name": spell_name,
+            "spell_id": spell_id,
+            "caster_id": caster_id,
+            "damage": damage,
+            "damage_type": damage_type,
+            "target_hp": result.get("target_hp"),
+            "target_dead": result.get("target_dead", False),
+            "source": source,
+        }
+        if breakdown:
+            details["damage_breakdown"] = breakdown
+        self._log_event(
+            run, round_num, turn_pos, target_id, target_name,
+            "saving_throw", desc, details,
+        )
+
+    def _roll_zone_damage(self, dice_expr: str) -> dict[str, Any]:
+        total = self.roller.parse_and_roll(dice_expr)
+        return {
+            "total": total,
+            "breakdown": format_damage_breakdown(dice_expr, [], 0, total=total),
+        }
+
+    def _apply_zone_damage(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        geff: dict,
+        source: CreatureState,
+        round_num: int,
+        turn_pos: int,
+    ) -> bool:
+        """Apply zone damage once per turn per zone. Returns True if actor died."""
+        zone_key = str(geff.get("zone_id", ""))
+        if zone_key in actor.zone_damage_this_turn:
+            return False
+        if not geff.get("damage_dice"):
+            return False
+
+        actor.zone_damage_this_turn.add(zone_key)
+
+        damage = 0
+        saved = False
+        save_roll = 0
+        dc = geff.get("dc", 0)
+        breakdown = ""
+        damage_type = geff.get("damage_type", "force")
+
+        if geff.get("save_ability") and geff.get("dc"):
+            save_roll = self._roll_save(actor, geff["save_ability"])
+            saved = save_roll >= dc
+            dmg_info = self._roll_zone_damage(geff["damage_dice"])
+            full_dmg = dmg_info["total"]
+            breakdown = dmg_info["breakdown"]
+            if saved:
+                damage = full_dmg // 2 if geff.get("damage_on_save_half") else 0
+                if damage and breakdown:
+                    breakdown = f"{breakdown}, halved"
+            else:
+                damage = full_dmg
+        else:
+            dmg_info = self._roll_zone_damage(geff["damage_dice"])
+            damage = dmg_info["total"]
+            breakdown = dmg_info["breakdown"]
+
+        if damage > 0:
+            self._deal_damage(state, source, actor, damage, damage_type)
+
+        result: dict[str, Any] = {
+            "save_roll": save_roll if geff.get("save_ability") else None,
+            "dc": dc if geff.get("save_ability") else None,
+            "saved": saved,
+            "damage": damage,
+            "damage_breakdown": breakdown or None,
+            "damage_type": damage_type,
+            "target_hp": actor.current_hp,
+            "target_dead": actor.is_dead,
+        }
+        if geff.get("save_ability"):
+            self._log_saving_throw(
+                run, round_num, turn_pos,
+                target_id=actor.id,
+                target_name=actor.name,
+                caster_id=source.id,
+                spell_name=geff.get("spell_name", "spell"),
+                spell_id=geff.get("spell_id"),
+                save_ability=geff["save_ability"],
+                result=result,
+                source="zone",
+            )
+        elif damage > 0:
+            self._log_event(
+                run, round_num, turn_pos, actor.id, actor.name,
+                "aoe_damage",
+                f"{actor.name} takes {damage} {damage_type} "
+                f"damage from {geff.get('spell_name', 'spell')}.",
+                {
+                    "damage": damage,
+                    "damage_type": damage_type,
+                    "target_hp": actor.current_hp,
+                    "target_dead": actor.is_dead,
+                },
+            )
+
+        if actor.is_dead:
+            self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                            "death", f"{actor.name} has died.",
+                            {"victim_id": actor.id, "victim_name": actor.name})
+            return True
+        return False
+
+    def _check_zone_enter_on_move(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        old_pos: tuple[int, int],
+        new_pos: tuple[int, int],
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        if old_pos == new_pos:
+            return
+        for geff in list(state.global_effects):
+            if not self._zone_triggers_on_enter(geff):
+                continue
+            source = state.get_by_id(geff["source_actor_id"])
+            if source is None or source.is_dead:
+                continue
+            if not self._zone_affects_creature(actor, geff, source):
+                continue
+            was_in = self._position_in_zone(old_pos, geff, state.grid, source)
+            now_in = self._position_in_zone(new_pos, geff, state.grid, source)
+            if now_in and not was_in:
+                if self._apply_zone_damage(
+                    run, state, actor, geff, source, round_num, turn_pos,
+                ):
+                    return
 
     # ------------------------------------------------------------------
     # Ongoing AoE tick
@@ -1430,64 +1858,25 @@ class CombatRunner:
         turn_pos: int,
     ) -> None:
         """Process effects at the start of a creature's turn."""
-        # 1. Global AoE damage (Spirit Guardians, Cloud of Daggers, etc.)
+        # 1. Global AoE damage (Spirit Guardians, Wall of Fire, etc.)
         for geff in list(state.global_effects):
             source = state.get_by_id(geff["source_actor_id"])
             if source is None or source.is_dead:
+                self._log_zone_removed(run, round_num, turn_pos, geff, "source_dead")
                 state.global_effects.remove(geff)
                 continue
 
-            is_aura = geff.get("is_aura", False)
-            origin = source.position if is_aura else geff.get("position", source.position)
-            radius_cells = geff.get("aoe_size_ft", 0) // 5
-
-            dist = state.grid.distance(actor.position, origin)
-            if dist > radius_cells:
+            if not self._zone_triggers_on_turn_start(geff):
+                continue
+            if not self._zone_affects_creature(actor, geff, source):
+                continue
+            if not self._creature_in_zone(actor, geff, state.grid, source):
                 continue
 
-            is_ally = bool(actor.team and source.team and actor.team == source.team)
-            if is_ally and not geff.get("aoe_affects_allies", True):
-                continue
-            if not is_ally and not geff.get("aoe_affects_enemies", True):
-                continue
-            if actor.id == source.id:
-                continue
-
-            if not geff.get("damage_dice"):
-                continue
-
-            if geff.get("save_ability") and geff.get("dc"):
-                save_roll = self._roll_save(actor, geff["save_ability"])
-                saved = save_roll >= geff["dc"]
-                full_dmg = self.roller.parse_and_roll(geff["damage_dice"])
-                if saved:
-                    damage = full_dmg // 2 if geff.get("damage_on_save_half") else 0
-                else:
-                    damage = full_dmg
-            else:
-                damage = self.roller.parse_and_roll(geff["damage_dice"])
-                saved = False
-
-            if damage > 0:
-                self._deal_damage(state, source, actor, damage, geff.get("damage_type", "force"))
-                self._log_event(
-                    run, round_num, turn_pos, actor.id, actor.name,
-                    "aoe_damage",
-                    f"{actor.name} takes {damage} {geff.get('damage_type','force')} "
-                    f"damage from {geff.get('spell_name','spell')}.",
-                    {
-                        "damage": damage,
-                        "damage_type": geff.get("damage_type"),
-                        "saved": saved,
-                        "target_hp": actor.current_hp,
-                        "target_dead": actor.is_dead,
-                    },
-                )
-                if actor.is_dead:
-                    self._log_event(run, round_num, turn_pos, actor.id, actor.name,
-                                    "death", f"{actor.name} has died.",
-                                    {"victim_id": actor.id, "victim_name": actor.name})
-                    return
+            if self._apply_zone_damage(
+                run, state, actor, geff, source, round_num, turn_pos,
+            ):
+                return
 
         # 2. Decrement fixed-duration active effects and expire them
         expired = [e for e in actor.active_effects if e.get("duration_rounds", 0) > 0]
@@ -1545,19 +1934,41 @@ class CombatRunner:
 
         return roll + mod
 
-    def _roll_spell_damage(self, actor: CreatureState, spell: Spell, crit: bool = False) -> int:
+    def _roll_spell_damage(
+        self, actor: CreatureState, spell: Spell, crit: bool = False,
+    ) -> dict[str, Any]:
+        """Roll spell damage dice; return total, rolls, and formatted breakdown."""
+        empty: dict[str, Any] = {
+            "total": 0,
+            "rolls": [],
+            "dice_expr": "",
+            "modifier": 0,
+            "breakdown": "",
+            "crit": crit,
+        }
         if not spell.damage_dice:
-            return 0
-        count, sides, modifier = self._parse_spell_dice(spell.damage_dice)
-        roll_count = count * 2 if crit else count
+            return empty
+        _count, sides, dice_mod = self._parse_spell_dice(spell.damage_dice)
+        roll_count = _count * 2 if crit else _count
+        spell_mod = self._spellcasting_mod(actor) if spell.add_spellcasting_mod_to_damage else 0
+        rolls: list[int] = []
         if sides == 1:
-            # Flat number (e.g. "40" parsed as 1d1+40 via modifier)
-            total = modifier
+            total = dice_mod + spell_mod
         else:
-            total = sum(self.roller.roll_dice(roll_count, sides)) + modifier
-        if spell.add_spellcasting_mod_to_damage:
-            total += self._spellcasting_mod(actor)
-        return max(0, total)
+            rolls = self.roller.roll_dice(roll_count, sides)
+            total = sum(rolls) + dice_mod + spell_mod
+        total = max(0, total)
+        breakdown = format_damage_breakdown(
+            spell.damage_dice, rolls, spell_mod, crit=crit, total=total,
+        )
+        return {
+            "total": total,
+            "rolls": rolls,
+            "dice_expr": spell.damage_dice,
+            "modifier": dice_mod + spell_mod,
+            "breakdown": breakdown,
+            "crit": crit,
+        }
 
     @staticmethod
     def _parse_spell_dice(dice_str: str) -> tuple[int, int, int]:

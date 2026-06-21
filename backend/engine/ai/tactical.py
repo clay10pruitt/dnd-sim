@@ -29,10 +29,12 @@ from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
 from engine.spell_targeting import (
+    can_cast_spell_at,
     count_enemies_in_aoe,
     find_best_aoe_placement,
     is_damage_spell,
 )
+from engine.ai.planner import ActionPlanner
 from engine.ai.simple import _action_available, _choose_attack, _choose_bonus_action
 from engine.ai.threat import compute_threat_score
 
@@ -107,14 +109,20 @@ class TacticalAI(BaseAI):
         if target is None:
             return [{"type": "skip"}]
 
-        # --- Damage spell at threat target ---
-        dmg_spell = self._try_damage_spell(actor, target, state)
-        if dmg_spell:
-            # After a spell action, check for bonus-action spell too
-            ba_spell = self._try_bonus_action_spell(actor, target, state)
-            if ba_spell:
-                return dmg_spell + [ba_spell]
-            return dmg_spell
+        planner = ActionPlanner(self)
+        intent_plan = planner.try_fulfill_intent(actor, state)
+        if intent_plan:
+            return self._apply_plan(actor, target, state, intent_plan, survivability)
+
+        prefer_ranged = survivability < 0.6
+        plan = planner.pick_best(
+            actor, target, state,
+            survivability=survivability,
+            prefer_ranged=prefer_ranged,
+        )
+        if plan and plan.score > 0:
+            actor.ai_intent = plan.intent
+            return self._apply_plan(actor, target, state, plan, survivability)
 
         # --- Class features (Action Surge, etc.) ---
         actions: list[dict[str, Any]] = []
@@ -122,8 +130,7 @@ class TacticalAI(BaseAI):
         if feature:
             actions.extend(feature)
 
-        # --- Move (with flanking candidates) ---
-        prefer_ranged = survivability < 0.6
+        # --- Fallback move toward target ---
         grid = state.grid
         if not grid.adjacent(actor.position, target.position):
             flank_candidates = self._get_flank_candidates(actor, target, allies, state)
@@ -131,7 +138,6 @@ class TacticalAI(BaseAI):
             if move:
                 actions.append(move)
 
-        # --- Attack (+ multiattack for monsters) ---
         is_adjacent = grid.adjacent(actor.position, target.position)
         has_los = grid.has_line_of_sight(actor.position, target.position)
         if is_adjacent or has_los:
@@ -141,7 +147,6 @@ class TacticalAI(BaseAI):
                 for _ in range(max(1, self._multiattack_count(actor))):
                     actions.append({"type": "attack", "target_id": target.id, "attack": attack})
 
-        # --- Bonus-action spell (Healing Word, Spiritual Weapon, Misty Step) ---
         ba_spell = self._try_bonus_action_spell(actor, target, state)
         if ba_spell:
             actions.append(ba_spell)
@@ -151,6 +156,22 @@ class TacticalAI(BaseAI):
                 actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
 
         return actions if actions else [{"type": "skip"}]
+
+    def _apply_plan(
+        self,
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+        plan: Any,
+        survivability: float,
+    ) -> list[dict[str, Any]]:
+        actions = list(plan.actions)
+        cast_used = any(a.get("type") == "cast_spell" for a in actions)
+        if cast_used:
+            ba_spell = self._try_bonus_action_spell(actor, target, state)
+            if ba_spell:
+                actions.append(ba_spell)
+        return actions
 
     # ------------------------------------------------------------------
     # Spell helpers
@@ -292,6 +313,8 @@ class TacticalAI(BaseAI):
             origin, direction = placement
             action["aoe_origin"] = list(origin)
             action["aoe_direction"] = list(direction)
+        if not can_cast_spell_at(state, actor, best_sp, target.id, action, avoid_allies=True):
+            return None
         actions: list[dict[str, Any]] = []
         if (
             best_sp.aoe_type
@@ -339,12 +362,14 @@ class TacticalAI(BaseAI):
                 }
             # Damage / utility → target the threat target
             if sp.damage_dice or sp.effects:
-                return {
+                action = {
                     "type": "cast_spell",
                     "spell_id": sid,
                     "target_id": target.id,
                     "is_bonus_action": True,
                 }
+                if can_cast_spell_at(state, actor, sp, target.id, action):
+                    return action
         return None
 
     def _usable_spell_ids(

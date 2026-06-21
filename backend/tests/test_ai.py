@@ -184,6 +184,106 @@ class TestTacticalAI:
         assert result is None
 
 
+class TestLOSPlanning:
+    def test_tactical_picks_fireball_when_ray_blocked(self):
+        ray = SimpleNamespace(
+            id=1, name="Scorching Ray", level=2, damage_dice="2d6", damage_type="fire",
+            healing_dice=None, tags=["damage"], aoe_type=None, aoe_size_ft=None,
+            range_type="ranged", range_ft=120, attack_type="ranged_spell",
+            casting_time="action", concentration=False, effects=None,
+        )
+        fireball = SimpleNamespace(
+            id=3, name="Fireball", level=3, damage_dice="8d6", damage_type="fire",
+            healing_dice=None, tags=["damage", "aoe"], aoe_type="sphere", aoe_size_ft=20,
+            range_type="ranged", range_ft=150,
+            aoe_affects_allies=False, aoe_affects_enemies=True,
+            casting_time="action", concentration=False, effects=None,
+        )
+        raw = make_creature_raw(spell_list=[1, 3])
+        actor = make_creature_state(1, team="monsters", position=(0, 0), raw=raw)
+        actor.spell_slots = {"2": {"current": 1}, "3": {"current": 1}}
+        target = make_creature_state(2, team="heroes", position=(6, 0))
+        grid = GridMap(10, 10, {(3, 0)}, set())
+        state = CombatState(
+            grid=grid,
+            creatures=[actor, target],
+            spells={1: ray, 3: fireball},
+        )
+        actions = TacticalAI().decide_turn(actor, state)
+        casts = [a for a in actions if a.get("type") == "cast_spell"]
+        assert casts
+        assert casts[0]["spell_id"] == 3
+        assert all("blocked" not in str(a) for a in actions)
+
+    def test_tactical_sets_intent_when_los_requires_multiple_turns(self):
+        ray = SimpleNamespace(
+            id=1, name="Scorching Ray", level=2, damage_dice="2d6", damage_type="fire",
+            healing_dice=None, tags=["damage"], aoe_type=None, aoe_size_ft=None,
+            range_type="ranged", range_ft=120, attack_type="ranged_spell",
+            casting_time="action", concentration=False, effects=None,
+        )
+        raw = make_creature_raw(spell_list=[1])
+        actor = make_creature_state(1, team="monsters", position=(0, 0), raw=raw)
+        actor.spell_slots = {"2": {"current": 1}}
+        actor.movement_remaining = 1
+        target = make_creature_state(2, team="heroes", position=(6, 0))
+        grid = GridMap(10, 10, {(3, 0)}, set())
+        state = CombatState(
+            grid=grid,
+            creatures=[actor, target],
+            spells={1: ray},
+        )
+        actions = TacticalAI().decide_turn(actor, state)
+        assert not any(a.get("type") == "cast_spell" for a in actions)
+        assert any(a.get("type") == "move" for a in actions)
+        assert actor.ai_intent is not None
+        assert actor.ai_intent["spell_id"] == 1
+
+    def test_tactical_move_then_cast_when_los_open_after_move(self):
+        ray = SimpleNamespace(
+            id=1, name="Scorching Ray", level=2, damage_dice="2d6", damage_type="fire",
+            healing_dice=None, tags=["damage"], aoe_type=None, aoe_size_ft=None,
+            range_type="ranged", range_ft=120, attack_type="ranged_spell",
+            casting_time="action", concentration=False, effects=None,
+        )
+        raw = make_creature_raw(spell_list=[1])
+        actor = make_creature_state(1, team="monsters", position=(0, 0), raw=raw)
+        actor.spell_slots = {"2": {"current": 1}}
+        actor.movement_remaining = 6
+        target = make_creature_state(2, team="heroes", position=(6, 0))
+        grid = GridMap(10, 10, {(3, 0)}, set())
+        state = CombatState(
+            grid=grid,
+            creatures=[actor, target],
+            spells={1: ray},
+        )
+        actions = TacticalAI().decide_turn(actor, state)
+        assert actions[0]["type"] == "move"
+        assert any(a.get("type") == "cast_spell" for a in actions)
+
+    def test_simple_skips_blocked_spell(self):
+        ray = SimpleNamespace(
+            id=1, name="Scorching Ray", level=2, damage_dice="2d6", damage_type="fire",
+            healing_dice=None, tags=["damage"], aoe_type=None,
+            range_type="ranged", range_ft=120, attack_type="ranged_spell",
+            casting_time="action", concentration=False, effects=None,
+        )
+        raw = make_creature_raw(spell_list=[1], equipment=[
+            {"name": "Dagger", "type": "weapon", "equipped": True, "damage_dice": "1d4"},
+        ])
+        actor = make_creature_state(1, team="monsters", position=(0, 0), raw=raw)
+        actor.spell_slots = {"2": {"current": 1}}
+        target = make_creature_state(2, team="heroes", position=(6, 0))
+        grid = GridMap(10, 10, {(3, 0)}, set())
+        state = CombatState(
+            grid=grid,
+            creatures=[actor, target],
+            spells={1: ray},
+        )
+        actions = SimpleAI().decide_turn(actor, state)
+        assert not any(a.get("type") == "cast_spell" for a in actions)
+
+
 class TestFlankingCell:
     def test_opposite_sides_flank(self):
         assert _is_flanking_cell((4, 5), (5, 5), (6, 5))

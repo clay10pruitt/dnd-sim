@@ -274,7 +274,7 @@ class GridMap:
         direction is a unit vector (dx, dy), e.g. (1, 0) for rightward.
         """
         dx, dy = direction
-        result: set[tuple[int, int]] = set()
+        result: set[tuple[int, int]] = {origin}
         for step in range(1, length_cells + 1):
             cx = origin[0] + dx * step
             cy = origin[1] + dy * step

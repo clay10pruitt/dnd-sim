@@ -1,4 +1,4 @@
-from engine.dice import SeededRoller
+from engine.dice import SeededRoller, format_damage_breakdown, parse_dice_components
 
 
 class TestSeededRoller:
@@ -48,3 +48,18 @@ class TestSeededRoller:
     def test_parse_and_roll_negative_modifier(self):
         expected = SeededRoller(42).roll_sum(1, 8, -1)
         assert SeededRoller(42).parse_and_roll("1d8-1") == expected
+
+
+class TestFormatDamageBreakdown:
+    def test_normal_roll_with_modifier(self):
+        assert format_damage_breakdown("1d8", [4], 2) == "1d8+2=6"
+
+    def test_crit_doubles_dice_expression(self):
+        assert format_damage_breakdown("1d8", [4, 6], 2, crit=True, total=12) == "2d8+2=12"
+
+    def test_no_modifier(self):
+        assert format_damage_breakdown("8d6", [3, 5, 6, 4, 2, 1, 3, 4], 0) == "8d6=28"
+
+    def test_parse_dice_components(self):
+        assert parse_dice_components("2d6+3") == (2, 6, 3)
+        assert parse_dice_components("1d8-1") == (1, 8, -1)

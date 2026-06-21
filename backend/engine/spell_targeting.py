@@ -343,3 +343,137 @@ def within_spell_range(
     if check is None:
         return False
     return grid.distance(actor_pos, check) <= range_cells
+
+
+def can_cast_spell_at(
+    state: "CombatState",
+    actor: "CreatureState",
+    spell: Spell,
+    target_id: int | None,
+    action: dict | None = None,
+    *,
+    caster_position: tuple[int, int] | None = None,
+    avoid_allies: bool = False,
+) -> bool:
+    """True when the caster could resolve this spell without LOS/range block."""
+    pos = caster_position or actor.position
+    action_payload = action or {}
+
+    if spell.aoe_type:
+        if action_payload.get("aoe_origin") and len(action_payload["aoe_origin"]) == 2:
+            origin = (int(action_payload["aoe_origin"][0]), int(action_payload["aoe_origin"][1]))
+        elif getattr(spell, "range_type", None) == "self":
+            origin = pos
+        else:
+            origin = spell_origin_from_action(state, actor, spell, target_id, action_payload)
+        if not has_spell_los(state.grid, pos, spell, None, origin):
+            return False
+        if not within_spell_range(state.grid, pos, spell, None, origin):
+            return False
+        if target_id:
+            target = state.get_by_id(target_id)
+            if target and avoid_allies and is_damage_spell(spell):
+                return find_best_aoe_placement(
+                    state, actor, spell, [target],
+                    caster_position=pos, avoid_allies=True,
+                ) is not None
+        return True
+
+    range_type = getattr(spell, "range_type", None)
+    if range_type == "ranged" and target_id:
+        target = state.get_by_id(target_id)
+        if not target:
+            return False
+        return (
+            has_spell_los(state.grid, pos, spell, target.position, None)
+            and within_spell_range(state.grid, pos, spell, target.position, None)
+        )
+    if range_type == "touch" and target_id:
+        target = state.get_by_id(target_id)
+        return bool(target and state.grid.adjacent(pos, target.position))
+    return True
+
+
+def cells_with_spell_los(
+    state: "CombatState",
+    actor: "CreatureState",
+    spell: Spell,
+    target: "CreatureState",
+    *,
+    avoid_allies: bool = False,
+) -> list[tuple[int, int]]:
+    """Reachable cells (including current) from which the spell can be cast at target."""
+    grid = state.grid
+    occupied = {c.position for c in state.all_living() if c.id != actor.id}
+    reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
+    candidates = [actor.position, *reachable.keys()]
+    valid: list[tuple[int, int]] = []
+    seen: set[tuple[int, int]] = set()
+    for cell in candidates:
+        if cell in seen:
+            continue
+        seen.add(cell)
+        if can_cast_spell_at(
+            state, actor, spell, target.id,
+            caster_position=cell, avoid_allies=avoid_allies,
+        ):
+            valid.append(cell)
+    return valid
+
+
+def _nearest_los_goal_cell(
+    state: "CombatState",
+    actor: "CreatureState",
+    spell: Spell,
+    target: "CreatureState",
+    *,
+    avoid_allies: bool = False,
+    max_rounds: int = 3,
+) -> tuple[int, int] | None:
+    """Nearest cell within a few rounds' travel from which the spell is castable."""
+    grid = state.grid
+    occupied = {c.position for c in state.all_living() if c.id != actor.id}
+    max_move = float(actor.movement_remaining or actor.speed) * max_rounds
+    reachable = grid.reachable_cells(actor.position, max_move, occupied=occupied)
+
+    best: tuple[int, int] | None = None
+    best_cost = float("inf")
+    for cell, cost in reachable.items():
+        if cell == actor.position:
+            continue
+        if can_cast_spell_at(
+            state, actor, spell, target.id,
+            caster_position=cell, avoid_allies=avoid_allies,
+        ) and cost < best_cost:
+            best_cost = cost
+            best = cell
+    return best
+
+
+def best_move_toward_spell_los(
+    state: "CombatState",
+    actor: "CreatureState",
+    spell: Spell,
+    target: "CreatureState",
+    *,
+    avoid_allies: bool = False,
+    max_rounds: int = 3,
+) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    """First step this turn and goal cell toward a future LOS cast position."""
+    goal = _nearest_los_goal_cell(
+        state, actor, spell, target, avoid_allies=avoid_allies, max_rounds=max_rounds,
+    )
+    if goal is None or goal == actor.position:
+        return None
+
+    grid = state.grid
+    occupied = {c.position for c in state.all_living() if c.id != actor.id}
+    path = grid.find_path(actor.position, goal, occupied=occupied)
+    if len(path) < 2:
+        return None
+
+    reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
+    for step in path[1:]:
+        if step in reachable:
+            return step, goal
+    return None

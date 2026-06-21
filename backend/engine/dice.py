@@ -9,6 +9,64 @@ from __future__ import annotations
 import random
 
 
+def parse_dice_components(dice_str: str) -> tuple[int, int, int]:
+    """Parse '8d6', '3d4+3', '1d8-1', or '5' into (count, sides, modifier)."""
+    dice_str = dice_str.strip().lower()
+    if not dice_str:
+        return 1, 4, 0
+    if "d" not in dice_str:
+        return 1, 1, int(dice_str)
+
+    modifier = 0
+    if "+" in dice_str:
+        base, mod = dice_str.split("+", 1)
+        modifier = int(mod)
+        dice_str = base
+    elif "-" in dice_str:
+        idx = dice_str.index("-")
+        modifier = -int(dice_str[idx + 1 :])
+        dice_str = dice_str[:idx]
+
+    count_str, sides_str = dice_str.split("d", 1)
+    count = int(count_str) if count_str else 1
+    sides = int(sides_str)
+    return count, sides, modifier
+
+
+def format_damage_breakdown(
+    dice_str: str,
+    rolls: list[int],
+    extra_modifier: int = 0,
+    *,
+    crit: bool = False,
+    total: int | None = None,
+) -> str:
+    """Format damage as NdS+mod=total (crit doubles dice count in the expression)."""
+    count, sides, dice_mod = parse_dice_components(dice_str)
+    if crit and sides > 1:
+        count *= 2
+    modifier = dice_mod + extra_modifier
+    if sides <= 1:
+        computed = modifier if not rolls else sum(rolls) + modifier
+    else:
+        computed = sum(rolls) + modifier
+    if total is None:
+        total = computed
+
+    if sides <= 1:
+        expr = str(abs(modifier)) if modifier else "0"
+        if modifier > 0:
+            return f"{expr}={total}"
+        return f"{expr}={total}"
+
+    dice_part = f"{count}d{sides}"
+    if modifier > 0:
+        return f"{dice_part}+{modifier}={total}"
+    if modifier < 0:
+        return f"{dice_part}{modifier}={total}"
+    return f"{dice_part}={total}"
+
+
 class SeededRoller:
     def __init__(self, seed: int | None = None):
         self._seed = seed
@@ -44,25 +102,14 @@ class SeededRoller:
         return (score - 10) // 2
 
     def parse_and_roll(self, dice_str: str) -> int:
-        """
-        Parse and roll a dice expression like "2d6+3" or "1d8-1" or "5".
-        Returns the numeric result.
-        """
-        dice_str = dice_str.strip().lower()
-        if "d" not in dice_str:
-            return int(dice_str)
+        """Parse and roll a dice expression like "2d6+3" or "1d8-1" or "5"."""
+        total, _rolls = self.parse_and_roll_detailed(dice_str)
+        return total
 
-        modifier = 0
-        if "+" in dice_str:
-            parts = dice_str.split("+", 1)
-            modifier = int(parts[1])
-            dice_str = parts[0]
-        elif "-" in dice_str:
-            idx = dice_str.index("-")
-            modifier = -int(dice_str[idx + 1:])
-            dice_str = dice_str[:idx]
-
-        count_str, sides_str = dice_str.split("d")
-        count = int(count_str) if count_str else 1
-        sides = int(sides_str)
-        return self.roll_sum(count, sides, modifier)
+    def parse_and_roll_detailed(self, dice_str: str) -> tuple[int, list[int]]:
+        """Roll a dice expression and return (total, individual_die_results)."""
+        count, sides, modifier = parse_dice_components(dice_str)
+        if sides <= 1:
+            return modifier, []
+        rolls = self.roll_dice(count, sides)
+        return sum(rolls) + modifier, rolls

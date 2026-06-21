@@ -119,7 +119,9 @@ class TestSaveDamageSpells:
         if spell_data.get("aoe_type") and spell_data.get("range_type") == "self":
             target_pos = (min(radius_cells, 1), 0)
         else:
-            target_pos = (3, 0)
+            range_ft = spell_data.get("range_ft") or 120
+            range_cells = max(1, range_ft // 5)
+            target_pos = (min(range_cells, 3), 0)
         target = make_target(
             position=target_pos,
             save_ability=save_ability,
@@ -264,12 +266,17 @@ class TestAoEMultiTarget:
             in_range_1 = make_target(creature_id=2, position=(1, 0))
             in_range_2 = make_target(creature_id=3, position=(0, 1))
         else:
-            origin = (radius_cells, 0)
-            in_range_1 = make_target(creature_id=2, position=origin)
-            in_range_2 = make_target(
-                creature_id=3,
-                position=(origin[0], origin[1] + max(1, radius_cells // 2)),
-            )
+            range_cells_cast = (spell_data.get("range_ft") or 120) // 5
+            origin = (min(radius_cells, range_cells_cast), 0)
+            if spell_data.get("aoe_type") == "line":
+                in_range_1 = make_target(creature_id=2, position=origin)
+                in_range_2 = make_target(creature_id=3, position=(origin[0] + 1, origin[1]))
+            else:
+                in_range_1 = make_target(creature_id=2, position=origin)
+                in_range_2 = make_target(
+                    creature_id=3,
+                    position=(origin[0], origin[1] + max(1, radius_cells // 2)),
+                )
         out_of_range = make_target(
             creature_id=4,
             position=(origin[0] + radius_cells * 2 + 3, origin[1]),

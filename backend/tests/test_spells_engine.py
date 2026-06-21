@@ -270,6 +270,34 @@ class TestAttackRollSpells:
         assert "roll" in spell_evt.details
         assert "total" in spell_evt.details
         assert "attack_bonus" in spell_evt.details
+        if spell_evt.details.get("hit") and spell_evt.details.get("damage"):
+            assert "damage_rolls" in spell_evt.details
+            assert "damage_breakdown" in spell_evt.details
+            assert "d" in spell_evt.details["damage_breakdown"]
+
+    def test_weapon_attack_log_includes_damage_breakdown(self):
+        raw = make_creature_raw(strength=16, proficiency_bonus=2, equipment=[
+            {"name": "Sword", "type": "weapon", "equipped": True, "damage_dice": "1d8"},
+        ])
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        target = make_creature_state(2, team="monsters", position=(1, 0))
+        target.ac = 5
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(grid=grid, creatures=[actor, target])
+        runner = _make_runner(seed=1)
+        action = {
+            "type": "attack",
+            "target_id": 2,
+            "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]},
+        }
+        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        attack_evt = next(
+            call.args[0]
+            for call in reversed(runner.db.add.call_args_list)
+            if call.args[0].event_type == "attack"
+        )
+        assert "d8" in attack_evt.description
+        assert attack_evt.details.get("damage_rolls")
 
     def test_paralyzed_in_melee_is_auto_crit(self):
         sp = _spell(id=2, name="Vampiric Touch", attack_type="melee_spell",
@@ -326,16 +354,16 @@ class TestSaveSpells:
         runner = _make_runner(seed=4)
         action = {"type": "cast_spell", "spell_id": 30, "target_id": 2}
         runner._apply_spell(runner.run, state, caster, action, 1, 0)
-        spell_evt = next(
+        save_evt = next(
             call.args[0]
             for call in reversed(runner.db.add.call_args_list)
-            if call.args[0].event_type == "spell_cast"
+            if call.args[0].event_type == "saving_throw"
         )
-        assert spell_evt.details["spell_kind"] == "save"
-        assert "save_roll" in spell_evt.details
-        assert "dc" in spell_evt.details
-        assert "saved" in spell_evt.details
-        assert "DEX save" in spell_evt.description or "dex" in spell_evt.description.lower()
+        assert save_evt.actor_id == 2
+        assert save_evt.details["save_roll"] is not None
+        assert save_evt.details["dc"] is not None
+        assert "saved" in save_evt.details
+        assert "DEX save" in save_evt.description or "dex" in save_evt.description.lower()
 
     def test_condition_applied_on_failed_save(self):
         # Low dexterity target (dex 6 → -2 mod) vs high DC wizard
@@ -461,12 +489,14 @@ class TestAoESpells:
             c.args[0] for c in runner.db.add.call_args_list
             if getattr(c.args[0], "event_type", None) == "spell_cast"
         ]
+        save_events = [
+            c.args[0] for c in runner.db.add.call_args_list
+            if getattr(c.args[0], "event_type", None) == "saving_throw"
+        ]
         assert spell_events, "expected a spell_cast event"
-        desc = spell_events[-1].description
-        assert "vs DC" in desc
-        details = spell_events[-1].details
-        assert details.get("results")
-        assert all(r.get("save_roll") is not None for r in details["results"])
+        assert ";" not in spell_events[-1].description
+        assert len(save_events) == 2
+        assert all(e.details.get("save_roll") is not None for e in save_events)
 
     def test_aoe_occluded_by_blocking_object(self):
         """Fireball should not damage creatures behind a wall from the detonation point."""

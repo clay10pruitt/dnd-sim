@@ -685,7 +685,7 @@ SPELL_CATALOGUE: list[dict] = [
         "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
         "save_ability": "dexterity",
         "damage_dice": "5d8", "damage_type": "fire",
-        "damage_on_save_half": False,
+        "damage_on_save_half": True,
         "aoe_type": "line", "aoe_size_ft": 60,
         "aoe_affects_allies": False, "aoe_affects_enemies": True,
         "duration_rounds": -1, "concentration": True,
@@ -1338,7 +1338,7 @@ _ENCOUNTER_CONFIGS = [
         "encounter_name": "Tier III",
         "map_name": "Castle Gate",
         "level": 9,
-        "description": "Tier III (levels 9–12). Spellcasting cultists defend the gate against the heroes.",
+        "description": "Tier III (levels 9–12). A hierophant, a fiend cultist, and cultist zealots hold the gate.",
         "fixed_placements": True,
         "roster_builder": "cultists",
     },
@@ -1455,6 +1455,29 @@ def _build_monsters(spell_id) -> dict[str, Creature]:
         ],
     )
 
+    cultist = Creature(
+        creature_type="monster",
+        name="Cultist",
+        max_hp=40, ac=14, speed=30,
+        strength=12, dexterity=14, constitution=12,
+        intelligence=10, wisdom=14, charisma=10,
+        proficiency_bonus=2,
+        saving_throw_proficiencies=[],
+        skill_proficiencies={"deception": "proficient", "religion": "proficient"},
+        reactions=[], bonus_actions=[],
+        senses={}, languages=["Common"],
+        challenge_rating="2", experience_points=450,
+        creature_size="Medium", creature_subtype="humanoid",
+        hit_dice="6d8+12",
+        actions=[
+            {"name": "Scimitar", "attack_bonus": 4, "damage_dice": "1d6+2", "damage_type": "slashing", "range": "5ft"},
+            {"name": "Light Crossbow", "attack_bonus": 4, "damage_dice": "1d8+2", "damage_type": "piercing", "range": "80/320ft"},
+        ],
+        traits=[
+            {"name": "Multiattack", "description": "The cultist makes two Scimitar attacks."},
+        ],
+    )
+
     fiend_cultist = Creature(
         creature_type="monster",
         name="Fiend Cultist",
@@ -1557,6 +1580,7 @@ def _build_monsters(spell_id) -> dict[str, Creature]:
         "goblin_boss": goblin_boss,
         "pirate": pirate,
         "pirate_captain": pirate_captain,
+        "cultist": cultist,
         "fiend_cultist": fiend_cultist,
         "cultist_hierophant": cultist_hierophant,
         "mummy_lord": mummy_lord,
@@ -1576,7 +1600,8 @@ def _enemy_roster(builder: str, monsters: dict[str, Creature]) -> list[tuple[Cre
         )
     if builder == "cultists":
         return (
-            [(monsters["fiend_cultist"], "monsters")] * 4
+            [(monsters["cultist"], "monsters")] * 5
+            + [(monsters["fiend_cultist"], "monsters")]
             + [(monsters["cultist_hierophant"], "monsters")]
         )
     if builder == "mummy_lord":
@@ -1732,10 +1757,12 @@ def _seed(db):
                 (party["wizard"], 2, 8, "players"),
                 (party["rogue"], 2, 11, "players"),
                 (party["cleric"], 2, 14, "players"),
-                (m["fiend_cultist"], 15, 4, "monsters"),
-                (m["fiend_cultist"], 17, 7, "monsters"),
-                (m["fiend_cultist"], 15, 12, "monsters"),
-                (m["fiend_cultist"], 17, 15, "monsters"),
+                (m["cultist"], 14, 4, "monsters"),
+                (m["cultist"], 15, 7, "monsters"),
+                (m["cultist"], 14, 10, "monsters"),
+                (m["cultist"], 15, 13, "monsters"),
+                (m["cultist"], 14, 16, "monsters"),
+                (m["fiend_cultist"], 17, 8, "monsters"),
                 (m["cultist_hierophant"], 16, 10, "monsters"),
             ])
         else:

@@ -15,6 +15,9 @@ const EVENT_EMOJIS: Record<string, string> = {
   attack: '⚔️',
   death: '💀',
   spell_cast: '✨',
+  saving_throw: '🛡️',
+  zone_created: '🔥',
+  zone_removed: '💨',
   concentration_break: '💫',
   bonus_action: '🗡️',
   use_feature: '⭐',
@@ -34,6 +37,9 @@ const EVENT_COLORS: Record<string, string> = {
   damage: 'text-red-400',
   death: 'text-red-600 font-bold',
   spell_cast: 'text-purple-400',
+  saving_throw: 'text-rose-300',
+  zone_created: 'text-orange-400',
+  zone_removed: 'text-gray-500',
   concentration_break: 'text-violet-300',
   bonus_action: 'text-cyan-400',
   use_feature: 'text-yellow-300',
@@ -121,6 +127,13 @@ function labelAlpha(elapsedSec: number, lingerSec: number = LABEL_LINGER_MS / 10
   if (elapsedSec < FADE_IN) return elapsedSec / FADE_IN;
   if (elapsedSec > lingerSec - FADE_OUT) return Math.max(0, (lingerSec - elapsedSec) / FADE_OUT);
   return 1;
+}
+
+function aoeColorForDamageType(damageType: string | undefined, alpha: number): string {
+  if (damageType === 'fire') return `rgba(251, 146, 60, ${alpha})`;
+  if (damageType === 'cold') return `rgba(147, 197, 253, ${alpha})`;
+  if (damageType === 'lightning') return `rgba(250, 204, 21, ${alpha})`;
+  return `rgba(167, 139, 250, ${alpha})`;
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +436,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     const placementTeam: Record<number, string> = {};
     const placementCreature: Record<number, number> = {};
 
+    type ActiveZone = {
+      cells: [number, number][];
+      damage_type?: string;
+      spell_name?: string;
+    };
+    const activeZones = new Map<number, ActiveZone>();
+
     for (const cp of encounter.creature_placements) {
       positions.set(cp.id, [cp.start_x, cp.start_y]);
       placementTeam[cp.id] = cp.team ?? '';
@@ -466,6 +486,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         }
         if (evt.event_type === 'death' && evt.details?.victim_id) {
           dead.add(evt.details.victim_id as number);
+        }
+        if (evt.event_type === 'zone_created' && evt.details?.zone_id != null) {
+          activeZones.set(evt.details.zone_id as number, {
+            cells: (evt.details.cells as [number, number][]) ?? [],
+            damage_type: evt.details.damage_type as string | undefined,
+            spell_name: evt.details.spell_name as string | undefined,
+          });
+        }
+        if (evt.event_type === 'zone_removed' && evt.details?.zone_id != null) {
+          activeZones.delete(evt.details.zone_id as number);
         }
       }
     }
@@ -520,6 +550,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         e.event_type === 'spell_cast' &&
         !e.details?.blocked,
     );
+    const saveEventsThisTurn = (run?.events ?? []).filter(
+      (e) =>
+        e.round_number === displayRound &&
+        e.turn_order === displayTurn &&
+        e.event_type === 'saving_throw',
+    );
+    const saveSequenceMs =
+      saveEventsThisTurn.length > 1
+        ? LABEL_STAGGER_MS * (saveEventsThisTurn.length - 1) + LABEL_LINGER_MS
+        : LABEL_LINGER_MS;
     const combatEventThisTurn = attackEventThisTurn ?? spellEventThisTurn;
     const isSpellCombat = combatEventThisTurn?.event_type === 'spell_cast';
 
@@ -698,6 +738,33 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         ctx.fillText(String(y + 1), GUTTER - 3, GUTTER + y * cellSize + cellSize / 2);
       }
 
+      // Persistent zone overlay (Wall of Fire, Spirit Guardians, etc.)
+      for (const zone of activeZones.values()) {
+        const zoneAlpha = 0.22;
+        const zoneColor = aoeColorForDamageType(zone.damage_type, zoneAlpha);
+        ctx.fillStyle = zoneColor;
+        for (const [gx, gy] of zone.cells) {
+          ctx.fillRect(
+            GUTTER + gx * cellSize,
+            GUTTER + gy * cellSize,
+            cellSize,
+            cellSize,
+          );
+        }
+        ctx.strokeStyle = aoeColorForDamageType(zone.damage_type, 0.45);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        for (const [gx, gy] of zone.cells) {
+          ctx.strokeRect(
+            GUTTER + gx * cellSize + 1,
+            GUTTER + gy * cellSize + 1,
+            cellSize - 2,
+            cellSize - 2,
+          );
+        }
+        ctx.setLineDash([]);
+      }
+
       // Spell AoE overlay (during cast animation + label linger)
       const showAoe =
         isSpellCombat &&
@@ -709,14 +776,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           phase.kind === 'attacking'
             ? Math.min(0.42, 0.12 + phase.t * 0.5)
             : 0.35;
-        const aoeColor =
-          spellDamageType === 'fire'
-            ? `rgba(251, 146, 60, ${aoeAlpha})`
-            : spellDamageType === 'cold'
-              ? `rgba(147, 197, 253, ${aoeAlpha})`
-              : spellDamageType === 'lightning'
-                ? `rgba(250, 204, 21, ${aoeAlpha})`
-                : `rgba(167, 139, 250, ${aoeAlpha})`;
+        const aoeColor = aoeColorForDamageType(spellDamageType, aoeAlpha);
         for (const [gx, gy] of aoeAffectedCells) {
           ctx.fillStyle = aoeColor;
           ctx.fillRect(
@@ -1100,8 +1160,67 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           }
         }
 
-        // Saving throw labels above each affected target (single- or multi-target)
-        if (elapsedSec > 0 && isSpellCombat && spellKind === 'save') {
+        // Saving throw labels — staggered like initiative rolls
+        if (isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length > 0) {
+          const elapsedMs = elapsedSec * 1000;
+          const lingerSec = saveSequenceMs / 1000;
+          for (let i = 0; i < saveEventsThisTurn.length; i++) {
+            const evt = saveEventsThisTurn[i];
+            const actorId = evt.actor_id;
+            if (actorId == null) continue;
+            const stagger =
+              saveEventsThisTurn.length > 1
+                ? (i / (saveEventsThisTurn.length - 1)) * LABEL_STAGGER_MS
+                : 0;
+            const labelElapsed = (elapsedMs - stagger) / 1000;
+            if (labelElapsed <= 0) continue;
+
+            const pos = positions.get(actorId);
+            if (!pos) continue;
+            const saveRoll = evt.details?.save_roll as number | undefined;
+            const dc = evt.details?.dc as number | undefined;
+            const saved = evt.details?.saved as boolean | undefined;
+            const damage = evt.details?.damage as number | undefined;
+            const ability = (
+              (evt.details?.save_ability as string | undefined) ?? saveAbility
+            ).slice(0, 3).toUpperCase();
+
+            if (saveRoll != null && dc != null) {
+              const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
+              const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
+              const tokenR = cellSize / 2 - 3;
+              const alpha = labelAlpha(labelElapsed, lingerSec);
+              const floatY = tCy - tokenR - 14 + labelFloatOffset(labelElapsed);
+              const outcome = saved ? 'SUCCESS' : 'FAIL';
+              const rollLabel = `${ability} ${saveRoll} vs ${dc} — ${outcome}`;
+              const labelColor = saved ? '#86efac' : '#fca5a5';
+              drawFloatingLabel(
+                ctx, rollLabel, tCx, floatY, alpha, labelColor,
+                Math.max(8, cellSize * 0.18), !saved,
+              );
+            }
+
+            const damageElapsed = labelElapsed - 0.2;
+            if (damage != null && damage > 0 && damageElapsed > 0) {
+              const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
+              const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
+              const tokenR = cellSize / 2 - 3;
+              const alpha = labelAlpha(damageElapsed, lingerSec);
+              const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
+              drawFloatingLabel(
+                ctx, `-${damage}`, tCx, floatY, alpha, '#f87171',
+                Math.max(11, cellSize * 0.26), true,
+              );
+            }
+          }
+        }
+
+        // Legacy single-target save overlay (events without saving_throw split)
+        if (
+          isSpellCombat &&
+          spellKind === 'save' &&
+          saveEventsThisTurn.length === 0
+        ) {
           for (const r of spellTargetResults) {
             if (r.save_roll == null || r.dc == null) continue;
             const pos = positions.get(r.target_id);
@@ -1119,18 +1238,25 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           }
         }
 
-        // Save spell damage on each target (after save roll)
-        if (damageElapsed > 0 && isSpellCombat && spellKind === 'save') {
-          for (const r of spellTargetResults) {
-            if (!r.damage || r.damage <= 0) continue;
-            const pos = positions.get(r.target_id);
-            if (!pos) continue;
-            const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
-            const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
-            const tokenR = cellSize / 2 - 3;
-            const alpha = labelAlpha(damageElapsed);
-            const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
-            drawFloatingLabel(ctx, `-${r.damage}`, tCx, floatY, alpha, '#f87171', Math.max(11, cellSize * 0.26), true);
+        // Legacy save spell damage on each target
+        if (
+          isSpellCombat &&
+          spellKind === 'save' &&
+          saveEventsThisTurn.length === 0
+        ) {
+          const damageElapsed = elapsedSec - 0.12;
+          if (damageElapsed > 0) {
+            for (const r of spellTargetResults) {
+              if (!r.damage || r.damage <= 0) continue;
+              const pos = positions.get(r.target_id);
+              if (!pos) continue;
+              const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
+              const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
+              const tokenR = cellSize / 2 - 3;
+              const alpha = labelAlpha(damageElapsed);
+              const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
+              drawFloatingLabel(ctx, `-${r.damage}`, tCx, floatY, alpha, '#f87171', Math.max(11, cellSize * 0.26), true);
+            }
           }
         }
 
@@ -1260,7 +1386,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
     const runAttackPhase = (startMs: number) => {
       attackOverlayStartMs = startMs;
-      const lingerEndMs = startMs + LABEL_LINGER_MS;
+      const overlayLingerMs =
+        isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length > 0
+          ? saveSequenceMs
+          : LABEL_LINGER_MS;
+      const lingerEndMs = startMs + overlayLingerMs;
       const loop = (now: number) => {
         const t = Math.min((now - startMs) / ATTACK_DURATION_MS, 1);
         renderFrame({ kind: 'attacking', t });

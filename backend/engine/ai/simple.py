@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
+from engine.spell_targeting import can_cast_spell_at
 
 if TYPE_CHECKING:
     from engine.combat import CombatState, CreatureState
@@ -29,6 +30,15 @@ class SimpleAI(BaseAI):
             return [{"type": "skip"}]
 
         grid = state.grid
+
+        spell_action = self._try_damage_spell(actor, target, state)
+        if spell_action:
+            if not grid.adjacent(actor.position, target.position):
+                move = self._choose_move(actor, target, state)
+                if move:
+                    actions.append(move)
+            actions.append(spell_action)
+            return actions
 
         # Move toward target if not already adjacent
         if not grid.adjacent(actor.position, target.position):
@@ -58,6 +68,41 @@ class SimpleAI(BaseAI):
             })
 
         return actions
+
+    def _try_damage_spell(
+        self,
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+    ) -> dict[str, Any] | None:
+        """Cast the highest-level damage spell with clear line of sight."""
+        if actor.action_used:
+            return None
+        spell_list = actor.raw.spell_list or []
+        candidates: list[tuple[int, Any]] = []
+        for sid in spell_list:
+            if not isinstance(sid, int) or sid not in state.spells:
+                continue
+            sp = state.spells[sid]
+            if not sp.damage_dice or not sp.tags or "damage" not in sp.tags:
+                continue
+            if sp.level > 0:
+                slot = (actor.spell_slots or {}).get(str(sp.level), {})
+                if slot.get("current", 0) <= 0:
+                    continue
+            candidates.append((sid, sp))
+        if not candidates:
+            return None
+
+        best_id, best_sp = max(candidates, key=lambda item: item[1].level)
+        action: dict[str, Any] = {
+            "type": "cast_spell",
+            "spell_id": best_id,
+            "target_id": target.id,
+        }
+        if not can_cast_spell_at(state, actor, best_sp, target.id, action):
+            return None
+        return action
 
 
 def _choose_attack(actor: CreatureState, adjacent: bool = True) -> dict[str, Any] | None:
