@@ -163,7 +163,7 @@ class TacticalAI(BaseAI):
             return None
         wounded = [a for a in allies if a.current_hp < a.max_hp * 0.5]
         if not wounded:
-            # Also heal self when badly hurt
+            # Also heal self when badly hurt (but not at full HP)
             if actor.current_hp < actor.max_hp * 0.4:
                 wounded = [actor]
         if not wounded:
@@ -277,8 +277,13 @@ class TacticalAI(BaseAI):
             # Healing Word → target most wounded ally
             if sp.healing_dice:
                 allies = state.living_allies_of(actor)
-                wounded = [a for a in allies if a.current_hp < a.max_hp * 0.6]
-                heal_target = min(wounded, key=lambda a: a.current_hp) if wounded else actor
+                wounded = [
+                    a for a in allies + [actor]
+                    if a.current_hp < a.max_hp
+                ]
+                if not wounded:
+                    continue
+                heal_target = min(wounded, key=lambda a: a.current_hp)
                 return {
                     "type": "cast_spell",
                     "spell_id": sid,

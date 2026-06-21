@@ -641,35 +641,36 @@ class CombatRunner:
         total_damage = sum(damages)
         total_healing = sum(healings)
 
-        if total_healing:
-            desc = (f"{actor.name} casts {spell.name} (L{spell.level}) "
+        level_suffix = "" if spell.level == 0 else f" (L{spell.level})"
+        used_multi_desc = False
+        if n_targets == 1 and all_results:
+            r = all_results[0]
+            desc = self._format_spell_cast_description(
+                actor, spell, target_label, r, level_suffix,
+            )
+        elif n_targets > 1 and all_results and (spell.save_ability or spell.attack_type):
+            desc = self._format_multi_target_spell_description(
+                actor, spell, all_results, level_suffix,
+            )
+            used_multi_desc = True
+        elif total_healing:
+            desc = (f"{actor.name} casts {spell.name}{level_suffix} "
                     f"on {target_label}, restoring {total_healing} HP.")
         elif total_damage:
-            desc = (f"{actor.name} casts {spell.name} (L{spell.level}) "
+            desc = (f"{actor.name} casts {spell.name}{level_suffix} "
                     f"at {target_label} for {total_damage} damage.")
         else:
-            desc = f"{actor.name} casts {spell.name} (L{spell.level}) targeting {target_label}."
+            desc = f"{actor.name} casts {spell.name}{level_suffix} targeting {target_label}."
 
-        # Append deaths
         dead_targets = [r for r in all_results if r.get("target_dead")]
-        if dead_targets:
+        if dead_targets and not (n_targets == 1 and all_results) and not used_multi_desc:
             names = ", ".join(r["target_name"] for r in dead_targets)
             desc += f" {names} {'is' if len(dead_targets)==1 else 'are'} dead!"
 
-        details: dict[str, Any] = {
-            "spell_id": spell_id,
-            "spell": spell.name,
-            "level": spell.level,
-            "target_id": target_id,
-            "aoe": spell.aoe_type is not None,
-            "targets": [r.get("target_id") for r in all_results],
-            "total_damage": total_damage,
-            "total_healing": total_healing,
-        }
-        if n_targets == 1 and all_results:
-            r = all_results[0]
-            details["target_hp"] = r.get("target_hp")
-            details["target_dead"] = r.get("target_dead", False)
+        details = self._build_spell_event_details(
+            spell, spell_id, target_id, all_results, n_targets,
+            total_damage, total_healing,
+        )
 
         self._log_event(run, round_num, turn_pos, actor.id, actor.name, "spell_cast", desc, details)
 
@@ -708,12 +709,16 @@ class CombatRunner:
         healing_dice = spell_dict.get("healing_dice")
 
         if healing_dice and target_obj and not target_obj.is_dead:
-            healing = self.roller.parse_and_roll(healing_dice)
-            before_hp = target_obj.current_hp
-            target_obj.current_hp = min(target_obj.max_hp, target_obj.current_hp + healing)
-            healed = target_obj.current_hp - before_hp
-            desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
-                    f"on {target_name}, restoring {healed} HP.")
+            if target_obj.current_hp >= target_obj.max_hp:
+                desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
+                        f"on {target_name}, but {target_name} is already at full health.")
+            else:
+                healing = self.roller.parse_and_roll(healing_dice)
+                before_hp = target_obj.current_hp
+                target_obj.current_hp = min(target_obj.max_hp, target_obj.current_hp + healing)
+                healed = target_obj.current_hp - before_hp
+                desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
+                        f"on {target_name}, restoring {healed} HP.")
         elif damage_dice:
             damage = self.roller.parse_and_roll(damage_dice)
             if target_obj and not target_obj.is_dead:
@@ -817,9 +822,216 @@ class CombatRunner:
             return self._get_aoe_targets(state, actor, spell, origin)
         else:
             target = state.get_by_id(target_id) if target_id else None
-            if target and not target.is_dead:
+            if (
+                target
+                and not target.is_dead
+                and self._is_valid_spell_target(actor, spell, target)
+            ):
                 return [target]
             return []
+
+    def _is_valid_spell_target(
+        self,
+        actor: CreatureState,
+        spell: Spell,
+        target: CreatureState,
+    ) -> bool:
+        """Check faction targeting rules (enemy / ally / self / any)."""
+        is_self = target.id == actor.id
+        is_ally = bool(actor.team and target.team == actor.team)
+        is_enemy = bool(
+            actor.team and target.team and target.team != actor.team
+        )
+
+        if spell.target_type == "self":
+            return is_self
+        if spell.target_type == "ally":
+            return is_ally or is_self
+        if spell.target_type == "enemy":
+            return is_enemy
+        if spell.target_type == "any":
+            return True
+        return False
+
+    def _spell_kind(self, spell: Spell) -> str:
+        if spell.attack_type:
+            return "attack"
+        if spell.save_ability:
+            return "save"
+        if spell.healing_dice:
+            return "heal"
+        return "utility"
+
+    def _format_spell_cast_description(
+        self,
+        actor: CreatureState,
+        spell: Spell,
+        target_label: str,
+        result: dict[str, Any],
+        level_suffix: str,
+    ) -> str:
+        """Build a combat-log description with roll/save details for a single target."""
+        base = f"{actor.name} casts {spell.name}{level_suffix}"
+        dmg_type = spell.damage_type or "damage"
+
+        if spell.attack_type:
+            bonus = result.get("attack_bonus", 0)
+            roll = result.get("roll", 0)
+            total = result.get("total", 0)
+            crit = result.get("crit", False)
+            fumble = result.get("fumble", False)
+            target_ac = result.get("target_ac", 0)
+            if result.get("blocked"):
+                return f"{base} at {target_label}, but line of sight is blocked."
+            if result.get("hit"):
+                note = "CRITICAL HIT! " if crit else ""
+                damage = result.get("damage", 0)
+                desc = (
+                    f"{note}{base} hits {target_label} for {damage} {dmg_type} damage "
+                    f"(roll {roll}+{bonus}={total} vs AC {target_ac})."
+                )
+            else:
+                fumble_note = "FUMBLE! " if fumble else ""
+                desc = (
+                    f"{fumble_note}{base} misses {target_label} "
+                    f"(roll {roll}+{bonus}={total} vs AC {target_ac})."
+                )
+        elif spell.save_ability:
+            save_roll = result.get("save_roll", 0)
+            dc = result.get("dc", 0)
+            saved = result.get("saved", False)
+            ability = spell.save_ability[:3].upper()
+            outcome = "success" if saved else "fail"
+            if result.get("damage"):
+                desc = (
+                    f"{base} hits {target_label} for {result['damage']} {dmg_type} damage "
+                    f"({ability} save {save_roll} vs DC {dc}, {outcome})."
+                )
+            else:
+                desc = (
+                    f"{base} on {target_label} "
+                    f"({ability} save {save_roll} vs DC {dc}, {outcome})."
+                )
+        elif spell.healing_dice:
+            healing = result.get("healing", 0)
+            if healing:
+                desc = f"{base} on {target_label}, restoring {healing} HP."
+            else:
+                desc = f"{base} on {target_label}, but {target_label} is already at full health."
+        else:
+            desc = f"{base} targeting {target_label}."
+
+        if result.get("target_dead"):
+            desc += f" {result.get('target_name', target_label)} is dead!"
+        return desc
+
+    def _format_multi_target_spell_description(
+        self,
+        actor: CreatureState,
+        spell: Spell,
+        all_results: list[dict[str, Any]],
+        level_suffix: str,
+    ) -> str:
+        """Build combat-log text with per-target roll/save details for AoE spells."""
+        base = f"{actor.name} casts {spell.name}{level_suffix}"
+        dmg_type = spell.damage_type or "damage"
+        ability = spell.save_ability[:3].upper() if spell.save_ability else None
+        parts: list[str] = []
+
+        for r in all_results:
+            name = r.get("target_name", "?")
+            if spell.save_ability and r.get("save_roll") is not None:
+                outcome = "success" if r.get("saved") else "fail"
+                damage = r.get("damage", 0)
+                parts.append(
+                    f"{name}: {ability} {r['save_roll']} vs DC {r.get('dc', '?')} "
+                    f"{outcome}, {damage} {dmg_type}"
+                )
+            elif spell.attack_type and r.get("roll") is not None:
+                bonus = r.get("attack_bonus", 0)
+                total = r.get("total", 0)
+                ac = r.get("target_ac", 0)
+                if r.get("hit"):
+                    parts.append(
+                        f"{name}: hit (roll {r['roll']}+{bonus}={total} vs AC {ac}), "
+                        f"{r.get('damage', 0)} {dmg_type}"
+                    )
+                else:
+                    parts.append(
+                        f"{name}: miss (roll {r['roll']}+{bonus}={total} vs AC {ac})"
+                    )
+            elif r.get("damage"):
+                parts.append(f"{name}: {r['damage']} {dmg_type}")
+            elif r.get("healing"):
+                parts.append(f"{name}: +{r['healing']} HP")
+
+        desc = f"{base} — " + "; ".join(parts) if parts else f"{base} at {len(all_results)} targets."
+        dead = [r["target_name"] for r in all_results if r.get("target_dead")]
+        if dead:
+            desc += f" {' and '.join(dead)} {'is' if len(dead) == 1 else 'are'} dead!"
+        return desc
+
+    def _build_spell_event_details(
+        self,
+        spell: Spell,
+        spell_id: int | None,
+        target_id: int | None,
+        all_results: list[dict[str, Any]],
+        n_targets: int,
+        total_damage: int,
+        total_healing: int,
+    ) -> dict[str, Any]:
+        """Build spell_cast event details mirroring weapon attack payloads."""
+        details: dict[str, Any] = {
+            "spell_id": spell_id,
+            "spell": spell.name,
+            "level": spell.level,
+            "spell_kind": self._spell_kind(spell),
+            "target_id": target_id,
+            "aoe": spell.aoe_type is not None,
+            "targets": [r.get("target_id") for r in all_results],
+            "total_damage": total_damage,
+            "total_healing": total_healing,
+        }
+        if spell.attack_type:
+            details["attack_mode"] = (
+                "melee" if spell.attack_type == "melee_spell" else "ranged"
+            )
+        if spell.save_ability:
+            details["save_ability"] = spell.save_ability
+        if spell.damage_type:
+            details["damage_type"] = spell.damage_type
+
+        if n_targets == 1 and all_results:
+            r = all_results[0]
+            details["target_id"] = r.get("target_id", target_id)
+            details["target_hp"] = r.get("target_hp")
+            details["target_dead"] = r.get("target_dead", False)
+            details["hit"] = r.get("hit", False)
+            if r.get("roll") is not None:
+                details["roll"] = r["roll"]
+            if r.get("total") is not None:
+                details["total"] = r["total"]
+            if r.get("attack_bonus") is not None:
+                details["attack_bonus"] = r["attack_bonus"]
+            if r.get("crit"):
+                details["crit"] = True
+            if r.get("fumble"):
+                details["fumble"] = True
+            if r.get("damage"):
+                details["damage"] = r["damage"]
+            if r.get("healing"):
+                details["healing"] = r["healing"]
+            if r.get("save_roll") is not None:
+                details["save_roll"] = r["save_roll"]
+            if r.get("dc") is not None:
+                details["dc"] = r["dc"]
+            if "saved" in r:
+                details["saved"] = r["saved"]
+        elif all_results:
+            details["results"] = all_results
+
+        return details
 
     def _get_aoe_origin(
         self,
@@ -862,10 +1074,10 @@ class CombatRunner:
             is_self = creature.id == actor.id
             is_ally = bool(actor.team and creature.team == actor.team)
 
+            # Caster is never hit by their own AoE (allies/enemies still are).
             if is_self:
-                if not spell.aoe_affects_allies:
-                    continue
-            elif is_ally:
+                continue
+            if is_ally:
                 if not spell.aoe_affects_allies:
                     continue
             else:
@@ -909,6 +1121,8 @@ class CombatRunner:
         if spell.attack_type:
             # Attack roll spell
             attack_bonus = self._spell_attack_bonus(actor)
+            result["attack_bonus"] = attack_bonus
+            result["target_ac"] = target.ac
 
             # Advantage/disadvantage on spell attack
             adv = any(c in target.conditions for c in ["blinded", "paralyzed", "restrained"])
@@ -922,16 +1136,18 @@ class CombatRunner:
                 roll = self.roller.roll(20)
 
             crit = roll == 20
+            fumble = roll == 1
             # Auto-crit for paralyzed in melee
             if "paralyzed" in target.conditions and spell.attack_type == "melee_spell":
                 crit = True
 
             total = roll + attack_bonus
-            hit = crit or (roll != 1 and total >= target.ac)
+            hit = crit or (not fumble and total >= target.ac)
             result["hit"] = hit
             result["roll"] = roll
             result["total"] = total
             result["crit"] = crit
+            result["fumble"] = fumble
 
             if hit:
                 damage = self._roll_spell_damage(actor, spell, crit=crit)
@@ -981,8 +1197,8 @@ class CombatRunner:
                 self._handle_special_effects(state, actor, spell, target, result.get("damage", 0))
 
         elif spell.healing_dice:
-            # Healing spell
-            if not target.is_dead:
+            # Healing spell — skip targets already at full HP
+            if not target.is_dead and target.current_hp < target.max_hp:
                 healing = self.roller.parse_and_roll(spell.healing_dice)
                 if spell.add_spellcasting_mod_to_heal:
                     healing = max(0, healing + self._spellcasting_mod(actor))

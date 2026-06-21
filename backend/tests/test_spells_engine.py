@@ -184,6 +184,51 @@ class TestHealingSpellEngine:
         runner._apply_spell(runner.run, state, caster, action, 1, 0)
         assert target.current_hp == 40
 
+    def test_healing_skipped_at_full_hp(self):
+        sp = _spell(id=5, name="Cure Wounds", healing_dice="1d8",
+                    target_type="ally", add_spellcasting_mod_to_heal=False)
+        caster = make_creature_state(1, team="heroes")
+        caster.spell_slots = {"1": {"current": 1}}
+        target = make_creature_state(2, team="heroes", current_hp=40, max_hp=40)
+        state = _state_with_spell(sp, caster, target)
+        runner = _make_runner(seed=99)
+        action = {"type": "cast_spell", "spell_id": 5, "target_id": 2}
+        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        assert target.current_hp == 40
+        spell_events = [
+            call.args[0]
+            for call in runner.db.add.call_args_list
+            if call.args[0].event_type == "spell_cast"
+        ]
+        assert spell_events
+        assert spell_events[-1].details.get("healing", 0) == 0
+
+    def test_healing_ally_target(self):
+        sp = _spell(id=20, name="Healing Word", healing_dice="1d4",
+                    target_type="ally", casting_time="bonus_action", level=1,
+                    range_type="ranged", range_ft=60)
+        caster = make_creature_state(1, team="heroes", position=(0, 0))
+        ally = make_creature_state(2, team="heroes", position=(3, 0), current_hp=10, max_hp=40)
+        caster.spell_slots = {"1": {"current": 1}}
+        state = _state_with_spell(sp, caster, ally)
+        runner = _make_runner(seed=3)
+        action = {"type": "cast_spell", "spell_id": 20, "target_id": 2, "is_bonus_action": True}
+        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        assert ally.current_hp > 10
+
+    def test_healing_rejects_enemy_target(self):
+        sp = _spell(id=20, name="Healing Word", healing_dice="1d4",
+                    target_type="ally", casting_time="bonus_action", level=1,
+                    range_type="ranged", range_ft=60)
+        caster = make_creature_state(1, team="heroes", position=(0, 0))
+        enemy = make_creature_state(2, team="monsters", position=(3, 0), current_hp=10, max_hp=40)
+        caster.spell_slots = {"1": {"current": 1}}
+        state = _state_with_spell(sp, caster, enemy)
+        runner = _make_runner(seed=3)
+        action = {"type": "cast_spell", "spell_id": 20, "target_id": 2, "is_bonus_action": True}
+        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        assert enemy.current_hp == 10
+
     def test_spell_slot_consumed(self):
         sp = _spell(id=5, name="Cure Wounds", healing_dice="1d8", level=1)
         caster = make_creature_state(1, team="heroes")
@@ -216,6 +261,15 @@ class TestAttackRollSpells:
         runner._apply_spell(runner.run, state, caster, action, 1, 0)
         # Either hit or miss — HP should be same or lower, never higher
         assert target.current_hp <= initial_hp
+        spell_evt = next(
+            call.args[0]
+            for call in reversed(runner.db.add.call_args_list)
+            if call.args[0].event_type == "spell_cast"
+        )
+        assert spell_evt.details["spell_kind"] == "attack"
+        assert "roll" in spell_evt.details
+        assert "total" in spell_evt.details
+        assert "attack_bonus" in spell_evt.details
 
     def test_paralyzed_in_melee_is_auto_crit(self):
         sp = _spell(id=2, name="Vampiric Touch", attack_type="melee_spell",
@@ -259,6 +313,29 @@ class TestSaveSpells:
         runner._apply_spell(runner.run, state, caster, action, 1, 0)
         # Should always deal some damage (either full or half)
         assert target.current_hp < initial_hp
+
+    def test_save_spell_logs_save_details(self):
+        sp = _spell(id=30, name="Sacred Flame", save_ability="dexterity",
+                    damage_dice="1d8", damage_type="radiant",
+                    damage_on_save_half=False, target_type="enemy")
+        raw = make_creature_raw(wisdom=18, proficiency_bonus=3)
+        raw.pc_class = "Cleric"
+        caster = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        target = make_creature_state(2, team="monsters", position=(3, 0))
+        state = _state_with_spell(sp, caster, target)
+        runner = _make_runner(seed=4)
+        action = {"type": "cast_spell", "spell_id": 30, "target_id": 2}
+        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        spell_evt = next(
+            call.args[0]
+            for call in reversed(runner.db.add.call_args_list)
+            if call.args[0].event_type == "spell_cast"
+        )
+        assert spell_evt.details["spell_kind"] == "save"
+        assert "save_roll" in spell_evt.details
+        assert "dc" in spell_evt.details
+        assert "saved" in spell_evt.details
+        assert "DEX save" in spell_evt.description or "dex" in spell_evt.description.lower()
 
     def test_condition_applied_on_failed_save(self):
         # Low dexterity target (dex 6 → -2 mod) vs high DC wizard
@@ -335,6 +412,61 @@ class TestAoESpells:
         action = {"type": "cast_spell", "spell_id": 6, "target_id": None}
         runner._apply_spell(runner.run, state, caster, action, 1, 0)
         assert ally.current_hp == ally.max_hp  # Ally untouched
+
+    def test_self_origin_aoe_does_not_hit_caster(self):
+        """Thunderwave-style self-origin AoE should not damage the caster."""
+        sp = _spell(
+            id=7, name="Thunderwave", save_ability="constitution",
+            damage_dice="2d8", damage_type="thunder",
+            damage_on_save_half=True, aoe_type="cube", aoe_size_ft=15,
+            range_type="self", aoe_affects_allies=True, aoe_affects_enemies=True,
+        )
+        raw = make_creature_raw(intelligence=18, proficiency_bonus=3)
+        raw.pc_class = "Wizard"
+        caster = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        caster.current_hp = 5
+        enemy = make_creature_state(2, team="monsters", position=(1, 0))
+        state = CombatState(
+            grid=GridMap(10, 10, set(), set()),
+            creatures=[caster, enemy],
+            spells={sp.id: sp},
+        )
+        runner = _make_runner(seed=1)
+        action = {"type": "cast_spell", "spell_id": 7, "target_id": 2}
+        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        assert caster.current_hp == 5
+        assert enemy.current_hp < enemy.max_hp
+
+    def test_multi_target_save_includes_per_target_rolls_in_log(self):
+        sp = _spell(
+            id=8, name="Fireball", save_ability="dexterity",
+            damage_dice="8d6", damage_type="fire",
+            damage_on_save_half=True, aoe_type="sphere", aoe_size_ft=20,
+            aoe_affects_allies=True, aoe_affects_enemies=True,
+        )
+        raw = make_creature_raw(intelligence=18, proficiency_bonus=3)
+        raw.pc_class = "Wizard"
+        caster = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        enemy1 = make_creature_state(2, team="monsters", position=(3, 0))
+        enemy2 = make_creature_state(3, team="monsters", position=(3, 1))
+        state = CombatState(
+            grid=GridMap(20, 20, set(), set()),
+            creatures=[caster, enemy1, enemy2],
+            spells={sp.id: sp},
+        )
+        runner = _make_runner(seed=1)
+        action = {"type": "cast_spell", "spell_id": 8, "target_id": 2}
+        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        spell_events = [
+            c.args[0] for c in runner.db.add.call_args_list
+            if getattr(c.args[0], "event_type", None) == "spell_cast"
+        ]
+        assert spell_events, "expected a spell_cast event"
+        desc = spell_events[-1].description
+        assert "vs DC" in desc
+        details = spell_events[-1].details
+        assert details.get("results")
+        assert all(r.get("save_roll") is not None for r in details["results"])
 
 
 # ---------------------------------------------------------------------------
