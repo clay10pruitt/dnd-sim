@@ -124,6 +124,13 @@ class CreatureState:
     ai_intent: dict | None = None
     zone_damage_this_turn: set[str] = field(default_factory=set)
 
+    # Per-turn action economy tracking
+    attacks_this_action: int = 0        # attacks fired in the current Attack action
+    sneak_attack_used: bool = False     # Rogue: once per turn
+    disengaged: bool = False            # set by Disengage; blocks OA for this turn
+    grappling: list[int] = field(default_factory=list)  # IDs of grappled targets
+    shield_ac_bonus: int = 0            # temporary +AC from Shield reaction
+
     def modifier(self, score_name: str) -> int:
         score = getattr(self.raw, score_name, 10)
         return (score - 10) // 2
@@ -197,6 +204,47 @@ class CombatState:
 
     def get_by_id(self, creature_id: int) -> CreatureState | None:
         return next((c for c in self.creatures if c.id == creature_id), None)
+
+
+# ---------------------------------------------------------------------------
+# Action economy helpers
+# ---------------------------------------------------------------------------
+
+def _extra_attack_count(actor: CreatureState) -> int:
+    """Return the number of EXTRA attacks per Attack action (0 = 1 total, 1 = 2 total, …).
+
+    PCs:      read `extra_attacks` from the highest "Extra Attack" passive class feature.
+    Monsters: parse the Multiattack trait description for attack count words.
+    """
+    if actor.creature_type == "pc":
+        best = 0
+        for f in (actor.raw.class_features or []):
+            if (f.get("action_type") == "passive"
+                    and "extra attack" in f.get("name", "").lower()):
+                best = max(best, int(f.get("extra_attacks", 1)))
+        return best
+    # Monster: parse Multiattack trait
+    for trait in (actor.raw.traits or []):
+        if "multiattack" in trait.get("name", "").lower():
+            desc = trait.get("description", "").lower()
+            for word, n in [("four", 4), ("three", 3), ("twice", 2), ("two", 2)]:
+                if word in desc:
+                    return n - 1
+    return 0
+
+
+def _pick_twf_offhand(actor: CreatureState) -> dict | None:
+    """Return the off-hand light melee weapon if Two-Weapon Fighting is possible."""
+    if actor.creature_type != "pc":
+        return None
+    weapons = [
+        item for item in (actor.raw.equipment or [])
+        if (item.get("type") == "weapon"
+            and item.get("equipped")
+            and not item.get("ranged")
+            and "light" in (item.get("properties") or []))
+    ]
+    return weapons[1] if len(weapons) >= 2 else None
 
 
 # ---------------------------------------------------------------------------
@@ -294,13 +342,39 @@ class CombatRunner:
                 if not state.living_enemies_of(actor):
                     break
 
-                # Reset per-turn resources; Dodge clears at turn start
-                if "dodging" in actor.conditions:
-                    actor.conditions.remove("dodging")
+                # Reset per-turn resources
                 actor.movement_remaining = float(actor.speed)
                 actor.action_used = False
                 actor.bonus_action_used = False
+                actor.reaction_used = False          # reactions recover at start of your turn
+                actor.attacks_this_action = 0
+                actor.sneak_attack_used = False
+                actor.disengaged = False
+                actor.shield_ac_bonus = 0
                 actor.zone_damage_this_turn = set()
+
+                # Dodge clears at turn start
+                if "dodging" in actor.conditions:
+                    actor.conditions.remove("dodging")
+                # Reckless Attack drawback clears at turn start
+                if "reckless_attacking" in actor.conditions:
+                    actor.conditions.remove("reckless_attacking")
+
+                # Auto-stand from prone: costs half speed
+                if "prone" in actor.conditions:
+                    actor.conditions.remove("prone")
+                    stand_cost = actor.speed // 2
+                    actor.movement_remaining = max(0.0, actor.movement_remaining - stand_cost)
+
+                # Release grapple if the grappler died
+                if "grappled" in actor.conditions:
+                    still_grappled = any(
+                        actor.id in g.grappling
+                        for g in state.all_living()
+                        if not g.is_dead
+                    )
+                    if not still_grappled:
+                        actor.conditions.remove("grappled")
 
                 # Apply ongoing AoE effects at start of turn
                 self._tick_active_effects(run, state, actor, round_num, turn_pos)
@@ -366,8 +440,9 @@ class CombatRunner:
                 self._apply_feature(run, state, actor, action, round_num, turn_pos)
 
             elif atype == "disengage":
+                actor.disengaged = True
                 self._log_event(run, round_num, turn_pos, actor.id, actor.name,
-                                "disengage", f"{actor.name} uses the Disengage action.", {})
+                                "disengage", f"{actor.name} uses the Disengage action. No opportunity attacks.", {})
                 actor.action_used = True
 
             elif atype == "dodge":
@@ -382,6 +457,18 @@ class CombatRunner:
                 self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                                 "dash", f"{actor.name} Dashes, gaining {extra * 5}ft extra movement.", {})
                 actor.action_used = True
+
+            elif atype == "grapple":
+                self._apply_grapple(run, state, actor, action, round_num, turn_pos)
+
+            elif atype == "shove":
+                self._apply_shove(run, state, actor, action, round_num, turn_pos)
+
+            elif atype == "hide":
+                self._apply_hide(run, state, actor, action, round_num, turn_pos)
+
+            elif atype == "search":
+                self._apply_search(run, state, actor, action, round_num, turn_pos)
 
             elif atype == "skip":
                 self._log_event(run, round_num, turn_pos, actor.id, actor.name,
@@ -404,6 +491,15 @@ class CombatRunner:
             path = [old_pos, dest]
         else:
             path = state.grid.smooth_path(path)
+
+        # Walk path step-by-step to trigger opportunity attacks at each transition
+        prev = old_pos
+        for step in path[1:]:
+            self._check_opportunity_attacks(run, state, actor, prev, step, round_num, turn_pos)
+            prev = step
+            if actor.is_dead:
+                actor.movement_remaining -= cost
+                return
 
         actor.position = dest
         actor.movement_remaining -= cost
@@ -456,11 +552,29 @@ class CombatRunner:
         # Attacker conditions giving disadvantage
         if any(c in actor.conditions for c in ["blinded", "poisoned", "frightened"]):
             dis = True
+        # Prone attacker has disadvantage
+        if "prone" in actor.conditions:
+            dis = True
+        # Hidden attacker has advantage (and loses hidden after attacking)
+        if "hidden" in actor.conditions:
+            adv = True
+            actor.conditions.remove("hidden")
+
+        # Reckless Attack: actor attacks with advantage, gains reckless_attacking condition
+        if action.get("reckless"):
+            adv = True
+            if "reckless_attacking" not in actor.conditions:
+                actor.conditions.append("reckless_attacking")
 
         # Target conditions giving advantage to attacker
         if any(c in target.conditions for c in ["blinded", "paralyzed", "restrained"]):
             adv = True
         if "prone" in target.conditions and attack_mode == "melee":
+            adv = True
+        if "prone" in target.conditions and attack_mode in ("ranged", "thrown"):
+            dis = True
+        # Reckless attacker: enemies have advantage against them
+        if "reckless_attacking" in target.conditions:
             adv = True
 
         # Active effects
@@ -495,7 +609,12 @@ class CombatRunner:
             elif eff.get("type") == "bane_die":
                 total_attack -= self.roller.roll(eff.get("sides", 4))
 
-        hit = crit or (not fumble and total_attack >= target.ac)
+        # Shield reaction: target may cast Shield to boost AC before hit is resolved
+        if not fumble and not crit and not target.reaction_used:
+            self._try_shield_reaction(run, state, target, total_attack, round_num, turn_pos)
+
+        effective_ac = target.ac + target.shield_ac_bonus
+        hit = crit or (not fumble and total_attack >= effective_ac)
 
         damage = 0
         damage_rolls_list: list[int] = []
@@ -509,10 +628,21 @@ class CombatRunner:
             dmg_breakdown = format_damage_breakdown(
                 damage_dice, damage_rolls_list, damage_mod, crit=crit, total=damage,
             )
+
+            # Uncanny Dodge: halve damage if target has the reaction available
+            if not target.reaction_used and self._has_uncanny_dodge(target):
+                damage = max(1, damage // 2)
+                dmg_breakdown += ", halved (Uncanny Dodge)"
+                target.reaction_used = True
+                self._log_event(run, round_num, turn_pos, target.id, target.name,
+                                "reaction",
+                                f"{target.name} uses Uncanny Dodge — damage halved to {damage}!",
+                                {"feature": "Uncanny Dodge"})
+
             target.current_hp -= damage
             result = (f"{note}{actor.name} hits {target.name} with {mode_label} {weapon_name} "
                       f"for {damage} {damage_type} damage ({dmg_breakdown}) "
-                      f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac}).")
+                      f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {effective_ac}).")
 
             if target.current_hp <= 0:
                 target.current_hp = 0
@@ -528,7 +658,7 @@ class CombatRunner:
         else:
             fumble_note = "FUMBLE! " if fumble else ""
             result = (f"{fumble_note}{actor.name} misses {target.name} with {mode_label} {weapon_name} "
-                      f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac}).")
+                      f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {effective_ac}).")
             conc_pending = None
 
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
@@ -562,7 +692,11 @@ class CombatRunner:
             self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                             "death", f"{target.name} has died.",
                             {"victim_id": target.id, "victim_name": target.name})
-        actor.action_used = True
+
+        # Extra Attack: only lock out further attacks after exhausting the budget
+        actor.attacks_this_action += 1
+        if actor.attacks_this_action > _extra_attack_count(actor):
+            actor.action_used = True
 
     def _apply_spell(self, run, state, actor, action, round_num, turn_pos):
         """Resolve a cast_spell action.
@@ -899,6 +1033,92 @@ class CombatRunner:
                             {"victim_id": target_obj.id, "victim_name": target_obj.name})
 
     def _apply_bonus_action(self, run, state, actor, action, round_num, turn_pos):
+        # Two-weapon fighting off-hand attack
+        if action.get("subtype") == "off_hand_attack":
+            self._apply_offhand_attack(run, state, actor, action, round_num, turn_pos)
+            return
+
+        # Cunning Action: rogue uses BA for Dash/Disengage/Hide
+        if action.get("subtype") == "cunning_action":
+            choice = action.get("choice", "")
+            if choice == "dash":
+                extra = actor.speed
+                actor.movement_remaining += extra
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "bonus_action",
+                                f"{actor.name} uses Cunning Action: Dash, gaining {extra * 5}ft extra movement.",
+                                {"bonus_action": "Cunning Action: Dash"})
+            elif choice == "disengage":
+                actor.disengaged = True
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "bonus_action",
+                                f"{actor.name} uses Cunning Action: Disengage. No opportunity attacks.",
+                                {"bonus_action": "Cunning Action: Disengage"})
+            elif choice == "hide":
+                stealth_mod = actor.dex_mod
+                skill_profs = getattr(actor.raw, "skill_proficiencies", {}) or {}
+                if "stealth" in skill_profs:
+                    stealth_mod += actor.raw.proficiency_bonus
+                stealth_roll = self.roller.roll(20) + stealth_mod
+                spotted_by = []
+                for enemy in state.living_enemies_of(actor):
+                    passive_perc = 10 + enemy.wis_mod
+                    e_profs = getattr(enemy.raw, "skill_proficiencies", {}) or {}
+                    if "perception" in e_profs:
+                        passive_perc += enemy.raw.proficiency_bonus
+                    if stealth_roll <= passive_perc:
+                        spotted_by.append(enemy.name)
+                if not spotted_by:
+                    if "hidden" not in actor.conditions:
+                        actor.conditions.append("hidden")
+                    desc = f"{actor.name} uses Cunning Action: Hide (Stealth {stealth_roll}). Hidden!"
+                else:
+                    desc = (f"{actor.name} uses Cunning Action: Hide (Stealth {stealth_roll}) "
+                            f"but is spotted by {', '.join(spotted_by)}.")
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "bonus_action", desc,
+                                {"bonus_action": "Cunning Action: Hide", "stealth_roll": stealth_roll})
+            return
+
+        # Martial Arts Bonus Strike (Monk)
+        if action.get("subtype") == "martial_arts_strike":
+            target_id = action.get("target_id")
+            target = state.get_by_id(target_id) if target_id else None
+            if target and not target.is_dead and state.grid.adjacent(actor.position, target.position):
+                unarmed = {"source": "unarmed"}
+                attack_bonus, damage_dice, damage_type = self._resolve_attack_stats(actor, unarmed)
+                damage_mod = actor.str_mod
+                roll = self.roller.roll(20)
+                total = roll + attack_bonus
+                hit_ma = (roll == 20) or (roll != 1 and total >= target.ac)
+                if hit_ma:
+                    crit_ma = roll == 20
+                    dc, ds = self._parse_dice(damage_dice)
+                    rolls_ma = self.roller.roll_dice(dc * 2 if crit_ma else dc, ds)
+                    dmg_ma = max(1, sum(rolls_ma) + damage_mod)
+                    target.current_hp = max(0, target.current_hp - dmg_ma)
+                    if target.current_hp == 0:
+                        target.is_dead = True
+                    state.threat.record_damage(actor.id, target.id, dmg_ma)
+                    if target.is_dead:
+                        state.threat.record_kill(actor.id, target.id, target.team, round_num)
+                    desc = (f"{actor.name} Martial Arts bonus unarmed strike hits {target.name} "
+                            f"for {dmg_ma} {damage_type} damage (roll {roll}+{attack_bonus}={total} vs AC {target.ac}).")
+                    if target.is_dead:
+                        desc += f" {target.name} is dead!"
+                else:
+                    desc = (f"{actor.name} Martial Arts bonus unarmed strike misses {target.name} "
+                            f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac}).")
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "bonus_action", desc,
+                                {"bonus_action": "Martial Arts", "target_id": target_id,
+                                 "roll": roll, "total": total, "hit": hit_ma})
+                if target.is_dead:
+                    self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                    "death", f"{target.name} has died.",
+                                    {"victim_id": target.id, "victim_name": target.name})
+            return
+
         ba = action.get("action", {})
         ba_name = ba.get("name", "bonus action")
         target_id = action.get("target_id")
@@ -947,6 +1167,472 @@ class CombatRunner:
 
         if grants == "extra_action":
             actor.action_used = False
+            actor.attacks_this_action = 0  # reset attack budget for the surge action
+
+        if grants == "turn_undead":
+            self._apply_turn_undead(run, state, actor, round_num, turn_pos)
+
+        if grants == "preserve_life":
+            self._apply_preserve_life(run, state, actor, round_num, turn_pos)
+
+    # ------------------------------------------------------------------
+    # New standard actions
+    # ------------------------------------------------------------------
+
+    def _apply_grapple(self, run, state, actor, action, round_num, turn_pos):
+        """Grapple: STR(Athletics) vs target's STR(Athletics) or DEX(Acrobatics)."""
+        if actor.action_used:
+            return
+        target = state.get_by_id(action.get("target_id"))
+        if target is None or target.is_dead:
+            return
+        if not state.grid.adjacent(actor.position, target.position):
+            return
+
+        atk_roll = self.roller.roll(20) + actor.str_mod + actor.raw.proficiency_bonus
+        def_athletics = self.roller.roll(20) + target.str_mod + target.raw.proficiency_bonus
+        def_acrobatics = self.roller.roll(20) + target.dex_mod + target.raw.proficiency_bonus
+        def_roll = max(def_athletics, def_acrobatics)
+        success = atk_roll > def_roll  # ties go to defender
+
+        if success:
+            if "grappled" not in target.conditions:
+                target.conditions.append("grappled")
+            if target.id not in actor.grappling:
+                actor.grappling.append(target.id)
+            desc = (f"{actor.name} grapples {target.name}! "
+                    f"(Athletics {atk_roll} vs {def_roll}) — {target.name} is grappled.")
+        else:
+            desc = (f"{actor.name} attempts to grapple {target.name} but fails "
+                    f"(Athletics {atk_roll} vs {def_roll}).")
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "grapple", desc,
+                        {"target_id": target.id, "success": success,
+                         "attacker_roll": atk_roll, "defender_roll": def_roll})
+        actor.action_used = True
+
+    def _apply_shove(self, run, state, actor, action, round_num, turn_pos):
+        """Shove: STR(Athletics) vs target's STR(Athletics) or DEX(Acrobatics). Prone or 5ft push."""
+        if actor.action_used:
+            return
+        target = state.get_by_id(action.get("target_id"))
+        if target is None or target.is_dead:
+            return
+        if not state.grid.adjacent(actor.position, target.position):
+            return
+
+        atk_roll = self.roller.roll(20) + actor.str_mod + actor.raw.proficiency_bonus
+        def_athletics = self.roller.roll(20) + target.str_mod + target.raw.proficiency_bonus
+        def_acrobatics = self.roller.roll(20) + target.dex_mod + target.raw.proficiency_bonus
+        def_roll = max(def_athletics, def_acrobatics)
+        success = atk_roll > def_roll
+        shove_type = action.get("shove_type", "prone")
+
+        if success:
+            if shove_type == "prone":
+                if "prone" not in target.conditions:
+                    target.conditions.append("prone")
+                desc = (f"{actor.name} shoves {target.name} prone! "
+                        f"(Athletics {atk_roll} vs {def_roll})")
+            else:
+                ax, ay = actor.position
+                tx, ty = target.position
+                dx = 0 if tx == ax else (tx - ax) // abs(tx - ax)
+                dy = 0 if ty == ay else (ty - ay) // abs(ty - ay)
+                new_pos = (tx + dx, ty + dy)
+                occupied = {c.position for c in state.all_living() if c.id != target.id}
+                if (state.grid.in_bounds(*new_pos)
+                        and state.grid.is_passable(*new_pos)
+                        and new_pos not in occupied):
+                    target.position = new_pos
+                    desc = (f"{actor.name} shoves {target.name} back to {_cell_label(new_pos)}! "
+                            f"(Athletics {atk_roll} vs {def_roll})")
+                else:
+                    desc = (f"{actor.name} shoves {target.name} — nowhere to push! "
+                            f"(Athletics {atk_roll} vs {def_roll})")
+        else:
+            desc = (f"{actor.name} attempts to shove {target.name} but fails "
+                    f"(Athletics {atk_roll} vs {def_roll}).")
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "shove", desc,
+                        {"target_id": target.id, "success": success,
+                         "shove_type": shove_type,
+                         "attacker_roll": atk_roll, "defender_roll": def_roll})
+        actor.action_used = True
+
+    def _apply_hide(self, run, state, actor, action, round_num, turn_pos):
+        """Hide: DEX(Stealth) vs enemies' Passive Perception."""
+        if actor.action_used:
+            return
+
+        stealth_mod = actor.dex_mod
+        skill_profs = getattr(actor.raw, "skill_proficiencies", {}) or {}
+        if "stealth" in skill_profs:
+            stealth_mod += actor.raw.proficiency_bonus
+        stealth_roll = self.roller.roll(20) + stealth_mod
+
+        spotted_by = []
+        for enemy in state.living_enemies_of(actor):
+            passive_perc = 10 + enemy.wis_mod
+            e_profs = getattr(enemy.raw, "skill_proficiencies", {}) or {}
+            if "perception" in e_profs:
+                passive_perc += enemy.raw.proficiency_bonus
+            if stealth_roll <= passive_perc:
+                spotted_by.append(enemy.name)
+
+        if not spotted_by:
+            if "hidden" not in actor.conditions:
+                actor.conditions.append("hidden")
+            desc = f"{actor.name} hides successfully (Stealth {stealth_roll}). Enemies are unaware!"
+        else:
+            desc = (f"{actor.name} attempts to hide (Stealth {stealth_roll}) "
+                    f"but is spotted by {', '.join(spotted_by)}.")
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "hide", desc,
+                        {"stealth_roll": stealth_roll, "hidden": not bool(spotted_by)})
+        actor.action_used = True
+
+    def _apply_search(self, run, state, actor, action, round_num, turn_pos):
+        """Search: WIS(Perception) check to spot hidden enemies."""
+        if actor.action_used:
+            return
+
+        perc_mod = actor.wis_mod
+        skill_profs = getattr(actor.raw, "skill_proficiencies", {}) or {}
+        if "perception" in skill_profs:
+            perc_mod += actor.raw.proficiency_bonus
+        perc_roll = self.roller.roll(20) + perc_mod
+
+        found = []
+        for enemy in state.living_enemies_of(actor):
+            if "hidden" not in enemy.conditions:
+                continue
+            passive_stealth = 10 + enemy.dex_mod
+            e_profs = getattr(enemy.raw, "skill_proficiencies", {}) or {}
+            if "stealth" in e_profs:
+                passive_stealth += enemy.raw.proficiency_bonus
+            if perc_roll >= passive_stealth:
+                enemy.conditions.remove("hidden")
+                found.append(enemy.name)
+
+        if found:
+            desc = f"{actor.name} searches and spots {', '.join(found)} (Perception {perc_roll})!"
+        else:
+            desc = f"{actor.name} searches but finds nothing new (Perception {perc_roll})."
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "search", desc,
+                        {"perception_roll": perc_roll, "found": found})
+        actor.action_used = True
+
+    # ------------------------------------------------------------------
+    # Opportunity attacks
+    # ------------------------------------------------------------------
+
+    def _check_opportunity_attacks(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        mover: CreatureState,
+        from_cell: tuple[int, int],
+        to_cell: tuple[int, int],
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        """Trigger opportunity attacks from enemies the mover is leaving adjacency with."""
+        if mover.disengaged:
+            return
+        grid = state.grid
+        for enemy in list(state.living_enemies_of(mover)):
+            if enemy.reaction_used or enemy.is_dead:
+                continue
+            if any(c in enemy.conditions for c in ["incapacitated", "paralyzed"]):
+                continue
+            was_adjacent = grid.adjacent(from_cell, enemy.position)
+            will_be_adjacent = grid.adjacent(to_cell, enemy.position)
+            if was_adjacent and not will_be_adjacent:
+                self._apply_opportunity_attack(run, state, enemy, mover, round_num, turn_pos)
+
+    def _apply_opportunity_attack(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        attacker: CreatureState,
+        target: CreatureState,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        """Execute a single opportunity attack."""
+        attacker.reaction_used = True
+
+        # Pick the attacker's best melee attack
+        if attacker.creature_type == "monster" and attacker.raw.actions:
+            melee_actions = [
+                a for a in attacker.raw.actions
+                if a.get("attack_bonus") is not None or a.get("damage_dice")
+                and a.get("range", "5ft") == "5ft"
+            ]
+            attack_info = melee_actions[0] if melee_actions else (attacker.raw.actions[0] if attacker.raw.actions else {"source": "unarmed"})
+        elif attacker.creature_type == "pc" and attacker.raw.equipment:
+            melee_weapons = [
+                item for item in attacker.raw.equipment
+                if item.get("type") == "weapon" and item.get("equipped") and not item.get("ranged")
+            ]
+            attack_info = {"source": "weapon", "weapon": melee_weapons[0]} if melee_weapons else {"source": "unarmed"}
+        else:
+            attack_info = {"source": "unarmed"}
+
+        attack_bonus, damage_dice, damage_type = self._resolve_attack_stats(attacker, attack_info)
+        damage_mod = self._resolve_damage_modifier(attacker, attack_info)
+        weapon_name = self._attack_name(attack_info)
+
+        roll = self.roller.roll(20)
+        total_attack = roll + attack_bonus
+        crit = roll == 20
+        fumble = roll == 1
+        hit = crit or (not fumble and total_attack >= target.ac)
+
+        damage = 0
+        if hit:
+            dice_count, dice_sides = self._parse_dice(damage_dice)
+            roll_count = dice_count * 2 if crit else dice_count
+            rolls = self.roller.roll_dice(roll_count, dice_sides)
+            damage = max(1, sum(rolls) + damage_mod)
+            target.current_hp = max(0, target.current_hp - damage)
+            if target.current_hp == 0:
+                target.is_dead = True
+            state.threat.record_damage(attacker.id, target.id, damage)
+            if target.is_dead:
+                state.threat.record_kill(attacker.id, target.id, target.team, round_num)
+            note = "CRIT! " if crit else ""
+            desc = (f"OPPORTUNITY ATTACK: {note}{attacker.name} hits {target.name} with {weapon_name} "
+                    f"for {damage} {damage_type} damage "
+                    f"(roll {roll}+{attack_bonus}={total_attack} vs AC {target.ac}).")
+            if target.is_dead:
+                desc += f" {target.name} is dead!"
+        else:
+            fumble_note = "FUMBLE! " if fumble else ""
+            desc = (f"OPPORTUNITY ATTACK: {fumble_note}{attacker.name} misses {target.name} with {weapon_name} "
+                    f"(roll {roll}+{attack_bonus}={total_attack} vs AC {target.ac}).")
+
+        self._log_event(run, round_num, turn_pos, attacker.id, attacker.name,
+                        "opportunity_attack", desc,
+                        {"target_id": target.id, "roll": roll, "total": total_attack,
+                         "hit": hit, "crit": crit, "fumble": fumble,
+                         "damage": damage, "damage_type": damage_type,
+                         "target_hp": target.current_hp, "target_dead": target.is_dead})
+
+        if hit:
+            target.last_attacker_id = attacker.id
+        if hit and target.is_dead:
+            self._log_event(run, round_num, turn_pos, attacker.id, attacker.name,
+                            "death", f"{target.name} has died.",
+                            {"victim_id": target.id, "victim_name": target.name})
+
+    # ------------------------------------------------------------------
+    # Two-weapon fighting
+    # ------------------------------------------------------------------
+
+    def _apply_offhand_attack(self, run, state, actor, action, round_num, turn_pos):
+        """Off-hand attack from Two-Weapon Fighting (no ability mod to damage by default)."""
+        target_id = action.get("target_id")
+        target = state.get_by_id(target_id) if target_id else None
+        if target is None or target.is_dead:
+            return
+        if not state.grid.adjacent(actor.position, target.position):
+            return
+
+        weapon = action.get("weapon", {})
+        props = weapon.get("properties") or []
+        if "finesse" in props:
+            mod = max(actor.str_mod, actor.dex_mod)
+        else:
+            mod = actor.str_mod
+        attack_bonus = mod + actor.raw.proficiency_bonus
+        damage_dice = weapon.get("damage_dice", "1d4")
+        damage_type = weapon.get("damage_type", "slashing")
+        weapon_name = weapon.get("name", "off-hand weapon")
+
+        # Two-Weapon Fighting style adds ability modifier to damage
+        has_twf_style = any(
+            "two-weapon fighting" in (f.get("name", "").lower())
+            for f in (actor.raw.class_features or [])
+            if f.get("action_type") == "passive"
+        )
+        damage_mod = mod if has_twf_style else 0
+
+        roll = self.roller.roll(20)
+        total = roll + attack_bonus
+        crit = roll == 20
+        fumble = roll == 1
+        hit = crit or (not fumble and total >= target.ac)
+
+        damage = 0
+        if hit:
+            dice_count, dice_sides = self._parse_dice(damage_dice)
+            roll_count = dice_count * 2 if crit else dice_count
+            rolls = self.roller.roll_dice(roll_count, dice_sides)
+            damage = max(1, sum(rolls) + damage_mod)
+            target.current_hp = max(0, target.current_hp - damage)
+            if target.current_hp == 0:
+                target.is_dead = True
+            state.threat.record_damage(actor.id, target.id, damage)
+            if target.is_dead:
+                state.threat.record_kill(actor.id, target.id, target.team, round_num)
+            note = "CRIT! " if crit else ""
+            desc = (f"{note}{actor.name} off-hand {weapon_name} hits {target.name} "
+                    f"for {damage} {damage_type} damage "
+                    f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac}).")
+            if target.is_dead:
+                desc += f" {target.name} is dead!"
+        else:
+            fumble_note = "FUMBLE! " if fumble else ""
+            desc = (f"{fumble_note}{actor.name} off-hand {weapon_name} misses {target.name} "
+                    f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac}).")
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "off_hand_attack", desc,
+                        {"target_id": target.id, "roll": roll, "total": total,
+                         "hit": hit, "crit": crit, "fumble": fumble,
+                         "damage": damage, "damage_type": damage_type,
+                         "target_hp": target.current_hp, "target_dead": target.is_dead})
+
+        if hit and target.is_dead:
+            self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                            "death", f"{target.name} has died.",
+                            {"victim_id": target.id, "victim_name": target.name})
+
+    # ------------------------------------------------------------------
+    # Reaction helpers
+    # ------------------------------------------------------------------
+
+    def _try_shield_reaction(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        target: CreatureState,
+        attack_total: int,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        """If target can cast Shield as a reaction and it would block this attack, do so."""
+        if target.reaction_used or target.shield_ac_bonus > 0:
+            return
+        if attack_total < target.ac:
+            return  # already a miss — no need
+        if attack_total >= target.ac + 5:
+            return  # even +5 AC won't block this hit
+
+        shield_id = self._find_shield_spell_id(target, state)
+        if shield_id is None:
+            return
+
+        # Expend a level-1 (minimum) spell slot
+        slot_used = None
+        for level_key in sorted((target.spell_slots or {}).keys(), key=int):
+            slot = (target.spell_slots or {}).get(level_key, {})
+            if slot.get("current", 0) > 0:
+                slot_used = level_key
+                break
+        if slot_used is None:
+            return
+
+        target.spell_slots[slot_used]["current"] -= 1
+        target.reaction_used = True
+        target.shield_ac_bonus = 5
+
+        self._log_event(run, round_num, turn_pos, target.id, target.name,
+                        "reaction",
+                        (f"{target.name} casts Shield as a reaction! "
+                         f"+5 AC (now AC {target.ac + 5}) blocks attack roll {attack_total}."),
+                        {"spell": "Shield", "ac_bonus": 5, "new_effective_ac": target.ac + 5,
+                         "attack_total": attack_total})
+
+    def _find_shield_spell_id(self, actor: CreatureState, state: CombatState) -> int | None:
+        """Return the spell ID for Shield if the actor has it in their spell list."""
+        for sid in (actor.raw.spell_list or []):
+            if not isinstance(sid, int) or sid not in state.spells:
+                continue
+            if state.spells[sid].name.lower() == "shield":
+                return sid
+        return None
+
+    @staticmethod
+    def _has_uncanny_dodge(target: CreatureState) -> bool:
+        """True if the target has Uncanny Dodge available as a reaction."""
+        for r in (getattr(target.raw, "reactions", None) or []):
+            if "uncanny dodge" in r.get("name", "").lower():
+                return True
+        return False
+
+    # ------------------------------------------------------------------
+    # Channel Divinity feature implementations
+    # ------------------------------------------------------------------
+
+    def _apply_turn_undead(
+        self, run: CombatRun, state: CombatState, actor: CreatureState, round_num: int, turn_pos: int,
+    ) -> None:
+        dc = 8 + actor.raw.proficiency_bonus + actor.wis_mod
+        for enemy in state.living_enemies_of(actor):
+            subtype = getattr(enemy.raw, "creature_subtype", "") or ""
+            if "undead" not in subtype.lower():
+                continue
+            save = self._roll_save(enemy, "wisdom")
+            if save < dc:
+                if "turned" not in enemy.conditions:
+                    enemy.conditions.append("turned")
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "saving_throw",
+                                f"{enemy.name} fails WIS save ({save} vs DC {dc}) — Turned!",
+                                {"save_roll": save, "dc": dc, "saved": False,
+                                 "save_ability": "wisdom", "spell_name": "Turn Undead",
+                                 "caster_id": actor.id, "damage": 0})
+            else:
+                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                "saving_throw",
+                                f"{enemy.name} resists Turn Undead (WIS {save} vs DC {dc}).",
+                                {"save_roll": save, "dc": dc, "saved": True,
+                                 "save_ability": "wisdom", "spell_name": "Turn Undead",
+                                 "caster_id": actor.id, "damage": 0})
+
+    def _apply_preserve_life(
+        self, run: CombatRun, state: CombatState, actor: CreatureState, round_num: int, turn_pos: int,
+    ) -> None:
+        level = getattr(actor.raw, "level", 1) or 1
+        pool = 5 * level
+        range_cells = 6  # 30 ft
+
+        candidates = [
+            c for c in state.living_allies_of(actor)
+            if (c.current_hp < c.max_hp // 2
+                and state.grid.distance(actor.position, c.position) <= range_cells)
+        ]
+        if actor.current_hp < actor.max_hp // 2:
+            candidates.append(actor)
+
+        if not candidates:
+            self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                            "use_feature", f"{actor.name} uses Preserve Life but no allies need healing.", {})
+            return
+
+        healed: list[str] = []
+        for c in candidates:
+            if pool <= 0:
+                break
+            cap = (c.max_hp // 2) - c.current_hp
+            if cap <= 0:
+                continue
+            amount = min(pool, cap)
+            c.current_hp += amount
+            pool -= amount
+            healed.append(f"{c.name} +{amount}HP")
+
+        desc = f"{actor.name} uses Preserve Life: {'; '.join(healed)}." if healed else f"{actor.name} uses Preserve Life."
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "use_feature", desc, {"feature": "Preserve Life", "healed": healed})
 
     # ------------------------------------------------------------------
     # Spell resolution helpers

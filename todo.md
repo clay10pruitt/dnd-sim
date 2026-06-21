@@ -4,6 +4,8 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 
 **Agents:** see also `.cursor/rules/dnd-sim.mdc` for architecture and conventions.
 
+**Last spell-system update:** PR #27 merged to `main` (Jun 2026). See **Spell system — current state** below.
+
 ---
 
 ## Vision (from initial prompt)
@@ -23,7 +25,92 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 
 ---
 
-## P0 — Correctness bugs
+## Spell system — current state (post PR #27)
+
+**75 spells** seeded in `backend/seed.py` → `Spell` DB rows. Engine entry point: `_apply_spell` in `backend/engine/combat.py`. Targeting/AoE: `backend/engine/spell_targeting.py`. Tactical cast planning: `backend/engine/ai/planner.py`.
+
+**Test coverage:** `backend/tests/test_spells_coverage.py` (172 parametrized tests) + `test_spells_engine.py`, `test_spell_targeting.py`, `test_persistent_zones.py`. Full suite: **972 passed, 12 xfailed** (unimplemented special effects + 2 utility-condition edge cases).
+
+### Implemented end-to-end
+
+| Category | Count | Spells | Notes |
+|----------|------:|--------|-------|
+| Attack + damage | 25 | Fire Bolt, Fireball, Lightning Bolt, Hold Person (save+condition), etc. | Attack rolls, saves, half-on-save, crit/fumble, damage breakdown in logs |
+| Healing | 4 | Cure Wounds, Healing Word, Heal, Mass Cure Wounds | Includes heal AoE |
+| Immediate AoE damage | ~18 | Fireball, Cone of Cold, etc. | Sphere/cube/line/cone templates, LOS occlusion, per-target `saving_throw` events |
+| Persistent AoE zones | 7 | Wall of Fire, Spirit Guardians, Cloud of Daggers, Cloudkill, Flaming Sphere, Black Tentacles, Blade Barrier | `global_effects` with stored cell geometry; turn-start + enter-on-move ticks; `zone_created`/`zone_removed` map overlay |
+| Concentration | many | Hold Person, Spirit Guardians, etc. | One active spell per caster; CON save on damage to break; cleanup removes zones/conditions |
+
+**Combat events:** `spell_cast` (summary), `saving_throw` (one per target, staggered map labels), `zone_created`, `zone_removed`, `concentration_break`.
+
+**AI:** Simple/Tactical filter blocked spells via `can_cast_spell_at`; Tactical uses `ActionPlanner` for move+cast and LOS pursuit; ally-safe AoE placement via `find_best_aoe_placement`.
+
+### Stored effects — registered but partially mechanical
+
+These spells **cast and store** `active_effects`; only some types change rolls:
+
+| Effect type | Applied in combat? | Spells (examples) |
+|-------------|-------------------|-------------------|
+| `bless_die` / `bane_die` | Yes — attacks & saves | Bless, Bane |
+| `grant_advantage_attacks_against` | Yes — weapon attacks | Faerie Fire, Guiding Bolt |
+| `invisible_persistent` | Stored only | Greater Invisibility |
+| `caster_heal_fraction` | Yes on spell hit | Vampiric Touch |
+| `speed_reduction_ft` | Stored only | Ray of Frost |
+| `prevent_healing` | Stored only | Chill Touch |
+| `disadvantage_on_str_attacks` | Stored only | Ray of Enfeeblement |
+| `disadvantage_on_next_attack` | Stored only | Vicious Mockery |
+| `save_penalty_die` / `attack_penalty_die` | Stored only | Mind Sliver, Synaptic Static |
+| `bestow_curse` | Stored only | Bestow Curse |
+| `ac_bonus` | Stored only | **Shield** (+5 AC not applied to `target.ac`) |
+| `multi_ray` | **Not implemented** | **Eldritch Blast** (2 rays), **Scorching Ray** (3 rays) — single attack only today |
+
+### Control / utility spells — conditions without full behavior
+
+Save-based control (Hold Person, Banishment, etc.) **apply conditions on failed save** and concentration tracking works, but **P2 conditions system** still means most conditions don't alter rolls beyond a hardcoded subset (blinded, paralyzed, prone, dodging, frightened, poisoned on attacks).
+
+| Spell | Gap |
+|-------|-----|
+| **Dominate Person** | `charmed` applied; **no puppet AI** (target does not fight for caster) |
+| **Banishment / Fear / Hypnotic Pattern / etc.** | Condition string stored; no forced flee/skip-turn logic |
+| **Slow** | Condition stored; no speed/action economy change |
+| **Web / Entangle** | Condition stored; no movement restriction |
+| **Fog Cloud / Sleep** | Utility-path conditions — **xfail** in coverage tests |
+
+### Special-effect spells — seeded, engine stub only (12 xfail tests)
+
+| Spell | Effect type | What's missing |
+|-------|-------------|----------------|
+| Magic Missile | `auto_hit` | Auto-hit darts (no attack roll bypass) |
+| Misty Step | `teleport` | Caster teleport |
+| Thunderwave | `push` | Forced movement |
+| Witch Bolt | `ongoing_damage` | Repeat action to deal damage |
+| Sleep | `sleep_hp_pool` | HP-pool unconsciousness |
+| Chain Lightning | `chain_lightning` | Secondary targets |
+| Harm | `reduce_max_hp_by_damage` | Max HP reduction |
+| Irresistible Dance | `dance_ac_penalty` | AC penalty + forced movement |
+| Disintegrate | `disintegrate_on_kill` | Body destruction on kill |
+| Sunbeam | `reusable_line_beam` | Action-to-refire while concentrating |
+| **Wall of Ice** | `wall_barrier` | Cast damage works; **no movement blocking** (line zone like Wall of Fire otherwise) |
+
+### Not seeded (2024 PHB backlog — still out of catalogue)
+
+Includes **Haste** (double speed + extra action), **Polymorph**, **Hex**, smite spells, summons, reactions (Counterspell, Absorb Elements), etc. Full exclusion list remains in **Spell system backlog — 2024 PHB exclusions** below.
+
+### Known simplifications (Wall of Fire)
+
+- In-wall cells only for ongoing damage (no 10ft heated-side adjacent damage)
+- Zone direction fixed at cast time (`aoe_direction` on action)
+
+### Next spell priorities (suggested)
+
+1. **P2 conditions** — make stored conditions affect saves, movement, and actions globally
+2. **Special effects** — Magic Missile, Misty Step, Thunderwave push, multi_ray
+3. **Shield `ac_bonus`** — apply during AC check window (1 round)
+4. **Dominate Person** — charmed ally uses Simple AI for caster's team
+5. **Wall of Ice `wall_barrier`** — block movement through line cells
+6. **Haste / Polymorph** — seed + implement action-economy / stat-swap (large)
+
+---
 
 Fix before adding new features.
 
@@ -61,14 +148,15 @@ Recurring across every agent handoff; still not implemented.
 
 ## P3 — Combat engine depth
 
-Incremental rules depth.
+Incremental rules depth. **Spell architecture (PR #27) addressed many items below** — see **Spell system — current state**.
 
-- [ ] Control spells: apply conditions (Hold Person, etc.)
-- [ ] AoE spell resolution (Fireball-style; `is_aoe` logged only today)
-- [ ] Saving throw resolution for monster actions (`save_dc` in model comments)
+- [ ] Control spells: **full** condition behavior (Hold Person applies `paralyzed`; paralyzed works on attacks — but frightened/poisoned/slow/etc. still incomplete)
+- [x] **AoE spell resolution** — templates, LOS, persistent zones, saving throws (Fireball, Wall of Fire, Spirit Guardians, …)
+- [x] **Saving throw resolution for spells** — per-target saves, half damage, `saving_throw` events
+- [ ] Saving throw resolution for **monster actions** (`save_dc` on stat-block actions — e.g. Mummy Dreadful Glare)
 - [ ] Damage resist / immunity / vulnerability (fields exist; never applied)
-- [ ] Concentration tracking and breaks (`is_concentrating` set; never checked)
-- [ ] Ranged **max-range** enforcement (LOS checked; no distance cap)
+- [x] **Concentration tracking and breaks** — one spell per caster; CON save on damage; zone/condition cleanup
+- [ ] Ranged **max-range** enforcement for **weapon** attacks (spell range enforced via `within_spell_range`)
 - [ ] Flanking **attack advantage** (flanking affects movement only today)
 - [ ] Inspiration / exhaustion (stored; unused)
 - [ ] Monster traits (Pack Tactics, Magic Resistance, etc.) — descriptive only
@@ -99,6 +187,7 @@ PC class features and monster abilities from the Tier I–IV seed data that appe
 - [ ] **Fiend Cultist — Hellish Rebuke** — reaction spell; blocked by missing reaction system
 - [ ] **Fiend Cultist — Pact Axe fire rider** — slashing only; extra 3d8 fire not modeled
 - [ ] **Cultist Hierophant — spell stand-ins** — `Flame Strike` / `Dominate Person` used in place of Jallarzi's Storm / Mass Suggestion (not in catalogue)
+- [x] **Roster rebalance** — 5× Cultist (CR 2), 1× Fiend Cultist, 1× Cultist Hierophant (was 4× Fiend + 1× Hierophant)
 
 #### Tier IV — Mummy Lord (Chaotic Cavern)
 - [ ] **Mummy Lord — Dreadful Glare** — save-based monster action; `save_dc` on actions not resolved
@@ -112,7 +201,7 @@ PC class features and monster abilities from the Tier I–IV seed data that appe
 
 ## Spell system backlog — 2024 PHB exclusions (reference)
 
-Spells from the 2024 Player's Handbook that are **not yet seeded or implemented** in the combat engine. Grouped by reason. Revisit after the spell architecture overhaul (PRs A–C) lands.
+Spells from the 2024 Player's Handbook **not yet seeded** in `SPELL_CATALOGUE`. PR #27 landed the architecture; these remain future catalogue additions.
 
 ### Reaction-based spells (blocked by missing reaction system — see P2 Reactions)
 - [ ] **Absorb Elements** (L1 — abjuration, wizard/druid/ranger): halves incoming elemental damage and stores it for next melee attack
@@ -160,10 +249,12 @@ These buff a weapon attack in flight rather than acting as standalone spells.
 - [ ] **Tenser's Transformation** (L6 — transmutation, wizard): full combat stat overhaul; concentration
 - [ ] **Tasha's Otherworldly Guise** (L6 — transmutation, warlock): resistance/immunity + multi-stat transform
 
-### Partially implemented — logged but no mechanical effect
-These are seeded as `Spell` rows (so they appear in logs) but the engine does not enforce their special rules.
-- [ ] **Dominate Person** (L5): WIS save, charmed — controlled-ally AI not implemented; target just skips turns
-- [ ] **Mass Suggestion** (L6): WIS save, control many targets — logged only; no NPC-overrides-AI mechanic
+### Partially implemented — seeded but incomplete special rules
+- [ ] **Dominate Person** (L5): WIS save, `charmed` — **controlled-ally AI not implemented**; target does not fight for caster
+- [ ] **Shield** (L1): `ac_bonus` stored in `active_effects`; **+5 AC not applied** to incoming attacks
+- [ ] **Eldritch Blast / Scorching Ray**: `multi_ray` in seed data; engine fires **one** attack ray only
+- [ ] **Wall of Ice** (L6): cast damage + concentration zone; **`wall_barrier` does not block movement**
+- [ ] **Mass Suggestion** — not in catalogue; Dominate Person used as Hierophant stand-in
 
 ### Utility spells (no combat simulation effect)
 Too numerous to list individually; full list is in `.cursor/plans/spell_architecture_overhaul_3d658104.plan.md`. Representative examples by level:
@@ -193,9 +284,11 @@ Target switching expansion is **done** via threat scoring (PR #11).
 
 ## P5 — Frontend / UX
 
-- [ ] **Damage roll floating text** — backend logs `damage_rolls`; verify/polish full `NdS + mod = total` on floating labels
-- [ ] **Spell cast floating labels** — spells are log-only in canvas; no floating animation like attacks
-- [ ] **Spell/feature/bonus-action canvas animations** — move + attack animated; other action types log-only
+- [x] **Damage roll breakdown in logs** — `format_damage_breakdown`; spell/attack descriptions include `(8d6=28)` style text
+- [x] **Spell save floating labels** — per-target `saving_throw` events; staggered above tokens (initiative-style)
+- [x] **Persistent AoE map overlay** — `zone_created`/`zone_removed` replay in CombatView
+- [ ] **Weapon attack floating labels** — verify/polish full `NdS + mod = total` on floating labels (spells improved; weapons may lag)
+- [ ] **Spell/feature/bonus-action canvas animations** — move + attack/save animated; bonus actions mostly log-only
 - [ ] **Run history UI** — `getRunsForEncounter` exists; `initialRunId` unused; no resume/replay from encounter list
 - [ ] **PC spell editor** — add `healing` / `control` flags for Tactical AI spell matching
 - [ ] **Shortbow preset bug** — `PCSheet.tsx` uses `properties: 'ranged'` string but engine checks `ranged: true` boolean
@@ -238,7 +331,7 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - Seeded reproducible combat runs
 - Browser GUI + turn-by-turn log with round scrubber
 
-### Subsequent work (PRs #1–#25)
+### Subsequent work (PRs #1–#27)
 
 - Placement-based combat IDs; suffixed duplicate names ("Goblin A/B")
 - A* pathfinding, LOS, difficult terrain, smooth paths
@@ -256,12 +349,14 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - 51 unit tests + GitHub Actions CI (4 jobs) + Dependabot
 - DB pinned to `backend/dnd_sim.db`
 - **Project backlog doc** (`todo.md`) + **Cursor agent rules** (`.cursor/rules/dnd-sim.mdc`) — PR #25
+- **Spell architecture overhaul (PR #27):** 75-spell catalogue + DB model, engine rewrite, AoE/LOS targeting, persistent zones (Wall of Fire), per-target save events, ActionPlanner, damage breakdown logs, map zone overlay, 972 tests
 
 ### UI polish (formerly in handoff backlog)
 
 - HP bars on grid tokens and initiative tracker
 - Animated movement (600ms Catmull-Rom spline, move → pause → attack)
 - Initiative roll floating labels
+- Staggered spell save labels + persistent AoE zone overlay (PR #27)
 
 ---
 

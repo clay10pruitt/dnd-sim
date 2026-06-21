@@ -50,22 +50,36 @@ class SimpleAI(BaseAI):
         is_adjacent = grid.adjacent(actor.position, target.position)
         has_los = grid.has_line_of_sight(actor.position, target.position)
         if is_adjacent or has_los:
+            from engine.combat import _extra_attack_count
             attack = _choose_attack(actor, adjacent=is_adjacent)
             if attack:
-                actions.append({
-                    "type": "attack",
-                    "target_id": target.id,
-                    "attack": attack,
-                })
+                n_attacks = _extra_attack_count(actor) + 1
+                for _ in range(n_attacks):
+                    actions.append({
+                        "type": "attack",
+                        "target_id": target.id,
+                        "attack": attack,
+                    })
 
-        # Use a bonus action if available
-        ba = _choose_bonus_action(actor)
-        if ba:
+        # TWF off-hand attack before generic bonus actions
+        from engine.combat import _pick_twf_offhand
+        offhand = _pick_twf_offhand(actor)
+        if offhand and is_adjacent:
             actions.append({
                 "type": "bonus_action",
-                "action": ba,
+                "subtype": "off_hand_attack",
                 "target_id": target.id,
+                "weapon": offhand,
             })
+        else:
+            # Use a bonus action if available
+            ba = _choose_bonus_action(actor)
+            if ba:
+                actions.append({
+                    "type": "bonus_action",
+                    "action": ba,
+                    "target_id": target.id,
+                })
 
         return actions
 

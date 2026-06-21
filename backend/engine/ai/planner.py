@@ -161,12 +161,14 @@ class ActionPlanner:
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
             if attack and (is_adjacent or has_los):
+                from engine.combat import _extra_attack_count
+                n_attacks = _extra_attack_count(actor) + 1
+                attack_actions = [
+                    {"type": "attack", "target_id": target.id, "attack": attack}
+                    for _ in range(n_attacks)
+                ]
                 plans.append(ActionPlan(
-                    actions=[{
-                        "type": "attack",
-                        "target_id": target.id,
-                        "attack": attack,
-                    }],
+                    actions=attack_actions,
                     score=2.0 + (0.5 if is_adjacent else 0.0),
                 ))
 

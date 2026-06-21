@@ -144,16 +144,30 @@ class TacticalAI(BaseAI):
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
             if attack:
-                for _ in range(max(1, self._multiattack_count(actor))):
+                # Queue all attacks (Extra Attack for PCs + Multiattack for monsters)
+                from engine.combat import _extra_attack_count
+                n_attacks = _extra_attack_count(actor) + 1
+                for _ in range(n_attacks):
                     actions.append({"type": "attack", "target_id": target.id, "attack": attack})
 
         ba_spell = self._try_bonus_action_spell(actor, target, state)
         if ba_spell:
             actions.append(ba_spell)
         else:
-            ba = _choose_bonus_action(actor)
-            if ba:
-                actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
+            # TWF off-hand attack before checking generic bonus actions
+            from engine.combat import _pick_twf_offhand
+            offhand = _pick_twf_offhand(actor)
+            if offhand and is_adjacent:
+                actions.append({
+                    "type": "bonus_action",
+                    "subtype": "off_hand_attack",
+                    "target_id": target.id,
+                    "weapon": offhand,
+                })
+            else:
+                ba = _choose_bonus_action(actor)
+                if ba:
+                    actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
 
         return actions if actions else [{"type": "skip"}]
 
