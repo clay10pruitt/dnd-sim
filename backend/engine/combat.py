@@ -17,6 +17,16 @@ from sqlalchemy.orm import Session
 
 from engine.dice import SeededRoller
 from engine.grid import GridMap
+from engine.spell_targeting import (
+    aoe_direction_for_spell,
+    cells_for_spell,
+    gather_aoe_creature_targets,
+    has_spell_los,
+    spell_direction_from_action,
+    spell_origin_from_action,
+    visible_aoe_cells,
+    within_spell_range,
+)
 from models.creature import Creature
 from models.encounter import CombatEvent, CombatRun, Encounter, EncounterCreature
 from models.spell import Spell
@@ -498,13 +508,15 @@ class CombatRunner:
                 target.is_dead = True
                 result += f" {target.name} is dead!"
 
-            # --- Concentration break check ---
+            # --- Concentration break check (state now; log after attack event) ---
+            conc_pending = None
             if target.is_concentrating:
-                self._check_concentration_break(run, state, target, damage, round_num, turn_pos)
+                conc_pending = self._try_concentration_break(state, target, damage)
         else:
             fumble_note = "FUMBLE! " if fumble else ""
             result = (f"{fumble_note}{actor.name} misses {target.name} with {mode_label} {weapon_name} "
                       f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {target.ac}).")
+            conc_pending = None
 
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                         "attack", result,
@@ -525,6 +537,10 @@ class CombatRunner:
                             "target_hp": target.current_hp,
                             "target_dead": target.is_dead,
                         })
+
+        if conc_pending:
+            self._log_concentration_break(run, round_num, turn_pos, conc_pending)
+
         if hit:
             target.last_attacker_id = actor.id
             state.threat.record_damage(actor.id, target.id, damage)
@@ -559,6 +575,58 @@ class CombatRunner:
             return
 
         target_id = action.get("target_id")
+        origin: tuple[int, int] | None = None
+        aoe_direction: tuple[int, int] | None = None
+
+        if spell.aoe_type:
+            origin = spell_origin_from_action(state, actor, spell, target_id, action)
+            aoe_direction = spell_direction_from_action(
+                state, actor, spell, origin, target_id, action,
+            )
+            if not has_spell_los(state.grid, actor.position, spell, None, origin) or not within_spell_range(
+                state.grid, actor.position, spell, None, origin
+            ):
+                level_suffix = "" if spell.level == 0 else f" (L{spell.level})"
+                desc = (
+                    f"{actor.name} casts {spell.name}{level_suffix}, "
+                    f"but line of sight to the target point is blocked."
+                )
+                self._log_event(
+                    run, round_num, turn_pos, actor.id, actor.name, "spell_cast", desc,
+                    {"spell_id": spell_id, "spell": spell.name, "blocked": True},
+                )
+                if is_bonus:
+                    actor.bonus_action_used = True
+                else:
+                    actor.action_used = True
+                return
+        elif spell.range_type == "ranged" and target_id:
+            target_obj = state.get_by_id(target_id)
+            if target_obj and (
+                not has_spell_los(state.grid, actor.position, spell, target_obj.position, None)
+                or not within_spell_range(
+                    state.grid, actor.position, spell, target_obj.position, None
+                )
+            ):
+                level_suffix = "" if spell.level == 0 else f" (L{spell.level})"
+                desc = (
+                    f"{actor.name} casts {spell.name}{level_suffix} at {target_obj.name}, "
+                    f"but line of sight is blocked."
+                )
+                self._log_event(
+                    run, round_num, turn_pos, actor.id, actor.name, "spell_cast", desc,
+                    {
+                        "spell_id": spell_id,
+                        "spell": spell.name,
+                        "target_id": target_id,
+                        "blocked": True,
+                    },
+                )
+                if is_bonus:
+                    actor.bonus_action_used = True
+                else:
+                    actor.action_used = True
+                return
 
         # 1. Consume spell slot
         if spell.level > 0 and actor.spell_slots:
@@ -574,7 +642,7 @@ class CombatRunner:
             actor.concentrating_spell_id = spell_id
 
         # 3. Gather targets
-        targets = self._gather_spell_targets(state, actor, spell, target_id)
+        targets = self._gather_spell_targets(state, actor, spell, target_id, action)
 
         # 4. Self-buff: target is the caster
         if spell.target_type == "self" and not targets:
@@ -592,8 +660,14 @@ class CombatRunner:
 
         # 6. Apply spell to each target
         all_results = []
+        pending_concentration: list[dict[str, Any]] = []
         for tgt in targets:
-            result = self._resolve_spell_on_target(run, state, actor, spell, tgt, round_num)
+            result = self._resolve_spell_on_target(
+                run, state, actor, spell, tgt, round_num, turn_pos,
+            )
+            conc = result.pop("_concentration_pending", None)
+            if conc:
+                pending_concentration.append(conc)
             all_results.append(result)
 
         # 7. Register persistent AoE global effects
@@ -604,7 +678,8 @@ class CombatRunner:
                 "caster_aura_damage_on_enter_or_start",
             }
             if any(e.get("type") in persistent_types for e in spell.effects):
-                origin = self._get_aoe_origin(state, actor, spell, target_id)
+                if origin is None:
+                    origin = spell_origin_from_action(state, actor, spell, target_id, action)
                 is_aura = any(
                     e.get("type") == "caster_aura_damage_on_enter_or_start"
                     for e in spell.effects
@@ -667,12 +742,26 @@ class CombatRunner:
             names = ", ".join(r["target_name"] for r in dead_targets)
             desc += f" {names} {'is' if len(dead_targets)==1 else 'are'} dead!"
 
+        aoe_meta: dict[str, Any] | None = None
+        if spell.aoe_type and origin is not None:
+            template = cells_for_spell(state.grid, spell, origin, aoe_direction)
+            visible = visible_aoe_cells(state.grid, origin, template)
+            aoe_meta = {
+                "aoe_origin": list(origin),
+                "aoe_type": spell.aoe_type,
+                "aoe_size_ft": spell.aoe_size_ft,
+                "affected_cells": [list(c) for c in sorted(visible)],
+            }
+
         details = self._build_spell_event_details(
             spell, spell_id, target_id, all_results, n_targets,
-            total_damage, total_healing,
+            total_damage, total_healing, aoe_meta=aoe_meta,
         )
 
         self._log_event(run, round_num, turn_pos, actor.id, actor.name, "spell_cast", desc, details)
+
+        for conc in pending_concentration:
+            self._log_concentration_break(run, round_num, turn_pos, conc)
 
         # Log deaths
         for tgt in targets:
@@ -815,11 +904,15 @@ class CombatRunner:
         actor: CreatureState,
         spell: Spell,
         target_id: int | None,
+        action: dict | None = None,
     ) -> list[CreatureState]:
         """Return the list of CreatureState objects that this spell affects."""
         if spell.aoe_type:
-            origin = self._get_aoe_origin(state, actor, spell, target_id)
-            return self._get_aoe_targets(state, actor, spell, origin)
+            origin = spell_origin_from_action(state, actor, spell, target_id, action)
+            direction = spell_direction_from_action(
+                state, actor, spell, origin, target_id, action,
+            )
+            return gather_aoe_creature_targets(state, actor, spell, origin, direction)
         else:
             target = state.get_by_id(target_id) if target_id else None
             if (
@@ -980,6 +1073,7 @@ class CombatRunner:
         n_targets: int,
         total_damage: int,
         total_healing: int,
+        aoe_meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Build spell_cast event details mirroring weapon attack payloads."""
         details: dict[str, Any] = {
@@ -1031,6 +1125,9 @@ class CombatRunner:
         elif all_results:
             details["results"] = all_results
 
+        if aoe_meta:
+            details.update(aoe_meta)
+
         return details
 
     def _get_aoe_origin(
@@ -1039,56 +1136,9 @@ class CombatRunner:
         actor: CreatureState,
         spell: Spell,
         target_id: int | None,
+        action: dict | None = None,
     ) -> tuple[int, int]:
-        if spell.range_type == "self":
-            return actor.position
-        if target_id:
-            target = state.get_by_id(target_id)
-            if target:
-                return target.position
-        return actor.position
-
-    def _get_aoe_targets(
-        self,
-        state: CombatState,
-        actor: CreatureState,
-        spell: Spell,
-        origin: tuple[int, int],
-    ) -> list[CreatureState]:
-        """Collect all creatures within the AoE radius of origin."""
-        radius_cells = (spell.aoe_size_ft or 0) // 5
-        result = []
-
-        # Limit max_targets from effects dict if present (e.g. Bane/Bless)
-        max_targets = None
-        for eff in (spell.effects or []):
-            if "max_targets" in eff:
-                max_targets = eff["max_targets"]
-                break
-
-        for creature in state.all_living():
-            dist = state.grid.distance(creature.position, origin)
-            if dist > radius_cells:
-                continue
-
-            is_self = creature.id == actor.id
-            is_ally = bool(actor.team and creature.team == actor.team)
-
-            # Caster is never hit by their own AoE (allies/enemies still are).
-            if is_self:
-                continue
-            if is_ally:
-                if not spell.aoe_affects_allies:
-                    continue
-            else:
-                if not spell.aoe_affects_enemies:
-                    continue
-
-            result.append(creature)
-            if max_targets and len(result) >= max_targets:
-                break
-
-        return result
+        return spell_origin_from_action(state, actor, spell, target_id, action)
 
     def _resolve_spell_on_target(
         self,
@@ -1098,6 +1148,7 @@ class CombatRunner:
         spell: Spell,
         target: CreatureState,
         round_num: int,
+        turn_pos: int,
     ) -> dict[str, Any]:
         """Apply one spell to one target. Returns a result dict."""
         result: dict[str, Any] = {
@@ -1112,11 +1163,17 @@ class CombatRunner:
             "target_dead": False,
         }
 
-        # LOS check for ranged spells
-        if spell.range_type == "ranged" and spell.attack_type:
+        # LOS check for ranged spells (attack and save)
+        if spell.range_type == "ranged" and not spell.aoe_type:
             if not state.grid.has_line_of_sight(actor.position, target.position):
                 result["blocked"] = True
                 return result
+            if spell.range_ft:
+                range_cells = spell.range_ft // 5
+                if state.grid.distance(actor.position, target.position) > range_cells:
+                    result["blocked"] = True
+                    result["out_of_range"] = True
+                    return result
 
         if spell.attack_type:
             # Attack roll spell
@@ -1154,9 +1211,10 @@ class CombatRunner:
                 result["damage"] = damage
                 self._deal_damage(state, actor, target, damage, spell.damage_type or "force")
 
-                # Concentration break on the target
                 if target.is_concentrating and damage > 0:
-                    self._check_concentration_break(run, state, target, damage, round_num, 0)
+                    conc = self._try_concentration_break(state, target, damage)
+                    if conc:
+                        result["_concentration_pending"] = conc
 
                 # Conditions on hit
                 self._apply_conditions(state, actor, spell, target, result)
@@ -1190,7 +1248,9 @@ class CombatRunner:
                     result["damage"] = damage
                     self._deal_damage(state, actor, target, damage, spell.damage_type or "force")
                     if target.is_concentrating and damage > 0:
-                        self._check_concentration_break(run, state, target, damage, round_num, 0)
+                        conc = self._try_concentration_break(state, target, damage)
+                        if conc:
+                            result["_concentration_pending"] = conc
 
             if not saved:
                 self._apply_conditions(state, actor, spell, target, result)
@@ -1294,16 +1354,13 @@ class CombatRunner:
         if target.is_dead:
             state.threat.record_kill(actor.id, target.id, target.team, state.round_number)
 
-    def _check_concentration_break(
+    def _try_concentration_break(
         self,
-        run: CombatRun,
         state: CombatState,
         target: CreatureState,
         damage: int,
-        round_num: int,
-        turn_pos: int,
-    ) -> None:
-        """Roll CON save; break concentration on failure."""
+    ) -> dict[str, Any] | None:
+        """Roll CON save; break concentration on failure. Returns log payload or None."""
         dc = max(10, damage // 2)
         con_roll = self.roller.roll(20) + target.con_mod
         profs = getattr(target.raw, "saving_throw_proficiencies", None) or []
@@ -1311,11 +1368,30 @@ class CombatRunner:
             con_roll += target.raw.proficiency_bonus
         if con_roll < dc:
             self._break_concentration(state, target)
-            self._log_event(run, round_num, turn_pos, target.id, target.name,
-                            "concentration_break",
-                            f"{target.name}'s concentration is broken! "
-                            f"(CON save {con_roll} vs DC {dc}).",
-                            {"dc": dc, "roll": con_roll})
+            return {
+                "target_id": target.id,
+                "target_name": target.name,
+                "dc": dc,
+                "roll": con_roll,
+            }
+        return None
+
+    def _log_concentration_break(
+        self,
+        run: CombatRun,
+        round_num: int,
+        turn_pos: int,
+        info: dict[str, Any],
+    ) -> None:
+        name = info["target_name"]
+        con_roll = info["roll"]
+        dc = info["dc"]
+        self._log_event(
+            run, round_num, turn_pos, info["target_id"], name,
+            "concentration_break",
+            f"{name}'s concentration is broken! (CON save {con_roll} vs DC {dc}).",
+            {"dc": dc, "roll": con_roll},
+        )
 
     def _break_concentration(self, state: CombatState, actor: CreatureState) -> None:
         """End the actor's concentration and remove sourced conditions/effects."""

@@ -1,8 +1,9 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createRun, getRun, getMap, getCreatures } from '../../api/client';
-import type { Encounter } from '../../api/types';
+import type { Encounter, Creature } from '../../api/types';
 import { replayCreatureStats, hpBarColor } from './replayCreatureStats';
+import { getDisplayLevel } from '../../utils/displayLevel';
 
 const GUTTER = 20; // px reserved along the top and left for grid labels
 const CELL_SIZES = [24, 32, 40, 48, 56, 64];
@@ -14,6 +15,7 @@ const EVENT_EMOJIS: Record<string, string> = {
   attack: '⚔️',
   death: '💀',
   spell_cast: '✨',
+  concentration_break: '💫',
   bonus_action: '🗡️',
   use_feature: '⭐',
   disengage: '🚶',
@@ -32,6 +34,7 @@ const EVENT_COLORS: Record<string, string> = {
   damage: 'text-red-400',
   death: 'text-red-600 font-bold',
   spell_cast: 'text-purple-400',
+  concentration_break: 'text-violet-300',
   bonus_action: 'text-cyan-400',
   use_feature: 'text-yellow-300',
   disengage: 'text-teal-400',
@@ -307,6 +310,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     [run, displayRound, displayTurn],
   );
 
+  const creatureByPlacementId = useMemo(() => {
+    const byTemplate = new Map(creatures.map((c) => [c.id, c]));
+    const map = new Map<number, Creature>();
+    for (const cp of encounter.creature_placements) {
+      const template = byTemplate.get(cp.creature_id);
+      if (template) map.set(cp.id, template);
+    }
+    return map;
+  }, [creatures, encounter.creature_placements]);
+
   // ---------------------------------------------------------------------------
   // Navigation handlers
   // ---------------------------------------------------------------------------
@@ -505,7 +518,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         e.round_number === displayRound &&
         e.turn_order === displayTurn &&
         e.event_type === 'spell_cast' &&
-        e.details?.target_id != null,
+        !e.details?.blocked,
     );
     const combatEventThisTurn = attackEventThisTurn ?? spellEventThisTurn;
     const isSpellCombat = combatEventThisTurn?.event_type === 'spell_cast';
@@ -568,6 +581,17 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             },
           ]
         : [];
+
+    const aoeAffectedCells: [number, number][] = Array.isArray(
+      spellEventThisTurn?.details?.affected_cells,
+    )
+      ? (spellEventThisTurn!.details!.affected_cells as [number, number][])
+      : [];
+    const aoeOrigin = spellEventThisTurn?.details?.aoe_origin as
+      | [number, number]
+      | undefined;
+    const spellDamageType =
+      (spellEventThisTurn?.details?.damage_type as string | undefined) ?? '';
 
     // IDs killed on this specific turn — death visual deferred until animation hits
     const deferredDeadIds = new Set<number>();
@@ -672,6 +696,53 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       ctx.textAlign = 'right';
       for (let y = 0; y < mapData.height; y++) {
         ctx.fillText(String(y + 1), GUTTER - 3, GUTTER + y * cellSize + cellSize / 2);
+      }
+
+      // Spell AoE overlay (during cast animation + label linger)
+      const showAoe =
+        isSpellCombat &&
+        aoeAffectedCells.length > 0 &&
+        (phase.kind === 'attacking' ||
+          (phase.kind === 'idle' && attackOverlayStartMs != null));
+      if (showAoe) {
+        const aoeAlpha =
+          phase.kind === 'attacking'
+            ? Math.min(0.42, 0.12 + phase.t * 0.5)
+            : 0.35;
+        const aoeColor =
+          spellDamageType === 'fire'
+            ? `rgba(251, 146, 60, ${aoeAlpha})`
+            : spellDamageType === 'cold'
+              ? `rgba(147, 197, 253, ${aoeAlpha})`
+              : spellDamageType === 'lightning'
+                ? `rgba(250, 204, 21, ${aoeAlpha})`
+                : `rgba(167, 139, 250, ${aoeAlpha})`;
+        for (const [gx, gy] of aoeAffectedCells) {
+          ctx.fillStyle = aoeColor;
+          ctx.fillRect(
+            GUTTER + gx * cellSize,
+            GUTTER + gy * cellSize,
+            cellSize,
+            cellSize,
+          );
+        }
+        if (aoeOrigin && combatActorId != null) {
+          const casterPos = positions.get(combatActorId);
+          if (casterPos && (casterPos[0] !== aoeOrigin[0] || casterPos[1] !== aoeOrigin[1])) {
+            const x1 = GUTTER + casterPos[0] * cellSize + cellSize / 2;
+            const y1 = GUTTER + casterPos[1] * cellSize + cellSize / 2;
+            const x2 = GUTTER + aoeOrigin[0] * cellSize + cellSize / 2;
+            const y2 = GUTTER + aoeOrigin[1] * cellSize + cellSize / 2;
+            ctx.strokeStyle = `rgba(196, 181, 253, ${aoeAlpha + 0.15})`;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
       }
 
       // -----------------------------------------------------------------------
@@ -1379,6 +1450,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                     const isActive =
                       displayRound > 0 && e.actor_id === activePlacementId;
                     const stats = e.actor_id != null ? creatureStats.get(e.actor_id) : undefined;
+                    const templateCreature =
+                      e.actor_id != null ? creatureByPlacementId.get(e.actor_id) : undefined;
+                    const displayLevel = templateCreature
+                      ? getDisplayLevel(templateCreature)
+                      : null;
                     const hpRatio =
                       stats && stats.max > 0
                         ? Math.max(0, stats.current / stats.max)
@@ -1394,9 +1470,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                               : 'bg-gray-700'
                         }`}
                       >
-                        <div className="flex justify-between text-xs">
-                          <span>{e.actor_name}</span>
-                          <span className="text-amber-300 font-mono">
+                        <div className="flex justify-between text-xs gap-2">
+                          <span className="truncate">
+                            {e.actor_name}
+                            {displayLevel != null && (
+                              <span className="ml-1.5 text-gray-400 font-normal">
+                                Lv {displayLevel}
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-amber-300 font-mono shrink-0">
                             {e.details?.total as number}
                           </span>
                         </div>

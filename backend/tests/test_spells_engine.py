@@ -468,6 +468,36 @@ class TestAoESpells:
         assert details.get("results")
         assert all(r.get("save_roll") is not None for r in details["results"])
 
+    def test_aoe_occluded_by_blocking_object(self):
+        """Fireball should not damage creatures behind a wall from the detonation point."""
+        sp = _spell(
+            id=9, name="Fireball", save_ability="dexterity",
+            damage_dice="8d6", damage_type="fire",
+            damage_on_save_half=True, aoe_type="sphere", aoe_size_ft=20,
+            range_type="ranged", range_ft=150,
+            aoe_affects_allies=True, aoe_affects_enemies=True,
+        )
+        raw = make_creature_raw(intelligence=18, proficiency_bonus=3)
+        raw.pc_class = "Wizard"
+        caster = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        visible = make_creature_state(2, team="monsters", position=(2, 0))
+        behind_wall = make_creature_state(3, team="monsters", position=(6, 0))
+        state = CombatState(
+            grid=GridMap(10, 10, {(4, 0)}, set()),
+            creatures=[caster, visible, behind_wall],
+            spells={sp.id: sp},
+        )
+        runner = _make_runner(seed=1)
+        action = {
+            "type": "cast_spell",
+            "spell_id": 9,
+            "target_id": 2,
+            "aoe_origin": [2, 0],
+        }
+        runner._apply_spell(runner.run, state, caster, action, 1, 2)
+        assert visible.current_hp < visible.max_hp
+        assert behind_wall.current_hp == behind_wall.max_hp
+
 
 # ---------------------------------------------------------------------------
 # Concentration
@@ -508,6 +538,34 @@ class TestConcentration:
         runner._break_concentration(state, caster)
         assert not caster.is_concentrating
         assert "paralyzed" not in target.conditions
+
+    def test_concentration_break_logged_after_spell_cast(self):
+        sp = _spell(
+            id=11, name="Fire Bolt", attack_type="ranged", range_type="ranged",
+            range_ft=120, damage_dice="1d10", damage_type="fire",
+        )
+        raw = make_creature_raw(intelligence=18, proficiency_bonus=3, constitution=6)
+        raw.pc_class = "Wizard"
+        caster = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        target = make_creature_state(2, team="monsters", position=(3, 0))
+        target.is_concentrating = True
+        target.raw.constitution = 6
+        state = _state_with_spell(sp, caster, target)
+        runner = _make_runner(seed=99)
+        runner._apply_spell(
+            runner.run, state, caster,
+            {"type": "cast_spell", "spell_id": 11, "target_id": 2},
+            round_num=1, turn_pos=3,
+        )
+        events = [c.args[0] for c in runner.db.add.call_args_list]
+        spell_events = [e for e in events if e.event_type == "spell_cast"]
+        conc_events = [e for e in events if e.event_type == "concentration_break"]
+        assert spell_events, "expected spell_cast"
+        if conc_events:
+            spell_idx = events.index(spell_events[0])
+            conc_idx = events.index(conc_events[0])
+            assert spell_idx < conc_idx
+            assert conc_events[0].turn_order == 3
 
 
 # ---------------------------------------------------------------------------

@@ -28,6 +28,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
+from engine.spell_targeting import (
+    count_enemies_in_aoe,
+    find_best_aoe_placement,
+    is_damage_spell,
+)
 from engine.ai.simple import _action_available, _choose_attack, _choose_bonus_action
 from engine.ai.threat import compute_threat_score
 
@@ -216,13 +221,23 @@ class TacticalAI(BaseAI):
             sp = state.spells[sid]
             if (sp.tags and "control" in sp.tags and sp.aoe_type
                     and self._has_spell_slot(actor, sp.level)
-                    and not actor.is_concentrating
-                    and self._count_aoe_hits(actor, sid, state) >= 2):
+                    and not actor.is_concentrating):
                 anchor = self._best_aoe_anchor(actor, enemies, state)
+                if not anchor:
+                    continue
+                placement = find_best_aoe_placement(state, actor, sp, [anchor], avoid_allies=True)
+                if placement is None:
+                    continue
+                origin, direction = placement
+                hits = self._count_aoe_hits_at(actor, sid, state, origin, direction)
+                if hits < 2:
+                    continue
                 return [{
                     "type": "cast_spell",
                     "spell_id": sid,
-                    "target_id": anchor.id if anchor else None,
+                    "target_id": anchor.id,
+                    "aoe_origin": list(origin),
+                    "aoe_direction": list(direction),
                 }]
         return None
 
@@ -251,12 +266,44 @@ class TacticalAI(BaseAI):
         def _score(item: tuple[int, Any]) -> float:
             sid, sp = item
             if sp.aoe_type:
-                hits = self._count_aoe_hits(actor, sid, state)
+                placement = find_best_aoe_placement(state, actor, sp, [target], avoid_allies=True)
+                if placement is None:
+                    return -1.0
+                origin, direction = placement
+                hits = self._count_aoe_hits_at(actor, sid, state, origin, direction)
                 return sp.level + max(0, hits - 1) * 0.5
             return float(sp.level)
 
-        best_id, _ = max(candidates, key=_score)
-        return [{"type": "cast_spell", "spell_id": best_id, "target_id": target.id}]
+        best_id, best_sp = max(candidates, key=_score)
+        if _score((best_id, best_sp)) < 0:
+            return None
+        placement = (
+            find_best_aoe_placement(state, actor, best_sp, [target], avoid_allies=True)
+            if best_sp.aoe_type else None
+        )
+        if best_sp.aoe_type and placement is None:
+            return None
+        action: dict[str, Any] = {
+            "type": "cast_spell",
+            "spell_id": best_id,
+            "target_id": target.id,
+        }
+        if placement:
+            origin, direction = placement
+            action["aoe_origin"] = list(origin)
+            action["aoe_direction"] = list(direction)
+        actions: list[dict[str, Any]] = []
+        if (
+            best_sp.aoe_type
+            and is_damage_spell(best_sp)
+            and getattr(best_sp, "range_type", None) == "self"
+            and best_sp.aoe_type in ("line", "cone", "cube")
+        ):
+            move = self._try_aoe_positioning_move(actor, best_sp, target, state)
+            if move:
+                actions.append(move)
+        actions.append(action)
+        return actions
 
     def _try_bonus_action_spell(
         self,
@@ -325,26 +372,73 @@ class TacticalAI(BaseAI):
         )
         return best
 
+    def _count_aoe_hits_at(
+        self,
+        actor: CreatureState,
+        spell_id: int,
+        state: CombatState,
+        origin: tuple[int, int],
+        direction: tuple[int, int] | None = None,
+    ) -> int:
+        """Enemies caught in occluded AoE at a specific origin."""
+        sp = state.spells.get(spell_id)
+        if not sp:
+            return 0
+        return count_enemies_in_aoe(state, actor, sp, origin, direction)
+
     def _count_aoe_hits(
         self,
         actor: CreatureState,
         spell_id: int,
         state: CombatState,
     ) -> int:
-        """Estimate number of enemies caught in best-placement AoE for a spell."""
+        """Estimate max enemies caught using best ally-safe cast point."""
         sp = state.spells.get(spell_id)
         if not sp or not sp.aoe_size_ft:
             return 0
-        radius_cells = sp.aoe_size_ft // 5
         enemies = state.living_enemies_of(actor)
         best = 0
         for anchor in enemies:
-            count = sum(
-                1 for e in enemies
-                if state.grid.distance(e.position, anchor.position) <= radius_cells
-            )
-            best = max(best, count)
+            placement = find_best_aoe_placement(state, actor, sp, [anchor], avoid_allies=True)
+            if placement:
+                origin, direction = placement
+                best = max(best, self._count_aoe_hits_at(actor, spell_id, state, origin, direction))
         return best
+
+    def _try_aoe_positioning_move(
+        self,
+        actor: CreatureState,
+        spell: Any,
+        target: CreatureState,
+        state: CombatState,
+    ) -> dict[str, Any] | None:
+        """Move before a self-origin damage AoE when standing still would clip allies."""
+        if find_best_aoe_placement(state, actor, spell, [target], avoid_allies=True):
+            return None
+
+        grid = state.grid
+        occupied = {c.position for c in state.all_living() if c.id != actor.id}
+        reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
+
+        best_cell: tuple[int, int] | None = None
+        best_score = -1
+        for cell in reachable:
+            if cell == actor.position:
+                continue
+            placement = find_best_aoe_placement(
+                state, actor, spell, [target], caster_position=cell, avoid_allies=True,
+            )
+            if not placement:
+                continue
+            origin, direction = placement
+            score = count_enemies_in_aoe(state, actor, spell, origin, direction)
+            if score > best_score:
+                best_score = score
+                best_cell = cell
+
+        if best_cell is None:
+            return None
+        return {"type": "move", "destination": best_cell, "cost": reachable[best_cell]}
 
     def _try_class_feature(
         self,

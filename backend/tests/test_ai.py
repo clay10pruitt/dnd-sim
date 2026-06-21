@@ -159,6 +159,30 @@ class TestTacticalAI:
         actor = make_creature_state(1, raw=raw)
         assert TacticalAI()._multiattack_count(actor) == 2
 
+    def test_try_damage_spell_skips_when_only_allies_in_blast(self):
+        fireball_spell = SimpleNamespace(
+            id=3, name="Fireball", level=3, damage_dice="8d6", damage_type="fire",
+            healing_dice=None, tags=["damage", "aoe"], aoe_type="sphere", aoe_size_ft=20,
+            range_type="ranged", range_ft=150,
+            aoe_affects_allies=True, aoe_affects_enemies=True,
+            casting_time="action", concentration=False, effects=None,
+        )
+        raw = make_creature_raw(spell_list=[3])
+        actor = make_creature_state(1, team="heroes", position=(0, 0), raw=raw)
+        actor.spell_slots = {"3": {"current": 1}}
+        ally = make_creature_state(2, team="heroes", position=(1, 0))
+        # Enemy stacked with ally — any blast that catches the enemy also catches the ally
+        target = make_creature_state(3, team="monsters", position=(1, 0))
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(
+            grid=grid,
+            creatures=[actor, ally, target],
+            spells={3: fireball_spell},
+        )
+        ai = TacticalAI()
+        result = ai._try_damage_spell(actor, target, state)
+        assert result is None
+
 
 class TestFlankingCell:
     def test_opposite_sides_flank(self):
