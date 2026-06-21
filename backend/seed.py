@@ -6,7 +6,8 @@ Run from the backend/ directory with the venv active:
     python seed.py --reset   # drop all tables and re-seed
 
 Creates:
-  - 4 Player Characters (Fighter, Wizard, Rogue, Cleric)
+  - ~75 PHB 2024 Spells (levels 0-6, combat-meaningful)
+  - 4 Player Characters (Fighter, Wizard, Rogue, Cleric) with spell IDs
   - 4 standard Goblins
   - 1 Goblin Boss
   - 4 Maps (Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field)
@@ -17,16 +18,950 @@ import os
 import random
 import sys
 
-# Ensure the backend package root is on the path when run directly
 sys.path.insert(0, os.path.dirname(__file__))
 
 from database import Base, SessionLocal, engine
 from models.creature import Creature
 from models.encounter import Encounter, EncounterCreature
 from models.map import Map, MapObject, TerrainCell
+from models.spell import Spell
 
 Base.metadata.create_all(bind=engine)
 
+# ---------------------------------------------------------------------------
+# Spell catalogue — 2024 PHB (combat-meaningful spells only, levels 0-6)
+# ---------------------------------------------------------------------------
+
+SPELL_CATALOGUE: list[dict] = [
+    # ── Cantrips ────────────────────────────────────────────────────────────
+    {
+        "name": "Fire Bolt",
+        "level": 0, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "2d10", "damage_type": "fire",
+        "classes": ["wizard", "sorcerer", "artificer"],
+        "tags": ["damage"],
+        "description": "Hurl a mote of fire at a creature or object. On a hit, 2d10 fire damage.",
+    },
+    {
+        "name": "Eldritch Blast",
+        "level": 0, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "1d10", "damage_type": "force",
+        "effects": [{"type": "multi_ray", "rays": 2}],
+        "classes": ["warlock"],
+        "tags": ["damage"],
+        "description": "A beam of crackling energy streaks toward a creature. At level 5 this fires 2 beams.",
+    },
+    {
+        "name": "Sacred Flame",
+        "level": 0, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "1d8", "damage_type": "radiant",
+        "damage_on_save_half": False,
+        "classes": ["cleric"],
+        "tags": ["damage"],
+        "description": "Flame-like radiance descends. Target makes a DEX save or takes 1d8 radiant (no cover benefit).",
+    },
+    {
+        "name": "Ray of Frost",
+        "level": 0, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "1d8", "damage_type": "cold",
+        "effects": [{"type": "speed_reduction_ft", "amount": 10, "duration_rounds": 1}],
+        "classes": ["wizard", "sorcerer", "artificer"],
+        "tags": ["damage", "debuff"],
+        "description": "A frigid beam of blue-white light. On a hit, 1d8 cold and speed -10ft until start of your next turn.",
+    },
+    {
+        "name": "Chill Touch",
+        "level": 0, "school": "necromancy", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "1d10", "damage_type": "necrotic",
+        "effects": [{"type": "prevent_healing", "duration_rounds": 1}],
+        "classes": ["wizard", "sorcerer", "warlock", "cleric"],
+        "tags": ["damage", "debuff"],
+        "description": "On a hit, 1d10 necrotic damage and the target can't regain HP until the start of your next turn.",
+    },
+    {
+        "name": "Toll the Dead",
+        "level": 0, "school": "necromancy", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "damage_dice": "1d8", "damage_type": "necrotic",
+        "damage_on_save_half": False,
+        "effects": [{"type": "empowered_if_wounded", "wounded_dice": "1d12"}],
+        "classes": ["cleric", "warlock", "wizard"],
+        "tags": ["damage"],
+        "description": "WIS save or 1d8 necrotic (1d12 if the target is missing HP).",
+    },
+    {
+        "name": "Shocking Grasp",
+        "level": 0, "school": "evocation", "casting_time": "action",
+        "range_type": "touch", "target_type": "enemy",
+        "attack_type": "melee_spell",
+        "damage_dice": "1d8", "damage_type": "lightning",
+        "effects": [{"type": "prevent_reaction", "duration_rounds": 1}],
+        "classes": ["wizard", "sorcerer", "artificer"],
+        "tags": ["damage", "debuff"],
+        "description": "On a hit, 1d8 lightning and the target can't take reactions until the start of your next turn.",
+    },
+    {
+        "name": "Vicious Mockery",
+        "level": 0, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "damage_dice": "1d4", "damage_type": "psychic",
+        "damage_on_save_half": False,
+        "effects": [{"type": "disadvantage_on_next_attack", "duration_rounds": 1}],
+        "classes": ["bard"],
+        "tags": ["damage", "debuff"],
+        "description": "WIS save or 1d4 psychic and disadvantage on the next attack roll before start of your next turn.",
+    },
+    {
+        "name": "Poison Spray",
+        "level": 0, "school": "conjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 10, "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "1d12", "damage_type": "poison",
+        "damage_on_save_half": False,
+        "classes": ["wizard", "druid", "sorcerer", "warlock", "artificer"],
+        "tags": ["damage"],
+        "description": "CON save or 1d12 poison damage.",
+    },
+    {
+        "name": "Mind Sliver",
+        "level": 0, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "intelligence",
+        "damage_dice": "1d6", "damage_type": "psychic",
+        "damage_on_save_half": False,
+        "effects": [{"type": "save_penalty_die", "sides": 4, "duration_rounds": 1}],
+        "classes": ["wizard", "sorcerer", "warlock"],
+        "tags": ["damage", "debuff"],
+        "description": "INT save or 1d6 psychic and -1d4 to the target's next saving throw.",
+    },
+    {
+        "name": "Thunderclap",
+        "level": 0, "school": "evocation", "casting_time": "action",
+        "range_type": "self", "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "1d6", "damage_type": "thunder",
+        "damage_on_save_half": False,
+        "aoe_type": "sphere", "aoe_size_ft": 5,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "classes": ["wizard", "sorcerer", "warlock", "bard", "druid", "ranger", "artificer"],
+        "tags": ["damage", "aoe"],
+        "description": "CON save within 5ft or 1d6 thunder damage.",
+    },
+    {
+        "name": "Acid Splash",
+        "level": 0, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "1d6", "damage_type": "acid",
+        "damage_on_save_half": False,
+        "classes": ["wizard", "sorcerer", "artificer"],
+        "tags": ["damage"],
+        "description": "DEX save or 1d6 acid damage. Can target two adjacent creatures.",
+    },
+
+    # ── Level 1 ─────────────────────────────────────────────────────────────
+    {
+        "name": "Magic Missile",
+        "level": 1, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "damage_dice": "3d4+3", "damage_type": "force",
+        "effects": [{"type": "auto_hit", "darts": 3, "dice_per_dart": "1d4+1"}],
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage"],
+        "description": "Three darts, each dealing 1d4+1 force, that hit automatically.",
+    },
+    {
+        "name": "Burning Hands",
+        "level": 1, "school": "evocation", "casting_time": "action",
+        "range_type": "self", "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "3d6", "damage_type": "fire",
+        "damage_on_save_half": True,
+        "aoe_type": "cone", "aoe_size_ft": 15,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage", "aoe"],
+        "description": "Each creature in a 15ft cone makes a DEX save or takes 3d6 fire (half on success).",
+    },
+    {
+        "name": "Thunderwave",
+        "level": 1, "school": "evocation", "casting_time": "action",
+        "range_type": "self", "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "2d8", "damage_type": "thunder",
+        "damage_on_save_half": True,
+        "aoe_type": "cube", "aoe_size_ft": 15,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "effects": [{"type": "push", "distance_ft": 10}],
+        "classes": ["wizard", "sorcerer", "bard", "cleric", "druid", "paladin", "ranger", "warlock"],
+        "tags": ["damage", "aoe"],
+        "description": "15ft cube CON save or 2d8 thunder and pushed 10ft (half damage on success).",
+    },
+    {
+        "name": "Chromatic Orb",
+        "level": 1, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 90, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "3d8", "damage_type": "fire",
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage"],
+        "description": "A 4-inch sphere of fire (or other element). Ranged spell attack for 3d8 damage.",
+    },
+    {
+        "name": "Ray of Sickness",
+        "level": 1, "school": "necromancy", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "2d8", "damage_type": "poison",
+        "conditions": ["poisoned"],
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage", "debuff"],
+        "description": "Ranged spell attack for 2d8 poison. On a hit the target is Poisoned until end of your next turn.",
+    },
+    {
+        "name": "Guiding Bolt",
+        "level": 1, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "4d6", "damage_type": "radiant",
+        "effects": [{"type": "grant_advantage_attacks_against", "duration_rounds": 1}],
+        "classes": ["cleric"],
+        "tags": ["damage", "debuff"],
+        "description": "4d6 radiant on a hit. The next attack roll against the target before end of your next turn has advantage.",
+    },
+    {
+        "name": "Inflict Wounds",
+        "level": 1, "school": "necromancy", "casting_time": "action",
+        "range_type": "touch", "target_type": "enemy",
+        "attack_type": "melee_spell",
+        "damage_dice": "3d10", "damage_type": "necrotic",
+        "classes": ["cleric"],
+        "tags": ["damage"],
+        "description": "Melee spell attack for 3d10 necrotic damage.",
+    },
+    {
+        "name": "Cure Wounds",
+        "level": 1, "school": "abjuration", "casting_time": "action",
+        "range_type": "touch", "target_type": "ally",
+        "healing_dice": "1d8", "add_spellcasting_mod_to_heal": True,
+        "classes": ["cleric", "druid", "bard", "paladin", "ranger", "artificer"],
+        "tags": ["healing"],
+        "description": "Restore 1d8 + spellcasting modifier HP to a creature you touch.",
+    },
+    {
+        "name": "Healing Word",
+        "level": 1, "school": "abjuration", "casting_time": "bonus_action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "ally",
+        "healing_dice": "1d4", "add_spellcasting_mod_to_heal": True,
+        "classes": ["cleric", "druid", "bard"],
+        "tags": ["healing"],
+        "description": "Restore 1d4 + spellcasting modifier HP (bonus action, 60ft range).",
+    },
+    {
+        "name": "Bane",
+        "level": 1, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 30, "target_type": "enemy",
+        "save_ability": "charisma",
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "bane_die", "sides": 4, "max_targets": 3}],
+        "aoe_type": "sphere", "aoe_size_ft": 30,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "classes": ["cleric", "bard", "warlock", "paladin"],
+        "tags": ["debuff", "control"],
+        "description": "Up to 3 creatures CHA save or subtract 1d4 from attack rolls and saves (concentration).",
+    },
+    {
+        "name": "Bless",
+        "level": 1, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 30, "target_type": "ally",
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "bless_die", "sides": 4, "max_targets": 3}],
+        "aoe_type": "sphere", "aoe_size_ft": 30,
+        "aoe_affects_allies": True, "aoe_affects_enemies": False,
+        "classes": ["cleric", "paladin", "bard"],
+        "tags": ["buff"],
+        "description": "Up to 3 allies add 1d4 to attack rolls and saving throws (concentration).",
+    },
+    {
+        "name": "Faerie Fire",
+        "level": 1, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "aoe_type": "cube", "aoe_size_ft": 20,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "grant_advantage_attacks_against", "duration_rounds": -1}],
+        "classes": ["druid", "bard"],
+        "tags": ["control", "debuff", "aoe"],
+        "description": "20ft cube DEX save or outlined in light — attacks against them have advantage (concentration).",
+    },
+    {
+        "name": "Shield",
+        "level": 1, "school": "abjuration", "casting_time": "reaction",
+        "range_type": "self", "target_type": "self",
+        "duration_rounds": 1,
+        "effects": [{"type": "ac_bonus", "amount": 5, "duration_rounds": 1}],
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["buff"],
+        "description": "Reaction: +5 AC until start of your next turn. Requires reaction system (not yet active).",
+    },
+    {
+        "name": "Witch Bolt",
+        "level": 1, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 30, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "1d12", "damage_type": "lightning",
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "ongoing_damage", "dice": "1d12", "damage_type": "lightning", "trigger": "caster_action"}],
+        "classes": ["wizard", "sorcerer", "warlock"],
+        "tags": ["damage"],
+        "description": "1d12 lightning on a hit. On subsequent turns, use action to deal 1d12 lightning automatically.",
+    },
+    {
+        "name": "Sleep",
+        "level": 1, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 90, "target_type": "enemy",
+        "aoe_type": "sphere", "aoe_size_ft": 20,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": 10,
+        "effects": [{"type": "sleep_hp_pool", "dice": "5d8"}],
+        "conditions": ["unconscious"],
+        "classes": ["wizard", "sorcerer", "bard", "druid"],
+        "tags": ["control", "aoe"],
+        "description": "Roll 5d8; creatures with HP ≤ that total fall unconscious (lowest HP first), starting with unconscious ones.",
+    },
+    {
+        "name": "Fog Cloud",
+        "level": 1, "school": "conjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "any",
+        "aoe_type": "sphere", "aoe_size_ft": 20,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["heavily_obscured"],
+        "classes": ["wizard", "sorcerer", "druid", "ranger"],
+        "tags": ["control", "aoe"],
+        "description": "20ft radius sphere of fog. All creatures within are heavily obscured (concentration).",
+    },
+    {
+        "name": "Entangle",
+        "level": 1, "school": "conjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 90, "target_type": "enemy",
+        "save_ability": "strength",
+        "aoe_type": "sphere", "aoe_size_ft": 20,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["restrained"],
+        "classes": ["druid", "ranger"],
+        "tags": ["control", "aoe"],
+        "description": "20ft square STR save or Restrained by writhing plants (concentration). Repeat save each turn.",
+    },
+
+    # ── Level 2 ─────────────────────────────────────────────────────────────
+    {
+        "name": "Scorching Ray",
+        "level": 2, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "2d6", "damage_type": "fire",
+        "effects": [{"type": "multi_ray", "rays": 3}],
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage"],
+        "description": "Three ranged spell attack rays each dealing 2d6 fire damage.",
+    },
+    {
+        "name": "Hold Person",
+        "level": 2, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["paralyzed"],
+        "classes": ["wizard", "cleric", "druid", "bard", "warlock", "paladin", "ranger", "sorcerer"],
+        "tags": ["control"],
+        "description": "WIS save or Paralyzed. Repeat save at end of each turn (concentration).",
+    },
+    {
+        "name": "Blindness/Deafness",
+        "level": 2, "school": "necromancy", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 30, "target_type": "enemy",
+        "save_ability": "constitution",
+        "duration_rounds": 10,
+        "conditions": ["blinded"],
+        "classes": ["wizard", "cleric", "bard", "sorcerer"],
+        "tags": ["control", "debuff"],
+        "description": "CON save or Blinded (or Deafened) for 1 minute. Repeat save at end of each turn.",
+    },
+    {
+        "name": "Shatter",
+        "level": 2, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "3d8", "damage_type": "thunder",
+        "damage_on_save_half": True,
+        "aoe_type": "sphere", "aoe_size_ft": 10,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "classes": ["wizard", "sorcerer", "bard", "warlock"],
+        "tags": ["damage", "aoe"],
+        "description": "10ft sphere CON save or 3d8 thunder (half on success).",
+    },
+    {
+        "name": "Spiritual Weapon",
+        "level": 2, "school": "evocation", "casting_time": "bonus_action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "attack_type": "melee_spell",
+        "damage_dice": "1d8", "damage_type": "force",
+        "add_spellcasting_mod_to_damage": True,
+        "duration_rounds": 10,
+        "classes": ["cleric", "paladin"],
+        "tags": ["damage"],
+        "description": "Bonus action summon. Melee spell attack (bonus action each turn) for 1d8 + spellcasting mod force.",
+    },
+    {
+        "name": "Web",
+        "level": 2, "school": "conjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "aoe_type": "cube", "aoe_size_ft": 20,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["restrained"],
+        "classes": ["wizard", "sorcerer", "artificer"],
+        "tags": ["control", "aoe"],
+        "description": "20ft cube DEX save or Restrained by webs (concentration). STR check to escape.",
+    },
+    {
+        "name": "Misty Step",
+        "level": 2, "school": "conjuration", "casting_time": "bonus_action",
+        "range_type": "self", "target_type": "self",
+        "effects": [{"type": "teleport", "range_ft": 30}],
+        "classes": ["wizard", "sorcerer", "warlock", "paladin"],
+        "tags": ["buff"],
+        "description": "Teleport up to 30ft to an unoccupied space you can see.",
+    },
+    {
+        "name": "Cloud of Daggers",
+        "level": 2, "school": "conjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "any",
+        "damage_dice": "4d4", "damage_type": "slashing",
+        "aoe_type": "cube", "aoe_size_ft": 5,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "aoe_damage_on_enter_or_start"}],
+        "classes": ["wizard", "sorcerer", "bard", "warlock"],
+        "tags": ["damage", "aoe", "control"],
+        "description": "5ft cube of spinning daggers. Any creature entering or starting its turn there takes 4d4 slashing.",
+    },
+    {
+        "name": "Ray of Enfeeblement",
+        "level": 2, "school": "necromancy", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "save_ability": "constitution",
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "disadvantage_on_str_attacks"}],
+        "classes": ["wizard", "warlock"],
+        "tags": ["debuff", "control"],
+        "description": "Ranged spell attack. On a hit, CON save or target has disadvantage on STR-based attacks.",
+    },
+    {
+        "name": "Acid Arrow",
+        "level": 2, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 90, "target_type": "enemy",
+        "attack_type": "ranged_spell",
+        "damage_dice": "4d4", "damage_type": "acid",
+        "secondary_damage_dice": "2d4", "secondary_damage_type": "acid",
+        "classes": ["wizard"],
+        "tags": ["damage"],
+        "description": "Ranged spell attack for 4d4 acid on a hit. Miss: 2d4 acid. Hit: 2d4 more acid at end of next turn.",
+    },
+    {
+        "name": "Flaming Sphere",
+        "level": 2, "school": "conjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "any",
+        "save_ability": "dexterity",
+        "damage_dice": "2d6", "damage_type": "fire",
+        "aoe_type": "sphere", "aoe_size_ft": 5,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "aoe_damage_on_enter_or_start"}],
+        "classes": ["wizard", "druid", "sorcerer"],
+        "tags": ["damage", "aoe"],
+        "description": "5ft sphere of fire. Creatures entering or starting adjacent take 2d6 fire DEX save for half.",
+    },
+
+    # ── Level 3 ─────────────────────────────────────────────────────────────
+    {
+        "name": "Fireball",
+        "level": 3, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 150, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "8d6", "damage_type": "fire",
+        "damage_on_save_half": True,
+        "aoe_type": "sphere", "aoe_size_ft": 20,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage", "aoe"],
+        "description": "20ft radius sphere DEX save or 8d6 fire (half on success).",
+    },
+    {
+        "name": "Lightning Bolt",
+        "level": 3, "school": "evocation", "casting_time": "action",
+        "range_type": "self", "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "8d6", "damage_type": "lightning",
+        "damage_on_save_half": True,
+        "aoe_type": "line", "aoe_size_ft": 100,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage", "aoe"],
+        "description": "100ft line DEX save or 8d6 lightning (half on success).",
+    },
+    {
+        "name": "Hypnotic Pattern",
+        "level": 3, "school": "illusion", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "aoe_type": "cube", "aoe_size_ft": 30,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["incapacitated"],
+        "classes": ["wizard", "sorcerer", "bard", "warlock"],
+        "tags": ["control", "aoe"],
+        "description": "30ft cube WIS save or Incapacitated by a swirling pattern (concentration).",
+    },
+    {
+        "name": "Fear",
+        "level": 3, "school": "illusion", "casting_time": "action",
+        "range_type": "self", "target_type": "enemy",
+        "save_ability": "wisdom",
+        "aoe_type": "cone", "aoe_size_ft": 30,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["frightened"],
+        "classes": ["wizard", "sorcerer", "bard", "warlock"],
+        "tags": ["control", "aoe"],
+        "description": "30ft cone WIS save or Frightened (must Dash away, concentration).",
+    },
+    {
+        "name": "Slow",
+        "level": 3, "school": "transmutation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "aoe_type": "sphere", "aoe_size_ft": 40,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["slowed"],
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["control", "debuff", "aoe"],
+        "description": "Up to 6 targets in 40ft radius WIS save or Slowed: −2 AC/DEX saves, half speed (concentration).",
+    },
+    {
+        "name": "Vampiric Touch",
+        "level": 3, "school": "necromancy", "casting_time": "action",
+        "range_type": "touch", "target_type": "enemy",
+        "attack_type": "melee_spell",
+        "damage_dice": "3d6", "damage_type": "necrotic",
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "caster_heal_fraction", "fraction": 0.5}],
+        "classes": ["wizard", "warlock"],
+        "tags": ["damage"],
+        "description": "Melee spell attack for 3d6 necrotic; caster regains HP = half damage dealt (concentration).",
+    },
+    {
+        "name": "Spirit Guardians",
+        "level": 3, "school": "conjuration", "casting_time": "action",
+        "range_type": "self", "target_type": "enemy",
+        "save_ability": "wisdom",
+        "damage_dice": "3d8", "damage_type": "radiant",
+        "damage_on_save_half": True,
+        "aoe_type": "sphere", "aoe_size_ft": 15,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "caster_aura_damage_on_enter_or_start"}],
+        "classes": ["cleric"],
+        "tags": ["damage", "aoe", "control"],
+        "description": "15ft aura. Enemies entering or starting their turn there: WIS save or 3d8 radiant (concentration).",
+    },
+    {
+        "name": "Stinking Cloud",
+        "level": 3, "school": "conjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 90, "target_type": "enemy",
+        "save_ability": "constitution",
+        "aoe_type": "sphere", "aoe_size_ft": 20,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["incapacitated"],
+        "classes": ["wizard", "sorcerer", "bard", "druid"],
+        "tags": ["control", "aoe"],
+        "description": "20ft sphere of nauseating cloud. CON save at start of turn or Incapacitated that turn.",
+    },
+    {
+        "name": "Bestow Curse",
+        "level": 3, "school": "necromancy", "casting_time": "action",
+        "range_type": "touch", "target_type": "enemy",
+        "save_ability": "wisdom",
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["cursed"],
+        "effects": [{"type": "bestow_curse"}],
+        "classes": ["wizard", "cleric", "bard"],
+        "tags": ["debuff", "control"],
+        "description": "WIS save or target is Cursed (disadvantage on checks and saves with one ability).",
+    },
+
+    # ── Level 4 ─────────────────────────────────────────────────────────────
+    {
+        "name": "Blight",
+        "level": 4, "school": "necromancy", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 30, "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "8d8", "damage_type": "necrotic",
+        "damage_on_save_half": True,
+        "classes": ["wizard", "sorcerer", "cleric", "druid", "warlock"],
+        "tags": ["damage"],
+        "description": "CON save or 8d8 necrotic (half on success). Plants: no save, max damage.",
+    },
+    {
+        "name": "Banishment",
+        "level": 4, "school": "abjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "charisma",
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["banished"],
+        "classes": ["wizard", "sorcerer", "cleric", "paladin", "warlock"],
+        "tags": ["control"],
+        "description": "CHA save or target is sent to a harmless demiplane (concentration). Returns on concentration end.",
+    },
+    {
+        "name": "Confusion",
+        "level": 4, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 90, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "aoe_type": "sphere", "aoe_size_ft": 10,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["confused"],
+        "classes": ["wizard", "sorcerer", "bard", "druid"],
+        "tags": ["control", "aoe"],
+        "description": "10ft radius WIS save or Confused — random action each turn (concentration).",
+    },
+    {
+        "name": "Ice Storm",
+        "level": 4, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 300, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "2d8", "damage_type": "bludgeoning",
+        "secondary_damage_dice": "4d6", "secondary_damage_type": "cold",
+        "damage_on_save_half": True,
+        "aoe_type": "cylinder", "aoe_size_ft": 20,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "classes": ["wizard", "sorcerer", "druid", "cleric"],
+        "tags": ["damage", "aoe"],
+        "description": "20ft radius cylinder DEX save or 2d8 bludgeoning + 4d6 cold (half on success).",
+    },
+    {
+        "name": "Greater Invisibility",
+        "level": 4, "school": "illusion", "casting_time": "action",
+        "range_type": "touch", "target_type": "ally",
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["invisible"],
+        "effects": [{"type": "invisible_persistent"}],
+        "classes": ["wizard", "sorcerer", "bard"],
+        "tags": ["buff"],
+        "description": "Target is Invisible for the duration — doesn't end on attack (concentration).",
+    },
+    {
+        "name": "Wall of Fire",
+        "level": 4, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "5d8", "damage_type": "fire",
+        "damage_on_save_half": False,
+        "aoe_type": "line", "aoe_size_ft": 60,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "aoe_damage_on_enter_or_start"}],
+        "classes": ["wizard", "sorcerer", "druid"],
+        "tags": ["damage", "aoe", "control"],
+        "description": "60ft wall of fire. Entering or starting turn inside: 5d8 fire (DEX save for half).",
+    },
+    {
+        "name": "Black Tentacles",
+        "level": 4, "school": "conjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 90, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "3d6", "damage_type": "bludgeoning",
+        "aoe_type": "sphere", "aoe_size_ft": 20,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["restrained"],
+        "effects": [{"type": "aoe_damage_on_start"}],
+        "classes": ["wizard"],
+        "tags": ["control", "aoe"],
+        "description": "20ft square writhing tentacles. DEX save or Restrained and take 3d6 at start of each turn.",
+    },
+
+    # ── Level 5 ─────────────────────────────────────────────────────────────
+    {
+        "name": "Cone of Cold",
+        "level": 5, "school": "evocation", "casting_time": "action",
+        "range_type": "self", "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "8d8", "damage_type": "cold",
+        "damage_on_save_half": True,
+        "aoe_type": "cone", "aoe_size_ft": 60,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "classes": ["wizard", "sorcerer", "druid"],
+        "tags": ["damage", "aoe"],
+        "description": "60ft cone CON save or 8d8 cold (half on success).",
+    },
+    {
+        "name": "Flame Strike",
+        "level": 5, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "4d6", "damage_type": "fire",
+        "secondary_damage_dice": "4d6", "secondary_damage_type": "radiant",
+        "damage_on_save_half": True,
+        "aoe_type": "cylinder", "aoe_size_ft": 10,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "classes": ["cleric", "paladin", "druid"],
+        "tags": ["damage", "aoe"],
+        "description": "10ft radius cylinder DEX save or 4d6 fire + 4d6 radiant (half on success).",
+    },
+    {
+        "name": "Hold Monster",
+        "level": 5, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 90, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["paralyzed"],
+        "classes": ["wizard", "sorcerer", "bard", "warlock", "paladin"],
+        "tags": ["control"],
+        "description": "WIS save or Paralyzed (any creature, not just humanoids). Repeat save each turn (concentration).",
+    },
+    {
+        "name": "Cloudkill",
+        "level": 5, "school": "conjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "5d8", "damage_type": "poison",
+        "damage_on_save_half": True,
+        "aoe_type": "sphere", "aoe_size_ft": 20,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["poisoned"],
+        "effects": [{"type": "aoe_damage_on_start"}],
+        "classes": ["wizard", "sorcerer", "druid"],
+        "tags": ["damage", "aoe", "debuff"],
+        "description": "20ft sphere of toxic gas. CON save each turn or 5d8 poison (concentration). Moves 10ft on your turn.",
+    },
+    {
+        "name": "Mass Cure Wounds",
+        "level": 5, "school": "abjuration", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "ally",
+        "healing_dice": "3d8", "add_spellcasting_mod_to_heal": True,
+        "heal_aoe": True,
+        "aoe_type": "sphere", "aoe_size_ft": 30,
+        "aoe_affects_allies": True, "aoe_affects_enemies": False,
+        "classes": ["cleric", "druid", "bard", "paladin"],
+        "tags": ["healing", "aoe"],
+        "description": "Up to 6 allies in 30ft each regain 3d8 + spellcasting modifier HP.",
+    },
+    {
+        "name": "Synaptic Static",
+        "level": 5, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "save_ability": "intelligence",
+        "damage_dice": "8d6", "damage_type": "psychic",
+        "damage_on_save_half": True,
+        "aoe_type": "sphere", "aoe_size_ft": 20,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "effects": [{"type": "attack_penalty_die", "sides": 6, "duration_rounds": 1}],
+        "classes": ["wizard", "sorcerer", "bard", "warlock"],
+        "tags": ["damage", "aoe", "debuff"],
+        "description": "20ft radius INT save or 8d6 psychic and -1d6 to attack rolls/ability checks (half damage on success).",
+    },
+    {
+        "name": "Dominate Person",
+        "level": 5, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["charmed"],
+        "classes": ["wizard", "sorcerer", "bard", "warlock"],
+        "tags": ["control"],
+        "description": "WIS save or Charmed and under caster's control (concentration). Logged; ally AI not modelled.",
+    },
+
+    # ── Level 6 ─────────────────────────────────────────────────────────────
+    {
+        "name": "Blade Barrier",
+        "level": 6, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 90, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "6d10", "damage_type": "slashing",
+        "damage_on_save_half": True,
+        "aoe_type": "line", "aoe_size_ft": 100,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "aoe_damage_on_enter_or_start"}],
+        "classes": ["cleric"],
+        "tags": ["damage", "aoe", "control"],
+        "description": "Wall of spinning blades. DEX save or 6d10 slashing on enter/start of turn (concentration).",
+    },
+    {
+        "name": "Chain Lightning",
+        "level": 6, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 150, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "10d8", "damage_type": "lightning",
+        "damage_on_save_half": True,
+        "effects": [{"type": "chain_lightning", "additional_targets": 3}],
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage", "aoe"],
+        "description": "Primary target DEX save or 10d8 lightning. Chains to 3 additional nearby targets.",
+    },
+    {
+        "name": "Circle of Death",
+        "level": 6, "school": "necromancy", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 150, "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "8d6", "damage_type": "necrotic",
+        "damage_on_save_half": True,
+        "aoe_type": "sphere", "aoe_size_ft": 60,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "classes": ["wizard", "sorcerer", "warlock"],
+        "tags": ["damage", "aoe"],
+        "description": "60ft sphere CON save or 8d6 necrotic (half on success).",
+    },
+    {
+        "name": "Disintegrate",
+        "level": 6, "school": "transmutation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "10d6+40", "damage_type": "force",
+        "damage_on_save_half": False,
+        "effects": [{"type": "disintegrate_on_kill"}],
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage"],
+        "description": "DEX save or 10d6+40 force. No damage on success. Target disintegrated if killed.",
+    },
+    {
+        "name": "Eyebite",
+        "level": 6, "school": "necromancy", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["frightened"],
+        "classes": ["wizard", "warlock", "bard"],
+        "tags": ["control", "debuff"],
+        "description": "WIS save or Frightened/Sickened/Asleep (simplified to frightened). New target each turn (concentration).",
+    },
+    {
+        "name": "Flesh to Stone",
+        "level": 6, "school": "transmutation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "constitution",
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["restrained"],
+        "classes": ["wizard", "warlock"],
+        "tags": ["control"],
+        "description": "CON save or Restrained. Three failed saves total → Petrified (concentration).",
+    },
+    {
+        "name": "Freezing Sphere",
+        "level": 6, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 300, "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "10d6", "damage_type": "cold",
+        "damage_on_save_half": True,
+        "aoe_type": "sphere", "aoe_size_ft": 30,
+        "aoe_affects_allies": True, "aoe_affects_enemies": True,
+        "classes": ["wizard", "sorcerer"],
+        "tags": ["damage", "aoe"],
+        "description": "30ft radius sphere CON save or 10d6 cold (half on success).",
+    },
+    {
+        "name": "Harm",
+        "level": 6, "school": "necromancy", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 60, "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "14d6", "damage_type": "necrotic",
+        "damage_on_save_half": True,
+        "effects": [{"type": "reduce_max_hp_by_damage"}],
+        "classes": ["cleric"],
+        "tags": ["damage", "debuff"],
+        "description": "CON save or 14d6 necrotic and max HP reduced by damage dealt (half on success).",
+    },
+    {
+        "name": "Heal",
+        "level": 6, "school": "abjuration", "casting_time": "action",
+        "range_type": "touch", "target_type": "ally",
+        "healing_dice": "70", "add_spellcasting_mod_to_heal": False,
+        "classes": ["cleric", "druid"],
+        "tags": ["healing"],
+        "description": "Restore 70 HP to a creature you touch. Also removes blinded, deafened, and diseased.",
+    },
+    {
+        "name": "Irresistible Dance",
+        "level": 6, "school": "enchantment", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 30, "target_type": "enemy",
+        "save_ability": "wisdom",
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["incapacitated"],
+        "effects": [{"type": "dance_ac_penalty", "amount": 4}],
+        "classes": ["wizard", "bard"],
+        "tags": ["control"],
+        "description": "WIS save or target dances: −4 AC, disadvantage on DEX saves, can't move (concentration).",
+    },
+    {
+        "name": "Sunbeam",
+        "level": 6, "school": "evocation", "casting_time": "action",
+        "range_type": "self", "target_type": "enemy",
+        "save_ability": "constitution",
+        "damage_dice": "6d8", "damage_type": "radiant",
+        "damage_on_save_half": True,
+        "aoe_type": "line", "aoe_size_ft": 60,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "conditions": ["blinded"],
+        "effects": [{"type": "reusable_line_beam"}],
+        "classes": ["wizard", "sorcerer", "cleric", "druid"],
+        "tags": ["damage", "aoe", "debuff"],
+        "description": "60ft line CON save or 6d8 radiant and Blinded. Refire each turn as action (concentration).",
+    },
+    {
+        "name": "Wall of Ice",
+        "level": 6, "school": "evocation", "casting_time": "action",
+        "range_type": "ranged", "range_ft": 120, "target_type": "enemy",
+        "save_ability": "dexterity",
+        "damage_dice": "10d6", "damage_type": "cold",
+        "damage_on_save_half": True,
+        "aoe_type": "line", "aoe_size_ft": 60,
+        "aoe_affects_allies": False, "aoe_affects_enemies": True,
+        "duration_rounds": -1, "concentration": True,
+        "effects": [{"type": "wall_barrier"}],
+        "classes": ["wizard"],
+        "tags": ["damage", "aoe", "control"],
+        "description": "60ft ice wall — DEX save or 10d6 cold for creatures in the area. Creates barrier (concentration).",
+    },
+]
+
+
+# ---------------------------------------------------------------------------
+# Map helpers (unchanged)
+# ---------------------------------------------------------------------------
 
 def _add_placements(
     db,
@@ -39,7 +974,6 @@ def _add_placements(
     goblin_boss,
     positions: list[tuple],
 ) -> None:
-    """Add creature placements from (creature_key, x, y, team) tuples."""
     creatures = {
         "fighter": fighter,
         "wizard": wizard,
@@ -62,7 +996,6 @@ def _add_placements(
 
 
 def _edge_difficult_terrain(map_id: int, width: int, height: int) -> list[TerrainCell]:
-    """Difficult terrain on the top two and bottom two rows."""
     cells = []
     for y in (0, 1, height - 2, height - 1):
         for x in range(width):
@@ -81,7 +1014,6 @@ def _scatter_positions(
     count: int,
     seed: int,
 ) -> list[tuple[int, int]]:
-    """Pick random passable cells for creature placement."""
     rng = random.Random(seed)
     candidates = [
         (x, y) for x in range(width) for y in range(height) if (x, y) not in blocked
@@ -97,7 +1029,6 @@ def _scatter_rocks(
     seed: int,
     blocked: set[tuple[int, int]] | None = None,
 ) -> list[tuple[int, int]]:
-    """Scatter non-overlapping 1×1 blocking rocks."""
     rng = random.Random(seed)
     occupied = set(blocked or ())
     rocks: list[tuple[int, int]] = []
@@ -119,7 +1050,6 @@ def _scatter_terrain_patches(
     seed: int,
     blocked: set[tuple[int, int]] | None = None,
 ) -> list[tuple[int, int]]:
-    """Scatter non-overlapping patch origins for difficult terrain."""
     rng = random.Random(seed)
     occupied = set(blocked or ())
     patches: list[tuple[int, int]] = []
@@ -172,6 +1102,10 @@ def _scatter_encounter_placements(
     )
 
 
+# ---------------------------------------------------------------------------
+# Seed entry point
+# ---------------------------------------------------------------------------
+
 def seed(reset: bool = False):
     if reset:
         print("Dropping all tables...")
@@ -192,10 +1126,25 @@ def seed(reset: bool = False):
 
 
 def _seed(db):
-    # Guard: skip entirely if the seed data is already present
-    if db.query(Creature).filter_by(name="Aldric the Fighter").first():  # idempotency guard
+    if db.query(Creature).filter_by(name="Aldric the Fighter").first():
         print("  Seed data already present — skipping.")
         return
+
+    # ------------------------------------------------------------------
+    # Spells
+    # ------------------------------------------------------------------
+    print(f"  Inserting {len(SPELL_CATALOGUE)} spells...")
+    for spell_data in SPELL_CATALOGUE:
+        existing = db.query(Spell).filter_by(name=spell_data["name"]).first()
+        if not existing:
+            db.add(Spell(**spell_data))
+    db.flush()
+
+    def spell_id(name: str) -> int:
+        s = db.query(Spell).filter_by(name=name).first()
+        if not s:
+            raise ValueError(f"Spell '{name}' not found after insert")
+        return s.id
 
     # ------------------------------------------------------------------
     # Player Characters
@@ -227,6 +1176,7 @@ def _seed(db):
         inspiration=False, exhaustion_level=0,
     )
 
+    # Wizard: cantrips + L1-L3 offensive / control spells
     wizard = Creature(
         creature_type="pc",
         name="Sylara the Wizard",
@@ -243,11 +1193,18 @@ def _seed(db):
         race="High Elf", background="Sage", alignment="Neutral Good",
         spell_slots={"1": {"max": 4, "current": 4}, "2": {"max": 3, "current": 3}, "3": {"max": 2, "current": 2}},
         spell_list=[
-            {"name": "Fireball", "level": 3, "damage_dice": "8d6", "damage_type": "fire", "concentration": False},
-            {"name": "Magic Missile", "level": 1, "damage_dice": "3d4+3", "damage_type": "force", "concentration": False},
-            {"name": "Thunderwave", "level": 1, "damage_dice": "2d8", "damage_type": "thunder", "concentration": False},
-            {"name": "Hold Person", "level": 2, "description": "Paralyze a humanoid (WIS DC 15).", "concentration": True, "control": True},
-            {"name": "Fire Bolt", "level": 0, "damage_dice": "2d10", "damage_type": "fire", "concentration": False},
+            spell_id("Fire Bolt"),
+            spell_id("Ray of Frost"),
+            spell_id("Chill Touch"),
+            spell_id("Shocking Grasp"),
+            spell_id("Magic Missile"),
+            spell_id("Thunderwave"),
+            spell_id("Chromatic Orb"),
+            spell_id("Scorching Ray"),
+            spell_id("Hold Person"),
+            spell_id("Misty Step"),
+            spell_id("Fireball"),
+            spell_id("Lightning Bolt"),
         ],
         equipment=[
             {"name": "Arcane Focus", "type": "focus", "equipped": True},
@@ -283,6 +1240,7 @@ def _seed(db):
         inspiration=False, exhaustion_level=0,
     )
 
+    # Cleric: healing + offensive + control spells
     cleric = Creature(
         creature_type="pc",
         name="Orin the Cleric",
@@ -299,11 +1257,17 @@ def _seed(db):
         race="Dwarf", background="Acolyte", alignment="Lawful Good",
         spell_slots={"1": {"max": 4, "current": 4}, "2": {"max": 3, "current": 3}, "3": {"max": 2, "current": 2}},
         spell_list=[
-            {"name": "Cure Wounds", "level": 1, "description": "Restore 1d8+4 HP on touch.", "concentration": False, "healing": True, "healing_dice": "1d8+4"},
-            {"name": "Healing Word", "level": 1, "description": "Restore 1d4+4 HP at range as a bonus action.", "concentration": False, "healing": True, "healing_dice": "1d4+4"},
-            {"name": "Sacred Flame", "level": 0, "damage_dice": "1d8", "damage_type": "radiant", "concentration": False},
-            {"name": "Guiding Bolt", "level": 1, "damage_dice": "4d6", "damage_type": "radiant", "concentration": False},
-            {"name": "Spiritual Weapon", "level": 2, "damage_dice": "1d8+4", "damage_type": "radiant", "concentration": False},
+            spell_id("Sacred Flame"),
+            spell_id("Toll the Dead"),
+            spell_id("Cure Wounds"),
+            spell_id("Healing Word"),
+            spell_id("Guiding Bolt"),
+            spell_id("Inflict Wounds"),
+            spell_id("Bless"),
+            spell_id("Spiritual Weapon"),
+            spell_id("Hold Person"),
+            spell_id("Blindness/Deafness"),
+            spell_id("Spirit Guardians"),
         ],
         equipment=[
             {"name": "Warhammer", "type": "weapon", "equipped": True, "damage_dice": "1d8", "damage_type": "bludgeoning", "properties": ["versatile"]},
@@ -389,26 +1353,16 @@ def _seed(db):
     db.flush()
 
     # ------------------------------------------------------------------
-    # Map 1: "Castle Gate" (20×20)
+    # Maps & Encounters (unchanged)
     # ------------------------------------------------------------------
-    # Stone wall through the middle (cols 8–10) with a 2-cell gap at rows 9–10.
-    # Difficult terrain on the top two and bottom two rows.
 
     castle_gate = Map(name="Castle Gate", width=20, height=20)
     db.add(castle_gate)
     db.flush()
 
     db.add_all([
-        MapObject(
-            map_id=castle_gate.id, label="Stone Wall",
-            x=8, y=2, cell_width=3, cell_height=7,
-            blocks_movement=True, is_difficult_terrain=False,
-        ),
-        MapObject(
-            map_id=castle_gate.id, label="Stone Wall",
-            x=8, y=11, cell_width=3, cell_height=7,
-            blocks_movement=True, is_difficult_terrain=False,
-        ),
+        MapObject(map_id=castle_gate.id, label="Stone Wall", x=8, y=2, cell_width=3, cell_height=7, blocks_movement=True, is_difficult_terrain=False),
+        MapObject(map_id=castle_gate.id, label="Stone Wall", x=8, y=11, cell_width=3, cell_height=7, blocks_movement=True, is_difficult_terrain=False),
     ])
     db.add_all(_edge_difficult_terrain(castle_gate.id, 20, 20))
     db.flush()
@@ -429,24 +1383,15 @@ def _seed(db):
         ("goblin_boss", 16, 10, "monsters"),
     ])
 
-    # ------------------------------------------------------------------
-    # Map 2: "Dungeon Corridors" (12×12)
-    # ------------------------------------------------------------------
-    # Four 3×3 pillars one row/column in from each corner.
-
     dc_size = 12
     dungeon_corridors = Map(name="Dungeon Corridors", width=dc_size, height=dc_size)
     db.add(dungeon_corridors)
     db.flush()
 
-    dc_pillar_origin = dc_size - 4  # one row/col in from edge for a 3×3 pillar
+    dc_pillar_origin = dc_size - 4
     pillar_positions = [(1, 1), (dc_pillar_origin, 1), (1, dc_pillar_origin), (dc_pillar_origin, dc_pillar_origin)]
     db.add_all([
-        MapObject(
-            map_id=dungeon_corridors.id, label="Stone Pillar",
-            x=x, y=y, cell_width=3, cell_height=3,
-            blocks_movement=True, is_difficult_terrain=False,
-        )
+        MapObject(map_id=dungeon_corridors.id, label="Stone Pillar", x=x, y=y, cell_width=3, cell_height=3, blocks_movement=True, is_difficult_terrain=False)
         for x, y in pillar_positions
     ])
     db.flush()
@@ -458,37 +1403,21 @@ def _seed(db):
     encounter_dungeon_corridors = Encounter(name="Dungeon Corridors", map_id=dungeon_corridors.id)
     db.add(encounter_dungeon_corridors)
     db.flush()
+    _scatter_encounter_placements(db, encounter_dungeon_corridors.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, dc_size, dc_size, dc_blocked, seed=201)
 
-    _scatter_encounter_placements(
-        db, encounter_dungeon_corridors.id,
-        fighter, wizard, rogue, cleric, goblin, goblin_boss,
-        dc_size, dc_size, dc_blocked, seed=201,
-    )
-
-    # ------------------------------------------------------------------
-    # Map 3: "Chaotic Cavern" (20×20)
-    # ------------------------------------------------------------------
-    # Scattered 1×1 rocks and 2×2 difficult terrain patches.
-
-    chaotic_cavern = Map(name="Chaotic Cavern", width=20, height=20)
+    cc_size = 20
+    chaotic_cavern = Map(name="Chaotic Cavern", width=cc_size, height=cc_size)
     db.add(chaotic_cavern)
     db.flush()
 
-    cc_size = 20
     rock_positions = _scatter_rocks(cc_size, cc_size, count=20, seed=301)
     db.add_all([
-        MapObject(
-            map_id=chaotic_cavern.id, label="Rock",
-            x=x, y=y, cell_width=1, cell_height=1,
-            blocks_movement=True, is_difficult_terrain=False,
-        )
+        MapObject(map_id=chaotic_cavern.id, label="Rock", x=x, y=y, cell_width=1, cell_height=1, blocks_movement=True, is_difficult_terrain=False)
         for x, y in rock_positions
     ])
 
     cc_blocked = set(rock_positions)
-    terrain_patch_origins = _scatter_terrain_patches(
-        cc_size, cc_size, count=12, patch_size=2, seed=302, blocked=cc_blocked,
-    )
+    terrain_patch_origins = _scatter_terrain_patches(cc_size, cc_size, count=12, patch_size=2, seed=302, blocked=cc_blocked)
     db.add_all([
         TerrainCell(map_id=chaotic_cavern.id, x=ox + dx, y=oy + dy, is_difficult_terrain=True)
         for ox, oy in terrain_patch_origins
@@ -500,17 +1429,7 @@ def _seed(db):
     encounter_chaotic_cavern = Encounter(name="Chaotic Cavern", map_id=chaotic_cavern.id)
     db.add(encounter_chaotic_cavern)
     db.flush()
-
-    _scatter_encounter_placements(
-        db, encounter_chaotic_cavern.id,
-        fighter, wizard, rogue, cleric, goblin, goblin_boss,
-        cc_size, cc_size, cc_blocked, seed=303,
-    )
-
-    # ------------------------------------------------------------------
-    # Map 4: "Open Field" (20×20)
-    # ------------------------------------------------------------------
-    # No objects or difficult terrain.
+    _scatter_encounter_placements(db, encounter_chaotic_cavern.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, cc_size, cc_size, cc_blocked, seed=303)
 
     open_field = Map(name="Open Field", width=20, height=20)
     db.add(open_field)
@@ -519,29 +1438,16 @@ def _seed(db):
     encounter_open_field = Encounter(name="Open Field", map_id=open_field.id)
     db.add(encounter_open_field)
     db.flush()
+    _scatter_encounter_placements(db, encounter_open_field.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, 20, 20, set(), seed=401)
 
-    _scatter_encounter_placements(
-        db, encounter_open_field.id,
-        fighter, wizard, rogue, cleric, goblin, goblin_boss,
-        20, 20, set(), seed=401,
-    )
-
-    print(f"  Created: Fighter (id={fighter.id}), Wizard (id={wizard.id}), "
-          f"Rogue (id={rogue.id}), Cleric (id={cleric.id})")
-    print(f"  Created: Goblin template (id={goblin.id}, ×4 placements each), Goblin Boss (id={goblin_boss.id})")
-    print(f"  Created: Map '{castle_gate.name}' (id={castle_gate.id})")
-    print(f"  Created: Map '{dungeon_corridors.name}' (id={dungeon_corridors.id})")
-    print(f"  Created: Map '{chaotic_cavern.name}' (id={chaotic_cavern.id})")
-    print(f"  Created: Map '{open_field.name}' (id={open_field.id})")
+    print(f"  Created: Fighter (id={fighter.id}), Wizard (id={wizard.id}), Rogue (id={rogue.id}), Cleric (id={cleric.id})")
+    print(f"  Created: Goblin template (id={goblin.id}), Goblin Boss (id={goblin_boss.id})")
+    print(f"  Created: Maps — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
     print("  Created: Encounters — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Seed the database with default encounters.")
-    parser.add_argument(
-        "--reset",
-        action="store_true",
-        help="Drop all tables before seeding",
-    )
+    parser.add_argument("--reset", action="store_true", help="Drop all tables before seeding")
     args = parser.parse_args()
     seed(reset=args.reset)
