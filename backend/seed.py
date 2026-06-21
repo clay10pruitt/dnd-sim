@@ -7,7 +7,7 @@ Run from the backend/ directory with the venv active:
 
 Creates:
   - ~75 PHB 2024 Spells (levels 0-6, combat-meaningful)
-  - 4 Player Characters (Fighter, Wizard, Rogue, Cleric) with spell IDs
+  - 4 Player Characters (Fighter, Thief Rogue, Wizard, Cleric; casters use spell IDs)
   - 4 standard Goblins
   - 1 Goblin Boss
   - 4 Maps (Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field)
@@ -1226,7 +1226,7 @@ def _seed(db):
         reactions=[{"name": "Uncanny Dodge", "description": "When an attacker hits you, halve the attack's damage against you."}],
         bonus_actions=[{"name": "Cunning Action", "description": "Take Dash, Disengage, or Hide as a bonus action."}],
         senses={}, languages=["Common", "Thieves' Cant"],
-        pc_class="Rogue", pc_subclass="Arcane Trickster", level=5,
+        pc_class="Rogue", pc_subclass="Thief", level=5,
         race="Halfling", background="Criminal", alignment="Chaotic Neutral",
         equipment=[
             {"name": "Shortsword", "type": "weapon", "equipped": True, "damage_dice": "1d6", "damage_type": "piercing", "properties": ["finesse", "light"]},
