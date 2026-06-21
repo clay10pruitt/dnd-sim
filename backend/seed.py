@@ -7,11 +7,10 @@ Run from the backend/ directory with the venv active:
 
 Creates:
   - ~75 PHB 2024 Spells (levels 0-6, combat-meaningful)
-  - 4 Player Characters (Fighter, Thief Rogue, Wizard, Cleric; casters use spell IDs)
-  - 4 standard Goblins
-  - 1 Goblin Boss
-  - 4 Maps (Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field)
-  - 4 Encounters with creature placements
+  - 4 tiered parties (same heroes at levels 1, 5, 9, 13)
+  - Monster templates: Goblins, Pirates, Cultists, Mummy Lord
+  - 4 Maps (Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern)
+  - 4 Encounters (Tier I–IV) with descriptions
 """
 import argparse
 import os
@@ -960,39 +959,292 @@ SPELL_CATALOGUE: list[dict] = [
 
 
 # ---------------------------------------------------------------------------
-# Map helpers (unchanged)
+# Party tiers — same heroes, cumulative spells/features per level
+# ---------------------------------------------------------------------------
+
+_SNEAK_ATTACK_DICE = {1: "1d6", 5: "3d6", 9: "5d6", 13: "7d6"}
+
+_WIZARD_SPELLS: dict[int, list[str]] = {
+    1: [
+        "Fire Bolt", "Ray of Frost", "Chill Touch", "Shocking Grasp",
+        "Magic Missile", "Thunderwave", "Chromatic Orb",
+    ],
+    5: [
+        "Scorching Ray", "Hold Person", "Misty Step", "Fireball", "Lightning Bolt",
+    ],
+    9: [
+        "Blight", "Ice Storm", "Wall of Fire", "Cone of Cold",
+    ],
+    13: [
+        "Chain Lightning", "Disintegrate", "Circle of Death", "Freezing Sphere",
+    ],
+}
+
+_CLERIC_SPELLS: dict[int, list[str]] = {
+    1: [
+        "Sacred Flame", "Toll the Dead",
+        "Cure Wounds", "Healing Word", "Guiding Bolt", "Bless",
+    ],
+    5: [
+        "Inflict Wounds", "Spiritual Weapon", "Hold Person",
+        "Blindness/Deafness", "Spirit Guardians",
+    ],
+    9: [
+        "Banishment", "Flame Strike", "Mass Cure Wounds", "Hold Monster",
+    ],
+    13: [
+        "Harm", "Blade Barrier", "Heal",
+    ],
+}
+
+_SPELL_SLOTS: dict[int, dict] = {
+    1: {"1": {"max": 2, "current": 2}},
+    5: {
+        "1": {"max": 4, "current": 4},
+        "2": {"max": 3, "current": 3},
+        "3": {"max": 2, "current": 2},
+    },
+    9: {
+        "1": {"max": 4, "current": 4},
+        "2": {"max": 3, "current": 3},
+        "3": {"max": 3, "current": 3},
+        "4": {"max": 3, "current": 3},
+        "5": {"max": 1, "current": 1},
+    },
+    13: {
+        "1": {"max": 4, "current": 4},
+        "2": {"max": 3, "current": 3},
+        "3": {"max": 3, "current": 3},
+        "4": {"max": 3, "current": 3},
+        "5": {"max": 2, "current": 2},
+        "6": {"max": 1, "current": 1},
+    },
+}
+
+_FIGHTER_STATS: dict[int, dict] = {
+    1: {"max_hp": 12, "ac": 18, "pb": 2, "strength": 16, "constitution": 14},
+    5: {"max_hp": 44, "ac": 18, "pb": 3, "strength": 18, "constitution": 16},
+    9: {"max_hp": 68, "ac": 19, "pb": 4, "strength": 18, "constitution": 16},
+    13: {"max_hp": 112, "ac": 19, "pb": 5, "strength": 20, "constitution": 18},
+}
+
+_WIZARD_STATS: dict[int, dict] = {
+    1: {"max_hp": 8, "ac": 13, "pb": 2, "intelligence": 16, "constitution": 12},
+    5: {"max_hp": 28, "ac": 13, "pb": 3, "intelligence": 18, "constitution": 14},
+    9: {"max_hp": 48, "ac": 14, "pb": 4, "intelligence": 18, "constitution": 14},
+    13: {"max_hp": 78, "ac": 15, "pb": 5, "intelligence": 20, "constitution": 16},
+}
+
+_ROGUE_STATS: dict[int, dict] = {
+    1: {"max_hp": 10, "ac": 15, "pb": 2, "dexterity": 16, "constitution": 12},
+    5: {"max_hp": 32, "ac": 15, "pb": 3, "dexterity": 18, "constitution": 14},
+    9: {"max_hp": 52, "ac": 16, "pb": 4, "dexterity": 18, "constitution": 14},
+    13: {"max_hp": 78, "ac": 17, "pb": 5, "dexterity": 20, "constitution": 16},
+}
+
+_CLERIC_STATS: dict[int, dict] = {
+    1: {"max_hp": 10, "ac": 16, "pb": 2, "wisdom": 16, "constitution": 12},
+    5: {"max_hp": 36, "ac": 16, "pb": 3, "wisdom": 18, "constitution": 14},
+    9: {"max_hp": 58, "ac": 17, "pb": 4, "wisdom": 18, "constitution": 14},
+    13: {"max_hp": 88, "ac": 18, "pb": 5, "wisdom": 20, "constitution": 16},
+}
+
+
+def _cumulative_spells(spell_map: dict[int, list[str]], level: int) -> list[str]:
+    names: list[str] = []
+    for tier in (1, 5, 9, 13):
+        if level >= tier:
+            names.extend(spell_map.get(tier, []))
+    return names
+
+
+def _build_party(level: int, spell_id) -> dict[str, Creature]:
+    f = _FIGHTER_STATS[level]
+    w = _WIZARD_STATS[level]
+    r = _ROGUE_STATS[level]
+    c = _CLERIC_STATS[level]
+    sneak = _SNEAK_ATTACK_DICE[level]
+
+    fighter_features: list[dict] = []
+    if level >= 1:
+        fighter_features.append({
+            "name": "Second Wind",
+            "description": f"Regain 1d10+{level} HP as a bonus action once per short rest.",
+            "action_type": "bonus_action", "uses_per_rest": 1, "current_uses": 0,
+        })
+    if level >= 5:
+        fighter_features.append({
+            "name": "Action Surge",
+            "description": "Once per short rest, take one additional action on your turn.",
+            "action_type": "action", "uses_per_rest": 1, "current_uses": 0,
+        })
+    if level >= 5:
+        fighter_features.append({
+            "name": "Extra Attack",
+            "description": "Make two attacks when you take the Attack action.",
+            "action_type": "passive",
+        })
+
+    rogue_reactions = []
+    if level >= 5:
+        rogue_reactions.append({
+            "name": "Uncanny Dodge",
+            "description": "When an attacker hits you, halve the attack's damage against you.",
+        })
+
+    cleric_features: list[dict] = []
+    if level >= 5:
+        cleric_features.extend([
+            {
+                "name": "Channel Divinity: Turn Undead",
+                "description": "Undead within 30ft must make a WIS save or be turned.",
+                "action_type": "action", "uses_per_rest": 2, "current_uses": 0,
+            },
+            {
+                "name": "Channel Divinity: Preserve Life",
+                "description": "Distribute 25 HP of healing among creatures within 30ft (Life Domain).",
+                "action_type": "action", "uses_per_rest": 2, "current_uses": 0,
+            },
+        ])
+
+    fighter = Creature(
+        creature_type="pc",
+        name="Aldric the Fighter",
+        max_hp=f["max_hp"], ac=f["ac"], speed=30,
+        strength=f["strength"], dexterity=12, constitution=f["constitution"],
+        intelligence=10, wisdom=10, charisma=10,
+        proficiency_bonus=f["pb"],
+        saving_throw_proficiencies=["strength", "constitution"],
+        skill_proficiencies={"athletics": "proficient", "perception": "proficient"},
+        reactions=[{"name": "Protection", "description": "Impose disadvantage on an attack against an adjacent ally (shield required)."}],
+        bonus_actions=[],
+        senses={}, languages=["Common"],
+        pc_class="Fighter", pc_subclass="Champion", level=level,
+        race="Human", background="Soldier", alignment="Lawful Good",
+        equipment=[
+            {"name": "Longsword", "type": "weapon", "equipped": True, "damage_dice": "1d8", "damage_type": "slashing", "properties": ["versatile"]},
+            {"name": "Shield", "type": "armor", "equipped": True},
+            {"name": "Chain Mail", "type": "armor", "equipped": True},
+        ],
+        class_features=fighter_features,
+        inspiration=False, exhaustion_level=0,
+    )
+
+    wizard_spells = _cumulative_spells(_WIZARD_SPELLS, level)
+    wizard = Creature(
+        creature_type="pc",
+        name="Sylara the Wizard",
+        max_hp=w["max_hp"], ac=w["ac"], speed=30,
+        strength=8, dexterity=14, constitution=w["constitution"],
+        intelligence=w["intelligence"], wisdom=12, charisma=10,
+        proficiency_bonus=w["pb"],
+        saving_throw_proficiencies=["intelligence", "wisdom"],
+        skill_proficiencies={"arcana": "expert", "history": "proficient", "investigation": "proficient"},
+        reactions=[], bonus_actions=[],
+        senses={}, languages=["Common", "Elvish", "Draconic"],
+        pc_class="Wizard", pc_subclass="School of Evocation", level=level,
+        race="High Elf", background="Sage", alignment="Neutral Good",
+        spell_slots=_SPELL_SLOTS[level] if level in _SPELL_SLOTS else None,
+        spell_list=[spell_id(n) for n in wizard_spells],
+        equipment=[
+            {"name": "Arcane Focus", "type": "focus", "equipped": True},
+            {"name": "Dagger", "type": "weapon", "equipped": True, "damage_dice": "1d4", "damage_type": "piercing", "properties": ["finesse", "light", "thrown"]},
+        ],
+        class_features=[],
+        inspiration=False, exhaustion_level=0,
+    )
+
+    rogue = Creature(
+        creature_type="pc",
+        name="Mira the Rogue",
+        max_hp=r["max_hp"], ac=r["ac"], speed=30,
+        strength=10, dexterity=r["dexterity"], constitution=r["constitution"],
+        intelligence=12, wisdom=12, charisma=14,
+        proficiency_bonus=r["pb"],
+        saving_throw_proficiencies=["dexterity", "intelligence"],
+        skill_proficiencies={"stealth": "expert", "perception": "proficient", "sleight_of_hand": "proficient", "acrobatics": "proficient"},
+        reactions=rogue_reactions,
+        bonus_actions=[{"name": "Cunning Action", "description": "Take Dash, Disengage, or Hide as a bonus action."}],
+        senses={}, languages=["Common", "Thieves' Cant"],
+        pc_class="Rogue", pc_subclass="Thief", level=level,
+        race="Halfling", background="Criminal", alignment="Chaotic Neutral",
+        equipment=[
+            {"name": "Shortsword", "type": "weapon", "equipped": True, "damage_dice": "1d6", "damage_type": "piercing", "properties": ["finesse", "light"]},
+            {"name": "Shortbow", "type": "weapon", "equipped": True, "damage_dice": "1d6", "damage_type": "piercing", "ranged": True, "range": "80/320ft", "properties": ["ammunition", "two-handed"]},
+            {"name": "Dagger", "type": "weapon", "equipped": True, "damage_dice": "1d4", "damage_type": "piercing", "properties": ["finesse", "light", "thrown"]},
+            {"name": "Leather Armor", "type": "armor", "equipped": True},
+        ],
+        class_features=[{
+            "name": "Sneak Attack",
+            "description": f"Deal {sneak} extra damage once per turn when you have advantage or an ally is adjacent to target.",
+            "action_type": "passive",
+        }],
+        inspiration=False, exhaustion_level=0,
+    )
+
+    cleric_spells = _cumulative_spells(_CLERIC_SPELLS, level)
+    cleric = Creature(
+        creature_type="pc",
+        name="Orin the Cleric",
+        max_hp=c["max_hp"], ac=c["ac"], speed=30,
+        strength=14, dexterity=10, constitution=c["constitution"],
+        intelligence=10, wisdom=c["wisdom"], charisma=12,
+        proficiency_bonus=c["pb"],
+        saving_throw_proficiencies=["wisdom", "charisma"],
+        skill_proficiencies={"medicine": "proficient", "insight": "proficient", "religion": "proficient"},
+        reactions=[], bonus_actions=[],
+        senses={}, languages=["Common", "Celestial"],
+        pc_class="Cleric", pc_subclass="Life Domain", level=level,
+        race="Dwarf", background="Acolyte", alignment="Lawful Good",
+        spell_slots=_SPELL_SLOTS[level] if level in _SPELL_SLOTS else None,
+        spell_list=[spell_id(n) for n in cleric_spells],
+        equipment=[
+            {"name": "Warhammer", "type": "weapon", "equipped": True, "damage_dice": "1d8", "damage_type": "bludgeoning", "properties": ["versatile"]},
+            {"name": "Chain Mail", "type": "armor", "equipped": True},
+            {"name": "Holy Symbol", "type": "focus", "equipped": True},
+        ],
+        class_features=cleric_features,
+        inspiration=False, exhaustion_level=0,
+    )
+
+    return {"fighter": fighter, "wizard": wizard, "rogue": rogue, "cleric": cleric}
+
+
+# ---------------------------------------------------------------------------
+# Map helpers
 # ---------------------------------------------------------------------------
 
 def _add_placements(
     db,
     encounter_id: int,
-    fighter,
-    wizard,
-    rogue,
-    cleric,
-    goblin,
-    goblin_boss,
-    positions: list[tuple],
+    placements: list[tuple[Creature, int, int, str]],
 ) -> None:
-    creatures = {
-        "fighter": fighter,
-        "wizard": wizard,
-        "rogue": rogue,
-        "cleric": cleric,
-        "goblin": goblin,
-        "goblin_boss": goblin_boss,
-    }
-    placements = [
+    db.add_all([
         EncounterCreature(
             encounter_id=encounter_id,
-            creature_id=creatures[key].id,
+            creature_id=creature.id,
             start_x=x,
             start_y=y,
             team=team,
         )
-        for key, x, y, team in positions
-    ]
-    db.add_all(placements)
+        for creature, x, y, team in placements
+    ])
+
+
+def _scatter_placements(
+    db,
+    encounter_id: int,
+    roster: list[tuple[Creature, str]],
+    width: int,
+    height: int,
+    blocked: set[tuple[int, int]],
+    seed: int,
+) -> None:
+    positions = _scatter_positions(width, height, blocked, len(roster), seed)
+    _add_placements(db, encounter_id, [
+        (creature, x, y, team)
+        for (creature, team), (x, y) in zip(roster, positions)
+    ])
 
 
 def _edge_difficult_terrain(map_id: int, width: int, height: int) -> list[TerrainCell]:
@@ -1065,41 +1317,345 @@ def _scatter_terrain_patches(
     return patches
 
 
-_CREATURE_ROSTER = [
-    ("fighter", "players"),
-    ("wizard", "players"),
-    ("rogue", "players"),
-    ("cleric", "players"),
-    ("goblin", "monsters"),
-    ("goblin", "monsters"),
-    ("goblin", "monsters"),
-    ("goblin", "monsters"),
-    ("goblin_boss", "monsters"),
+_ENCOUNTER_CONFIGS = [
+    {
+        "encounter_name": "Tier I",
+        "map_name": "Open Field",
+        "level": 1,
+        "description": "Tier I (levels 1–4). Aldric, Sylara, Mira, and Orin face goblin raiders on open ground.",
+        "scatter_seed": 401,
+        "roster_builder": "goblins",
+    },
+    {
+        "encounter_name": "Tier II",
+        "map_name": "Dungeon Corridors",
+        "level": 5,
+        "description": "Tier II (levels 5–8). The party clashes with pirates and their captain in tight corridors.",
+        "scatter_seed": 201,
+        "roster_builder": "pirates",
+    },
+    {
+        "encounter_name": "Tier III",
+        "map_name": "Castle Gate",
+        "level": 9,
+        "description": "Tier III (levels 9–12). Spellcasting cultists defend the gate against the heroes.",
+        "fixed_placements": True,
+        "roster_builder": "cultists",
+    },
+    {
+        "encounter_name": "Tier IV",
+        "map_name": "Chaotic Cavern",
+        "level": 13,
+        "description": "Tier IV (levels 13–16). A desperate fight — a mummy lord and hierophants in a broken cavern.",
+        "scatter_seed": 303,
+        "roster_builder": "mummy_lord",
+    },
 ]
 
 
-def _scatter_encounter_placements(
-    db,
-    encounter_id: int,
-    fighter,
-    wizard,
-    rogue,
-    cleric,
-    goblin,
-    goblin_boss,
-    width: int,
-    height: int,
-    blocked: set[tuple[int, int]],
-    seed: int,
-) -> None:
-    positions = _scatter_positions(width, height, blocked, len(_CREATURE_ROSTER), seed)
-    placements = [
-        (key, x, y, team)
-        for (key, team), (x, y) in zip(_CREATURE_ROSTER, positions)
-    ]
-    _add_placements(
-        db, encounter_id, fighter, wizard, rogue, cleric, goblin, goblin_boss, placements
+def _build_monsters(spell_id) -> dict[str, Creature]:
+    goblin = Creature(
+        name="Goblin",
+        creature_type="monster",
+        max_hp=7, ac=15, speed=30,
+        strength=8, dexterity=14, constitution=10,
+        intelligence=10, wisdom=8, charisma=8,
+        proficiency_bonus=2,
+        saving_throw_proficiencies=[],
+        skill_proficiencies={"stealth": "proficient"},
+        reactions=[],
+        bonus_actions=[
+            {"name": "Nimble Escape", "description": "Take the Disengage or Hide action as a bonus action."},
+        ],
+        senses={"darkvision": 60}, languages=["Common", "Goblin"],
+        challenge_rating="1/4", experience_points=50,
+        creature_size="Small", creature_subtype="humanoid (goblinoid)",
+        hit_dice="2d6",
+        actions=[
+            {"name": "Scimitar", "attack_bonus": 4, "damage_dice": "1d6+2", "damage_type": "slashing", "range": "5ft"},
+            {"name": "Shortbow", "attack_bonus": 4, "damage_dice": "1d6+2", "damage_type": "piercing", "range": "80/320ft"},
+        ],
+        traits=[
+            {"name": "Pack Tactics", "description": "Advantage on attack rolls against a creature if at least one ally is adjacent to it."},
+        ],
     )
+
+    goblin_boss = Creature(
+        creature_type="monster",
+        name="Goblin Boss",
+        max_hp=21, ac=17, speed=30,
+        strength=10, dexterity=14, constitution=10,
+        intelligence=10, wisdom=8, charisma=10,
+        proficiency_bonus=2,
+        saving_throw_proficiencies=[],
+        skill_proficiencies={"stealth": "proficient"},
+        reactions=[
+            {"name": "Redirect Attack", "description": "When a creature misses the Goblin Boss with an attack, redirect it to an adjacent goblin minion."},
+        ],
+        bonus_actions=[
+            {"name": "Nimble Escape", "description": "Take the Disengage or Hide action as a bonus action."},
+        ],
+        senses={"darkvision": 60}, languages=["Common", "Goblin"],
+        challenge_rating="1", experience_points=200,
+        creature_size="Small", creature_subtype="humanoid (goblinoid)",
+        hit_dice="6d6",
+        actions=[
+            {"name": "Mace", "attack_bonus": 4, "damage_dice": "1d6+2", "damage_type": "bludgeoning", "range": "5ft"},
+            {"name": "Javelin", "attack_bonus": 4, "damage_dice": "1d6+2", "damage_type": "piercing", "range": "30/120ft"},
+        ],
+        traits=[
+            {"name": "Multiattack", "description": "The goblin boss makes two mace attacks on its turn."},
+        ],
+    )
+
+    pirate = Creature(
+        creature_type="monster",
+        name="Pirate",
+        max_hp=33, ac=14, speed=30,
+        strength=10, dexterity=16, constitution=12,
+        intelligence=8, wisdom=12, charisma=14,
+        proficiency_bonus=2,
+        saving_throw_proficiencies=[],
+        skill_proficiencies={},
+        reactions=[], bonus_actions=[],
+        senses={}, languages=["Common"],
+        challenge_rating="1", experience_points=200,
+        creature_size="Medium", creature_subtype="humanoid",
+        hit_dice="6d8+6",
+        actions=[
+            {"name": "Dagger", "attack_bonus": 5, "damage_dice": "1d4+3", "damage_type": "piercing", "range": "5ft"},
+            {"name": "Enthralling Panache", "description": "WIS save DC 12 or Charmed until start of pirate's next turn.", "save_dc": 12, "save_ability": "wisdom", "range": "30ft"},
+        ],
+        traits=[
+            {"name": "Multiattack", "description": "The pirate makes two Dagger attacks."},
+        ],
+    )
+
+    pirate_captain = Creature(
+        creature_type="monster",
+        name="Pirate Captain",
+        max_hp=84, ac=17, speed=30,
+        strength=10, dexterity=18, constitution=14,
+        intelligence=10, wisdom=14, charisma=16,
+        proficiency_bonus=3,
+        saving_throw_proficiencies=["dexterity", "wisdom", "charisma"],
+        skill_proficiencies={"acrobatics": "proficient", "perception": "proficient"},
+        reactions=[], bonus_actions=[],
+        senses={}, languages=["Common"],
+        challenge_rating="6", experience_points=2300,
+        creature_size="Medium", creature_subtype="humanoid",
+        hit_dice="13d8+26",
+        actions=[
+            {"name": "Rapier", "attack_bonus": 7, "damage_dice": "2d8+4", "damage_type": "piercing", "range": "5ft"},
+            {"name": "Pistol", "attack_bonus": 7, "damage_dice": "2d10+4", "damage_type": "piercing", "range": "30/90ft"},
+            {"name": "Captain's Charm", "description": "WIS save DC 14 or Charmed until start of captain's next turn.", "save_dc": 14, "save_ability": "wisdom", "range": "30ft"},
+        ],
+        traits=[
+            {"name": "Multiattack", "description": "The pirate captain makes three Rapier or Pistol attacks."},
+        ],
+    )
+
+    fiend_cultist = Creature(
+        creature_type="monster",
+        name="Fiend Cultist",
+        max_hp=127, ac=16, speed=30,
+        strength=19, dexterity=15, constitution=16,
+        intelligence=12, wisdom=18, charisma=10,
+        proficiency_bonus=3,
+        saving_throw_proficiencies=["constitution", "wisdom"],
+        skill_proficiencies={"perception": "proficient", "religion": "proficient"},
+        reactions=[
+            {"name": "Hellish Rebuke", "description": "Cast Hellish Rebuke when hit (not implemented)."},
+        ],
+        bonus_actions=[],
+        senses={"darkvision": 90}, languages=["Abyssal", "Common", "Infernal"],
+        challenge_rating="8", experience_points=3900,
+        creature_size="Medium", creature_subtype="humanoid",
+        hit_dice="17d8+51",
+        spell_list=[spell_id("Scorching Ray"), spell_id("Fireball")],
+        spell_slots={"2": {"max": 99, "current": 99}, "3": {"max": 2, "current": 2}},
+        actions=[
+            {"name": "Pact Axe", "attack_bonus": 7, "damage_dice": "1d12+4", "damage_type": "slashing", "range": "5ft"},
+        ],
+        traits=[
+            {"name": "Multiattack", "description": "The cultist makes three Pact Axe attacks."},
+            {"name": "Spellcasting", "description": "WIS-based spellcasting.", "spellcasting_ability": "wisdom"},
+        ],
+    )
+
+    cultist_hierophant = Creature(
+        creature_type="monster",
+        name="Cultist Hierophant",
+        max_hp=144, ac=16, speed=30,
+        strength=14, dexterity=18, constitution=18,
+        intelligence=13, wisdom=16, charisma=20,
+        proficiency_bonus=4,
+        saving_throw_proficiencies=["wisdom", "charisma"],
+        skill_proficiencies={"perception": "proficient", "persuasion": "proficient", "religion": "proficient"},
+        reactions=[], bonus_actions=[],
+        senses={}, languages=["Celestial", "Common"],
+        challenge_rating="10", experience_points=5900,
+        creature_size="Medium", creature_subtype="humanoid",
+        hit_dice="17d8+68",
+        spell_list=[spell_id("Flame Strike"), spell_id("Dominate Person")],
+        spell_slots={"5": {"max": 1, "current": 1}, "6": {"max": 1, "current": 1}},
+        actions=[
+            {"name": "Pact Blade", "attack_bonus": 9, "damage_dice": "2d6+5", "damage_type": "slashing", "range": "5ft"},
+            {"name": "Radiant Ray", "attack_bonus": 9, "damage_dice": "4d12+5", "damage_type": "radiant", "range": "120ft"},
+        ],
+        traits=[
+            {"name": "Multiattack", "description": "The cultist makes three Pact Blade or Radiant Ray attacks."},
+            {"name": "Spellcasting", "description": "CHA-based spellcasting.", "spellcasting_ability": "charisma"},
+        ],
+    )
+
+    mummy_lord = Creature(
+        creature_type="monster",
+        name="Mummy Lord",
+        max_hp=187, ac=17, speed=30,
+        strength=18, dexterity=10, constitution=17,
+        intelligence=11, wisdom=19, charisma=16,
+        proficiency_bonus=5,
+        saving_throw_proficiencies=["intelligence", "wisdom"],
+        skill_proficiencies={"history": "proficient", "perception": "proficient", "religion": "proficient"},
+        damage_vulnerabilities=["fire"],
+        damage_immunities=["necrotic", "poison"],
+        condition_immunities=["charmed", "exhaustion", "frightened", "paralyzed", "poisoned"],
+        reactions=[
+            {"name": "Whirlwind of Sand", "description": "+2 AC and teleport 60ft (not implemented)."},
+        ],
+        bonus_actions=[],
+        senses={"truesight": 60}, languages=["Common"],
+        challenge_rating="15", experience_points=13000,
+        creature_size="Medium", creature_subtype="undead",
+        hit_dice="25d8+75",
+        spell_list=[spell_id("Harm"), spell_id("Circle of Death")],
+        spell_slots={"6": {"max": 2, "current": 2}},
+        actions=[
+            {"name": "Rotting Fist", "attack_bonus": 9, "damage_dice": "2d10+4", "damage_type": "bludgeoning", "range": "5ft"},
+            {"name": "Channel Negative Energy", "attack_bonus": 9, "damage_dice": "6d6+4", "damage_type": "necrotic", "range": "60ft"},
+            {"name": "Dreadful Glare", "description": "WIS save DC 17 or 6d6+4 psychic and Paralyzed.", "save_dc": 17, "save_ability": "wisdom", "damage_dice": "6d6+4", "range": "60ft"},
+        ],
+        traits=[
+            {"name": "Multiattack", "description": "The mummy makes one Rotting Fist or Channel Negative Energy attack and uses Dreadful Glare."},
+            {"name": "Legendary Resistance", "description": "3/day, choose to succeed on a failed save."},
+            {"name": "Magic Resistance", "description": "Advantage on saves against spells and magical effects."},
+            {"name": "Spellcasting", "description": "WIS-based spellcasting.", "spellcasting_ability": "wisdom"},
+        ],
+        legendary_actions={
+            "actions_per_round": 3,
+            "list": [
+                {"name": "Dread Command", "cost": 1, "description": "Cast Command (not implemented)."},
+                {"name": "Glare", "cost": 1, "description": "Use Dreadful Glare."},
+                {"name": "Necrotic Strike", "cost": 1, "description": "Make one Rotting Fist or Channel Negative Energy attack."},
+            ],
+        },
+    )
+
+    return {
+        "goblin": goblin,
+        "goblin_boss": goblin_boss,
+        "pirate": pirate,
+        "pirate_captain": pirate_captain,
+        "fiend_cultist": fiend_cultist,
+        "cultist_hierophant": cultist_hierophant,
+        "mummy_lord": mummy_lord,
+    }
+
+
+def _enemy_roster(builder: str, monsters: dict[str, Creature]) -> list[tuple[Creature, str]]:
+    if builder == "goblins":
+        return (
+            [(monsters["goblin"], "monsters")] * 4
+            + [(monsters["goblin_boss"], "monsters")]
+        )
+    if builder == "pirates":
+        return (
+            [(monsters["pirate"], "monsters")] * 4
+            + [(monsters["pirate_captain"], "monsters")]
+        )
+    if builder == "cultists":
+        return (
+            [(monsters["fiend_cultist"], "monsters")] * 4
+            + [(monsters["cultist_hierophant"], "monsters")]
+        )
+    if builder == "mummy_lord":
+        return (
+            [(monsters["cultist_hierophant"], "monsters")] * 4
+            + [(monsters["mummy_lord"], "monsters")]
+        )
+    raise ValueError(f"Unknown roster builder: {builder}")
+
+
+def _party_roster(party: dict[str, Creature]) -> list[tuple[Creature, str]]:
+    return [
+        (party["fighter"], "players"),
+        (party["wizard"], "players"),
+        (party["rogue"], "players"),
+        (party["cleric"], "players"),
+    ]
+
+
+def _create_maps(db) -> tuple[dict[str, Map], dict[str, set[tuple[int, int]]]]:
+    maps: dict[str, Map] = {}
+    blocked_by_name: dict[str, set[tuple[int, int]]] = {
+        "Open Field": set(),
+        "Castle Gate": set(),
+    }
+
+    open_field = Map(name="Open Field", width=20, height=20)
+    db.add(open_field)
+    db.flush()
+    maps["Open Field"] = open_field
+
+    dc_size = 12
+    dungeon_corridors = Map(name="Dungeon Corridors", width=dc_size, height=dc_size)
+    db.add(dungeon_corridors)
+    db.flush()
+    dc_pillar_origin = dc_size - 4
+    pillar_positions = [(1, 1), (dc_pillar_origin, 1), (1, dc_pillar_origin), (dc_pillar_origin, dc_pillar_origin)]
+    db.add_all([
+        MapObject(map_id=dungeon_corridors.id, label="Stone Pillar", x=x, y=y, cell_width=3, cell_height=3, blocks_movement=True, is_difficult_terrain=False)
+        for x, y in pillar_positions
+    ])
+    maps["Dungeon Corridors"] = dungeon_corridors
+    dc_blocked: set[tuple[int, int]] = set()
+    for x, y in pillar_positions:
+        dc_blocked |= _object_cells(x, y, 3, 3)
+    blocked_by_name["Dungeon Corridors"] = dc_blocked
+
+    castle_gate = Map(name="Castle Gate", width=20, height=20)
+    db.add(castle_gate)
+    db.flush()
+    db.add_all([
+        MapObject(map_id=castle_gate.id, label="Stone Wall", x=8, y=2, cell_width=3, cell_height=7, blocks_movement=True, is_difficult_terrain=False),
+        MapObject(map_id=castle_gate.id, label="Stone Wall", x=8, y=11, cell_width=3, cell_height=7, blocks_movement=True, is_difficult_terrain=False),
+    ])
+    db.add_all(_edge_difficult_terrain(castle_gate.id, 20, 20))
+    maps["Castle Gate"] = castle_gate
+
+    cc_size = 20
+    chaotic_cavern = Map(name="Chaotic Cavern", width=cc_size, height=cc_size)
+    db.add(chaotic_cavern)
+    db.flush()
+    rock_positions = _scatter_rocks(cc_size, cc_size, count=20, seed=301)
+    db.add_all([
+        MapObject(map_id=chaotic_cavern.id, label="Rock", x=x, y=y, cell_width=1, cell_height=1, blocks_movement=True, is_difficult_terrain=False)
+        for x, y in rock_positions
+    ])
+    cc_blocked = set(rock_positions)
+    terrain_patch_origins = _scatter_terrain_patches(cc_size, cc_size, count=12, patch_size=2, seed=302, blocked=cc_blocked)
+    db.add_all([
+        TerrainCell(map_id=chaotic_cavern.id, x=ox + dx, y=oy + dy, is_difficult_terrain=True)
+        for ox, oy in terrain_patch_origins
+        for dx in range(2)
+        for dy in range(2)
+    ])
+    maps["Chaotic Cavern"] = chaotic_cavern
+    blocked_by_name["Chaotic Cavern"] = cc_blocked
+
+    db.flush()
+    return maps, blocked_by_name
 
 
 # ---------------------------------------------------------------------------
@@ -1126,13 +1682,10 @@ def seed(reset: bool = False):
 
 
 def _seed(db):
-    if db.query(Creature).filter_by(name="Aldric the Fighter").first():
+    if db.query(Encounter).filter_by(name="Tier I").first():
         print("  Seed data already present — skipping.")
         return
 
-    # ------------------------------------------------------------------
-    # Spells
-    # ------------------------------------------------------------------
     print(f"  Inserting {len(SPELL_CATALOGUE)} spells...")
     for spell_data in SPELL_CATALOGUE:
         existing = db.query(Spell).filter_by(name=spell_data["name"]).first()
@@ -1146,304 +1699,57 @@ def _seed(db):
             raise ValueError(f"Spell '{name}' not found after insert")
         return s.id
 
-    # ------------------------------------------------------------------
-    # Player Characters
-    # ------------------------------------------------------------------
-
-    fighter = Creature(
-        creature_type="pc",
-        name="Aldric the Fighter",
-        max_hp=44, ac=18, speed=30,
-        strength=18, dexterity=12, constitution=16,
-        intelligence=10, wisdom=10, charisma=10,
-        proficiency_bonus=3,
-        saving_throw_proficiencies=["strength", "constitution"],
-        skill_proficiencies={"athletics": "proficient", "perception": "proficient"},
-        reactions=[{"name": "Protection", "description": "Impose disadvantage on an attack against an adjacent ally (shield required)."}],
-        bonus_actions=[],
-        senses={}, languages=["Common"],
-        pc_class="Fighter", pc_subclass="Champion", level=5,
-        race="Human", background="Soldier", alignment="Lawful Good",
-        equipment=[
-            {"name": "Longsword", "type": "weapon", "equipped": True, "damage_dice": "1d8", "damage_type": "slashing", "properties": ["versatile"]},
-            {"name": "Shield", "type": "armor", "equipped": True},
-            {"name": "Chain Mail", "type": "armor", "equipped": True},
-        ],
-        class_features=[
-            {"name": "Action Surge", "description": "Once per short rest, take one additional action on your turn.", "action_type": "action", "uses_per_rest": 1, "current_uses": 0},
-            {"name": "Second Wind", "description": "Regain 1d10+5 HP as a bonus action once per short rest.", "action_type": "bonus_action", "uses_per_rest": 1, "current_uses": 0},
-        ],
-        inspiration=False, exhaustion_level=0,
-    )
-
-    # Wizard: cantrips + L1-L3 offensive / control spells
-    wizard = Creature(
-        creature_type="pc",
-        name="Sylara the Wizard",
-        max_hp=28, ac=13, speed=30,
-        strength=8, dexterity=14, constitution=14,
-        intelligence=18, wisdom=12, charisma=10,
-        proficiency_bonus=3,
-        saving_throw_proficiencies=["intelligence", "wisdom"],
-        skill_proficiencies={"arcana": "expert", "history": "proficient", "investigation": "proficient"},
-        reactions=[],
-        bonus_actions=[],
-        senses={}, languages=["Common", "Elvish", "Draconic"],
-        pc_class="Wizard", pc_subclass="School of Evocation", level=5,
-        race="High Elf", background="Sage", alignment="Neutral Good",
-        spell_slots={"1": {"max": 4, "current": 4}, "2": {"max": 3, "current": 3}, "3": {"max": 2, "current": 2}},
-        spell_list=[
-            spell_id("Fire Bolt"),
-            spell_id("Ray of Frost"),
-            spell_id("Chill Touch"),
-            spell_id("Shocking Grasp"),
-            spell_id("Magic Missile"),
-            spell_id("Thunderwave"),
-            spell_id("Chromatic Orb"),
-            spell_id("Scorching Ray"),
-            spell_id("Hold Person"),
-            spell_id("Misty Step"),
-            spell_id("Fireball"),
-            spell_id("Lightning Bolt"),
-        ],
-        equipment=[
-            {"name": "Arcane Focus", "type": "focus", "equipped": True},
-            {"name": "Dagger", "type": "weapon", "equipped": True, "damage_dice": "1d4", "damage_type": "piercing", "properties": ["finesse", "light", "thrown"]},
-        ],
-        class_features=[],
-        inspiration=False, exhaustion_level=0,
-    )
-
-    rogue = Creature(
-        creature_type="pc",
-        name="Mira the Rogue",
-        max_hp=32, ac=15, speed=30,
-        strength=10, dexterity=18, constitution=14,
-        intelligence=12, wisdom=12, charisma=14,
-        proficiency_bonus=3,
-        saving_throw_proficiencies=["dexterity", "intelligence"],
-        skill_proficiencies={"stealth": "expert", "perception": "proficient", "sleight_of_hand": "proficient", "acrobatics": "proficient"},
-        reactions=[{"name": "Uncanny Dodge", "description": "When an attacker hits you, halve the attack's damage against you."}],
-        bonus_actions=[{"name": "Cunning Action", "description": "Take Dash, Disengage, or Hide as a bonus action."}],
-        senses={}, languages=["Common", "Thieves' Cant"],
-        pc_class="Rogue", pc_subclass="Thief", level=5,
-        race="Halfling", background="Criminal", alignment="Chaotic Neutral",
-        equipment=[
-            {"name": "Shortsword", "type": "weapon", "equipped": True, "damage_dice": "1d6", "damage_type": "piercing", "properties": ["finesse", "light"]},
-            {"name": "Shortbow", "type": "weapon", "equipped": True, "damage_dice": "1d6", "damage_type": "piercing", "ranged": True, "range": "80/320ft", "properties": ["ammunition", "two-handed"]},
-            {"name": "Dagger", "type": "weapon", "equipped": True, "damage_dice": "1d4", "damage_type": "piercing", "properties": ["finesse", "light", "thrown"]},
-            {"name": "Leather Armor", "type": "armor", "equipped": True},
-        ],
-        class_features=[
-            {"name": "Sneak Attack", "description": "Deal 3d6 extra damage once per turn when you have advantage or an ally is adjacent to target.", "action_type": "passive"},
-        ],
-        inspiration=False, exhaustion_level=0,
-    )
-
-    # Cleric: healing + offensive + control spells
-    cleric = Creature(
-        creature_type="pc",
-        name="Orin the Cleric",
-        max_hp=36, ac=16, speed=30,
-        strength=14, dexterity=10, constitution=14,
-        intelligence=10, wisdom=18, charisma=12,
-        proficiency_bonus=3,
-        saving_throw_proficiencies=["wisdom", "charisma"],
-        skill_proficiencies={"medicine": "proficient", "insight": "proficient", "religion": "proficient"},
-        reactions=[],
-        bonus_actions=[],
-        senses={}, languages=["Common", "Celestial"],
-        pc_class="Cleric", pc_subclass="Life Domain", level=5,
-        race="Dwarf", background="Acolyte", alignment="Lawful Good",
-        spell_slots={"1": {"max": 4, "current": 4}, "2": {"max": 3, "current": 3}, "3": {"max": 2, "current": 2}},
-        spell_list=[
-            spell_id("Sacred Flame"),
-            spell_id("Toll the Dead"),
-            spell_id("Cure Wounds"),
-            spell_id("Healing Word"),
-            spell_id("Guiding Bolt"),
-            spell_id("Inflict Wounds"),
-            spell_id("Bless"),
-            spell_id("Spiritual Weapon"),
-            spell_id("Hold Person"),
-            spell_id("Blindness/Deafness"),
-            spell_id("Spirit Guardians"),
-        ],
-        equipment=[
-            {"name": "Warhammer", "type": "weapon", "equipped": True, "damage_dice": "1d8", "damage_type": "bludgeoning", "properties": ["versatile"]},
-            {"name": "Chain Mail", "type": "armor", "equipped": True},
-            {"name": "Holy Symbol", "type": "focus", "equipped": True},
-        ],
-        class_features=[
-            {"name": "Channel Divinity: Turn Undead", "description": "Undead within 30ft must make a WIS save or be turned.", "action_type": "action", "uses_per_rest": 2, "current_uses": 0},
-            {"name": "Channel Divinity: Preserve Life", "description": "Distribute 25 HP of healing among creatures within 30ft (Life Domain).", "action_type": "action", "uses_per_rest": 2, "current_uses": 0},
-        ],
-        inspiration=False, exhaustion_level=0,
-    )
-
-    db.add_all([fighter, wizard, rogue, cleric])
+    monsters = _build_monsters(spell_id)
+    db.add_all(monsters.values())
     db.flush()
 
-    # ------------------------------------------------------------------
-    # Goblins (×4)
-    # ------------------------------------------------------------------
-
-    goblin_stats = dict(
-        creature_type="monster",
-        max_hp=7, ac=15, speed=30,
-        strength=8, dexterity=14, constitution=10,
-        intelligence=10, wisdom=8, charisma=8,
-        proficiency_bonus=2,
-        saving_throw_proficiencies=[],
-        skill_proficiencies={"stealth": "proficient"},
-        reactions=[],
-        bonus_actions=[
-            {"name": "Nimble Escape", "description": "Take the Disengage or Hide action as a bonus action."},
-        ],
-        senses={"darkvision": 60}, languages=["Common", "Goblin"],
-        challenge_rating="1/4", experience_points=50,
-        creature_size="Small", creature_subtype="humanoid (goblinoid)",
-        hit_dice="2d6",
-        actions=[
-            {"name": "Scimitar", "attack_bonus": 4, "damage_dice": "1d6+2", "damage_type": "slashing", "range": "5ft"},
-            {"name": "Shortbow", "attack_bonus": 4, "damage_dice": "1d6+2", "damage_type": "piercing", "range": "80/320ft"},
-        ],
-        traits=[
-            {"name": "Pack Tactics", "description": "Advantage on attack rolls against a creature if at least one ally is adjacent to it."},
-        ],
-    )
-
-    goblin = Creature(name="Goblin", **goblin_stats)
-    db.add(goblin)
+    parties: dict[int, dict[str, Creature]] = {}
+    for level in (1, 5, 9, 13):
+        party = _build_party(level, spell_id)
+        db.add_all(party.values())
+        parties[level] = party
     db.flush()
 
-    # ------------------------------------------------------------------
-    # Goblin Boss
-    # ------------------------------------------------------------------
+    maps, blocked_by_name = _create_maps(db)
 
-    goblin_boss = Creature(
-        creature_type="monster",
-        name="Goblin Boss",
-        max_hp=21, ac=17, speed=30,
-        strength=10, dexterity=14, constitution=10,
-        intelligence=10, wisdom=8, charisma=10,
-        proficiency_bonus=2,
-        saving_throw_proficiencies=[],
-        skill_proficiencies={"stealth": "proficient"},
-        reactions=[
-            {"name": "Redirect Attack", "description": "When a creature misses the Goblin Boss with an attack, redirect it to an adjacent goblin minion."},
-        ],
-        bonus_actions=[
-            {"name": "Nimble Escape", "description": "Take the Disengage or Hide action as a bonus action."},
-        ],
-        senses={"darkvision": 60}, languages=["Common", "Goblin"],
-        challenge_rating="1", experience_points=200,
-        creature_size="Small", creature_subtype="humanoid (goblinoid)",
-        hit_dice="6d6",
-        actions=[
-            {"name": "Multiattack", "description": "The goblin boss makes two attacks with its Mace."},
-            {"name": "Mace", "attack_bonus": 2, "damage_dice": "1d6", "damage_type": "bludgeoning", "range": "5ft"},
-            {"name": "Javelin", "attack_bonus": 2, "damage_dice": "1d6", "damage_type": "piercing", "range": "30/120ft"},
-        ],
-        traits=[
-            {"name": "Multiattack", "description": "The goblin boss makes two mace attacks on its turn."},
-        ],
-    )
-    db.add(goblin_boss)
-    db.flush()
+    for cfg in _ENCOUNTER_CONFIGS:
+        map_obj = maps[cfg["map_name"]]
+        encounter = Encounter(
+            name=cfg["encounter_name"],
+            description=cfg["description"],
+            map_id=map_obj.id,
+        )
+        db.add(encounter)
+        db.flush()
 
-    # ------------------------------------------------------------------
-    # Maps & Encounters (unchanged)
-    # ------------------------------------------------------------------
+        party = parties[cfg["level"]]
+        roster = _party_roster(party) + _enemy_roster(cfg["roster_builder"], monsters)
 
-    castle_gate = Map(name="Castle Gate", width=20, height=20)
-    db.add(castle_gate)
-    db.flush()
+        if cfg.get("fixed_placements"):
+            m = monsters
+            _add_placements(db, encounter.id, [
+                (party["fighter"], 2, 5, "players"),
+                (party["wizard"], 2, 8, "players"),
+                (party["rogue"], 2, 11, "players"),
+                (party["cleric"], 2, 14, "players"),
+                (m["fiend_cultist"], 15, 4, "monsters"),
+                (m["fiend_cultist"], 17, 7, "monsters"),
+                (m["fiend_cultist"], 15, 12, "monsters"),
+                (m["fiend_cultist"], 17, 15, "monsters"),
+                (m["cultist_hierophant"], 16, 10, "monsters"),
+            ])
+        else:
+            blocked = blocked_by_name[cfg["map_name"]]
+            _scatter_placements(
+                db, encounter.id, roster,
+                map_obj.width, map_obj.height,
+                blocked, cfg["scatter_seed"],
+            )
 
-    db.add_all([
-        MapObject(map_id=castle_gate.id, label="Stone Wall", x=8, y=2, cell_width=3, cell_height=7, blocks_movement=True, is_difficult_terrain=False),
-        MapObject(map_id=castle_gate.id, label="Stone Wall", x=8, y=11, cell_width=3, cell_height=7, blocks_movement=True, is_difficult_terrain=False),
-    ])
-    db.add_all(_edge_difficult_terrain(castle_gate.id, 20, 20))
-    db.flush()
-
-    encounter_castle_gate = Encounter(name="Castle Gate", map_id=castle_gate.id)
-    db.add(encounter_castle_gate)
-    db.flush()
-
-    _add_placements(db, encounter_castle_gate.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, [
-        ("fighter", 2, 5, "players"),
-        ("wizard", 2, 8, "players"),
-        ("rogue", 2, 11, "players"),
-        ("cleric", 2, 14, "players"),
-        ("goblin", 15, 4, "monsters"),
-        ("goblin", 17, 7, "monsters"),
-        ("goblin", 15, 12, "monsters"),
-        ("goblin", 17, 15, "monsters"),
-        ("goblin_boss", 16, 10, "monsters"),
-    ])
-
-    dc_size = 12
-    dungeon_corridors = Map(name="Dungeon Corridors", width=dc_size, height=dc_size)
-    db.add(dungeon_corridors)
-    db.flush()
-
-    dc_pillar_origin = dc_size - 4
-    pillar_positions = [(1, 1), (dc_pillar_origin, 1), (1, dc_pillar_origin), (dc_pillar_origin, dc_pillar_origin)]
-    db.add_all([
-        MapObject(map_id=dungeon_corridors.id, label="Stone Pillar", x=x, y=y, cell_width=3, cell_height=3, blocks_movement=True, is_difficult_terrain=False)
-        for x, y in pillar_positions
-    ])
-    db.flush()
-
-    dc_blocked = set()
-    for x, y in pillar_positions:
-        dc_blocked |= _object_cells(x, y, 3, 3)
-
-    encounter_dungeon_corridors = Encounter(name="Dungeon Corridors", map_id=dungeon_corridors.id)
-    db.add(encounter_dungeon_corridors)
-    db.flush()
-    _scatter_encounter_placements(db, encounter_dungeon_corridors.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, dc_size, dc_size, dc_blocked, seed=201)
-
-    cc_size = 20
-    chaotic_cavern = Map(name="Chaotic Cavern", width=cc_size, height=cc_size)
-    db.add(chaotic_cavern)
-    db.flush()
-
-    rock_positions = _scatter_rocks(cc_size, cc_size, count=20, seed=301)
-    db.add_all([
-        MapObject(map_id=chaotic_cavern.id, label="Rock", x=x, y=y, cell_width=1, cell_height=1, blocks_movement=True, is_difficult_terrain=False)
-        for x, y in rock_positions
-    ])
-
-    cc_blocked = set(rock_positions)
-    terrain_patch_origins = _scatter_terrain_patches(cc_size, cc_size, count=12, patch_size=2, seed=302, blocked=cc_blocked)
-    db.add_all([
-        TerrainCell(map_id=chaotic_cavern.id, x=ox + dx, y=oy + dy, is_difficult_terrain=True)
-        for ox, oy in terrain_patch_origins
-        for dx in range(2)
-        for dy in range(2)
-    ])
-    db.flush()
-
-    encounter_chaotic_cavern = Encounter(name="Chaotic Cavern", map_id=chaotic_cavern.id)
-    db.add(encounter_chaotic_cavern)
-    db.flush()
-    _scatter_encounter_placements(db, encounter_chaotic_cavern.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, cc_size, cc_size, cc_blocked, seed=303)
-
-    open_field = Map(name="Open Field", width=20, height=20)
-    db.add(open_field)
-    db.flush()
-
-    encounter_open_field = Encounter(name="Open Field", map_id=open_field.id)
-    db.add(encounter_open_field)
-    db.flush()
-    _scatter_encounter_placements(db, encounter_open_field.id, fighter, wizard, rogue, cleric, goblin, goblin_boss, 20, 20, set(), seed=401)
-
-    print(f"  Created: Fighter (id={fighter.id}), Wizard (id={wizard.id}), Rogue (id={rogue.id}), Cleric (id={cleric.id})")
-    print(f"  Created: Goblin template (id={goblin.id}), Goblin Boss (id={goblin_boss.id})")
-    print("  Created: Maps — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
-    print("  Created: Encounters — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
+    print("  Created: 4 tiered parties (levels 1, 5, 9, 13)")
+    print(f"  Created: {len(monsters)} monster templates")
+    print("  Created: Maps — Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern")
+    print("  Created: Encounters — Tier I, Tier II, Tier III, Tier IV")
 
 
 if __name__ == "__main__":

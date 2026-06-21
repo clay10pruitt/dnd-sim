@@ -1219,6 +1219,11 @@ class CombatRunner:
     # ------------------------------------------------------------------
 
     def _spellcasting_stat(self, actor: CreatureState) -> str:
+        if actor.creature_type == "monster":
+            for trait in actor.raw.traits or []:
+                ability = trait.get("spellcasting_ability")
+                if ability:
+                    return ability
         pc_class = getattr(actor.raw, "pc_class", "") or ""
         return SPELLCASTING_STATS.get(pc_class.lower(), "intelligence")
 

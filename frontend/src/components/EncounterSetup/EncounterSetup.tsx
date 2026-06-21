@@ -21,6 +21,7 @@ interface Props {
 export default function EncounterSetup({ existing, onSave, onCancel }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [name, setName] = useState(existing?.name ?? 'New Encounter');
+  const [description, setDescription] = useState(existing?.description ?? '');
   const [selectedMapId, setSelectedMapId] = useState<number | null>(existing?.map_id ?? null);
   const [placements, setPlacements] = useState<Placement[]>(
     existing?.creature_placements.map(cp => ({
@@ -184,6 +185,15 @@ export default function EncounterSetup({ existing, onSave, onCancel }: Props) {
             {maps.map(m => <option key={m.id} value={m.id}>{m.name} ({m.width}×{m.height})</option>)}
           </select>
         </div>
+        <div className="flex-1 min-w-64">
+          <label className="block text-xs text-gray-400 mb-1">Description (optional)</label>
+          <textarea
+            className="bg-gray-900 border border-gray-700 rounded px-2 py-1 text-white text-sm outline-none w-full resize-y min-h-[3rem]"
+            value={description}
+            onChange={e => setDescription(e.target.value)}
+            placeholder="Tier of play, enemies, scenario notes…"
+          />
+        </div>
       </div>
 
       {selectedMapId && (
@@ -283,6 +293,7 @@ export default function EncounterSetup({ existing, onSave, onCancel }: Props) {
             if (!selectedMapId) return;
             mut.mutate({
               name,
+              description: description.trim() || null,
               map_id: selectedMapId,
               creature_placements: placements.map(p => ({
                 creature_id: p.creature_id,

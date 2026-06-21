@@ -369,6 +369,8 @@ class TacticalAI(BaseAI):
 
     def _has_spell_slot(self, actor: CreatureState, level: int) -> bool:
         """True if the actor has at least one remaining spell slot of the given level."""
+        if level == 0:
+            return bool(actor.raw.spell_list)
         if not actor.spell_slots:
             return False
         slot = actor.spell_slots.get(str(level), {})

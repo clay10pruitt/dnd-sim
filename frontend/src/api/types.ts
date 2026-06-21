@@ -118,6 +118,7 @@ export interface EncounterCreature {
 export interface Encounter {
   id: number;
   name: string;
+  description?: string | null;
   map_id: number;
   created_at: string;
   creature_placements: EncounterCreature[];
@@ -125,6 +126,7 @@ export interface Encounter {
 
 export interface EncounterCreate {
   name: string;
+  description?: string | null;
   map_id: number;
   creature_placements: Omit<EncounterCreature, 'id' | 'encounter_id'>[];
 }

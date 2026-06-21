@@ -1088,6 +1088,9 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             ← Back
           </button>
           <h1 className="text-lg font-bold text-amber-200">{encounter.name}</h1>
+          {encounter.description && (
+            <p className="text-xs text-gray-400 max-w-xl">{encounter.description}</p>
+          )}
           {run && (
             <>
               <span

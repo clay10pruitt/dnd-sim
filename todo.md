@@ -75,6 +75,39 @@ Incremental rules depth.
 - [ ] **100-round cap** — stalemates end artificially (`_MAX_ROUNDS = 100`)
 - [ ] **Synchronous runs** — no background worker for long fights
 
+### Tiered default encounters — seeded but not enforced
+
+PC class features and monster abilities from the Tier I–IV seed data that appear in stat blocks but have no engine effect yet.
+
+#### PC class features
+- [ ] **Sneak Attack** (Rogue) — seeded in `class_features`; no bonus damage on qualifying attacks
+- [ ] **Extra Attack** (Fighter L5+) — seeded as passive; engine does not grant a second weapon attack per action
+- [ ] **Channel Divinity** (Cleric L5+) — Turn Undead / Preserve Life logged only
+- [ ] **Uncanny Dodge** (Rogue L5+) — reaction seeded; not in combat loop (see P2 Reactions)
+- [ ] **Protection** (Fighter) — reaction seeded; not in combat loop
+
+#### Tier I — Goblins (Open Field)
+- [ ] **Goblin — Pack Tactics** — trait descriptive only (see Monster traits above)
+- [ ] **Goblin Boss — Redirect Attack** — reaction; not in combat loop
+- [ ] **Goblin — Nimble Escape** — bonus action logged only
+
+#### Tier II — Pirates (Dungeon Corridors)
+- [ ] **Pirate — Enthralling Panache** — WIS save charm; action seeded, `charmed` not applied
+- [ ] **Pirate Captain — Captain's Charm** — same as above
+
+#### Tier III — Cultists (Castle Gate)
+- [ ] **Fiend Cultist — Hellish Rebuke** — reaction spell; blocked by missing reaction system
+- [ ] **Fiend Cultist — Pact Axe fire rider** — slashing only; extra 3d8 fire not modeled
+- [ ] **Cultist Hierophant — spell stand-ins** — `Flame Strike` / `Dominate Person` used in place of Jallarzi's Storm / Mass Suggestion (not in catalogue)
+
+#### Tier IV — Mummy Lord (Chaotic Cavern)
+- [ ] **Mummy Lord — Dreadful Glare** — save-based monster action; `save_dc` on actions not resolved
+- [ ] **Mummy Lord — legendary actions** — Dread Command, Glare, Necrotic Strike (see P2 Legendary actions)
+- [ ] **Mummy Lord — Whirlwind of Sand** — reaction teleport + blind; not implemented
+- [ ] **Mummy Lord — Undead Restoration / Legendary Resistance** — traits descriptive only
+- [ ] **Mummy Lord — spell stand-ins** — `Harm` / `Circle of Death` used in place of at-will Dispel Magic / Insect Plague
+- [ ] **Damage resistances/immunities/vulnerabilities** — Mummy Lord fire vulnerability and necrotic/poison immunity not applied (see P3)
+
 ---
 
 ## Spell system backlog — 2024 PHB exclusions (reference)
@@ -213,7 +246,8 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - Combat animations (move, pause, attack, initiative labels, crit/fumble, deferred death)
 - HP/AC on canvas tokens and initiative tracker (`replayCreatureStats.ts`)
 - `target_hp` logged on spell/bonus damage events (initiative HP replay accuracy)
-- Four seeded maps: Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field
+- Four seeded maps: Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern
+- Four tiered encounters: Tier I (L1 vs goblins), Tier II (L5 vs pirates), Tier III (L9 vs cultists), Tier IV (L13 vs mummy lord)
 - Headless CLI (`run_sim.py`)
 - Movement overhaul (candidate pool, persistent targets, flee cover)
 - Threat-based targeting + Full5e merged into TacticalAI
