@@ -3,12 +3,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
-
 from engine.combat import CombatRunner, CombatState
 from engine.grid import GridMap
 from seed import SPELL_CATALOGUE
-from tests.conftest import make_creature_raw, make_creature_state
 from tests.spell_test_helpers import catalogue_to_spell, make_caster, make_runner, make_target
 
 

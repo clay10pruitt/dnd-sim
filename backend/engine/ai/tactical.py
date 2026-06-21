@@ -28,15 +28,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
+from engine.ai.planner import ActionPlanner
+from engine.ai.simple import _action_available, _choose_attack, _choose_bonus_action
+from engine.ai.threat import compute_threat_score
 from engine.spell_targeting import (
     can_cast_spell_at,
     count_enemies_in_aoe,
     find_best_aoe_placement,
     is_damage_spell,
 )
-from engine.ai.planner import ActionPlanner
-from engine.ai.simple import _action_available, _choose_attack, _choose_bonus_action
-from engine.ai.threat import compute_threat_score
 
 if TYPE_CHECKING:
     from engine.combat import CombatState, CreatureState

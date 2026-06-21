@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from engine.combat import CreatureState, CombatState
+    from engine.combat import CombatState, CreatureState
     from engine.grid import GridMap
     from models.spell import Spell
 
@@ -122,7 +122,7 @@ def allies_in_aoe(
     spell: Spell,
     origin: tuple[int, int],
     direction: tuple[int, int] | None = None,
-) -> list["CreatureState"]:
+) -> list[CreatureState]:
     """Living allies (excluding self) whose cell is inside the occluded AoE."""
     ally_ids = {a.id for a in state.living_allies_of(actor)}
     hits = gather_aoe_creature_targets(state, actor, spell, origin, direction)
@@ -148,7 +148,7 @@ def _directions_for_placement(
     spell: Spell,
     caster_pos: tuple[int, int],
     origin: tuple[int, int],
-    must_hit: list["CreatureState"],
+    must_hit: list[CreatureState],
 ) -> list[tuple[int, int]]:
     """Candidate facing directions for an AoE placement."""
     range_type = getattr(spell, "range_type", None)
@@ -165,7 +165,7 @@ def _origin_candidates(
     actor: CreatureState,
     spell: Spell,
     caster_pos: tuple[int, int],
-    enemies: list["CreatureState"],
+    enemies: list[CreatureState],
 ) -> set[tuple[int, int]]:
     grid = state.grid
     range_type = getattr(spell, "range_type", None)
@@ -260,14 +260,13 @@ def find_best_aoe_placement(
     state: CombatState,
     actor: CreatureState,
     spell: Spell,
-    must_hit: list["CreatureState"],
+    must_hit: list[CreatureState],
     caster_position: tuple[int, int] | None = None,
     avoid_allies: bool = True,
 ) -> tuple[tuple[int, int], tuple[int, int]] | None:
     """Find origin + direction in LOS/range; optionally reject ally-hitting damage placements."""
     if not spell.aoe_type or not spell.aoe_size_ft:
         return None
-    grid = state.grid
     caster_pos = caster_position or actor.position
     must_hit_ids = {c.id for c in must_hit}
     enemies = state.living_enemies_of(actor)
@@ -295,7 +294,7 @@ def find_best_aoe_origin(
     state: CombatState,
     actor: CreatureState,
     spell: Spell,
-    must_hit: list["CreatureState"],
+    must_hit: list[CreatureState],
     caster_position: tuple[int, int] | None = None,
     avoid_allies: bool = True,
 ) -> tuple[int, int] | None:
@@ -346,8 +345,8 @@ def within_spell_range(
 
 
 def can_cast_spell_at(
-    state: "CombatState",
-    actor: "CreatureState",
+    state: CombatState,
+    actor: CreatureState,
     spell: Spell,
     target_id: int | None,
     action: dict | None = None,
@@ -395,10 +394,10 @@ def can_cast_spell_at(
 
 
 def cells_with_spell_los(
-    state: "CombatState",
-    actor: "CreatureState",
+    state: CombatState,
+    actor: CreatureState,
     spell: Spell,
-    target: "CreatureState",
+    target: CreatureState,
     *,
     avoid_allies: bool = False,
 ) -> list[tuple[int, int]]:
@@ -422,10 +421,10 @@ def cells_with_spell_los(
 
 
 def _nearest_los_goal_cell(
-    state: "CombatState",
-    actor: "CreatureState",
+    state: CombatState,
+    actor: CreatureState,
     spell: Spell,
-    target: "CreatureState",
+    target: CreatureState,
     *,
     avoid_allies: bool = False,
     max_rounds: int = 3,
@@ -451,10 +450,10 @@ def _nearest_los_goal_cell(
 
 
 def best_move_toward_spell_los(
-    state: "CombatState",
-    actor: "CreatureState",
+    state: CombatState,
+    actor: CreatureState,
     spell: Spell,
-    target: "CreatureState",
+    target: CreatureState,
     *,
     avoid_allies: bool = False,
     max_rounds: int = 3,

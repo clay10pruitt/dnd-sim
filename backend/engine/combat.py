@@ -19,7 +19,6 @@ from engine.dice import SeededRoller, format_damage_breakdown
 from engine.grid import GridMap
 from engine.spell_targeting import (
     AOE_DIRECTIONS,
-    aoe_direction_for_spell,
     cells_for_spell,
     gather_aoe_creature_targets,
     has_spell_los,
