@@ -12,12 +12,14 @@ class TestActionAvailable:
 
     def test_limited_use_respects_current_uses(self):
         actor = make_creature_state(1)
-        action = {"name": "Action Surge", "uses_per_rest": 1, "current_uses": 1}
+        action = {"name": "Action Surge", "uses_per_rest": 1, "current_uses": 0}
+        actor.class_feature_uses = {"Action Surge": 1}
         assert not _action_available(action, actor)
 
     def test_limited_use_available_when_uses_remain(self):
         actor = make_creature_state(1)
         action = {"name": "Action Surge", "uses_per_rest": 1, "current_uses": 0}
+        actor.class_feature_uses = {"Action Surge": 0}
         assert _action_available(action, actor)
 
 
@@ -82,10 +84,16 @@ class TestTacticalAI:
     def test_has_spell_slot(self):
         raw = make_creature_raw(spell_slots={"1": {"max": 4, "current": 2}, "2": {"max": 2, "current": 0}})
         actor = make_creature_state(1, raw=raw)
-        actor.raw.spell_slots = {"1": {"current": 2}, "2": {"current": 0}}
+        actor.spell_slots = {"1": {"current": 2}, "2": {"current": 0}}
         ai = TacticalAI()
         assert ai._has_spell_slot(actor, 1)
         assert not ai._has_spell_slot(actor, 2)
+
+    def test_has_spell_slot_exhausted_at_runtime(self):
+        raw = make_creature_raw(spell_slots={"1": {"max": 4, "current": 4}})
+        actor = make_creature_state(1, raw=raw)
+        actor.spell_slots = {"1": {"current": 0}}
+        assert not TacticalAI()._has_spell_slot(actor, 1)
 
     def test_try_damage_spell_picks_highest_level(self):
         raw = make_creature_raw(spell_list=[
@@ -94,7 +102,7 @@ class TestTacticalAI:
             {"name": "Missile", "level": 1, "damage_dice": "3d4+3"},
         ])
         actor = make_creature_state(1, raw=raw)
-        actor.raw.spell_slots = {"1": {"current": 1}, "3": {"current": 1}}
+        actor.spell_slots = {"1": {"current": 1}, "3": {"current": 1}}
         target = make_creature_state(2, team="monsters", position=(6, 5))
         ai = TacticalAI()
         result = ai._try_damage_spell(actor, target)
@@ -106,7 +114,7 @@ class TestTacticalAI:
             {"name": "Cure Wounds", "level": 1, "healing": True},
         ])
         actor = make_creature_state(1, team="heroes", position=(5, 5), raw=raw)
-        actor.raw.spell_slots = {"1": {"current": 1}}
+        actor.spell_slots = {"1": {"current": 1}}
         ally_ok = make_creature_state(2, team="heroes", position=(5, 6), current_hp=30)
         ally_bad = make_creature_state(3, team="heroes", position=(6, 5), current_hp=5)
         ai = TacticalAI()

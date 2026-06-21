@@ -299,8 +299,8 @@ def _seed(db):
         race="Dwarf", background="Acolyte", alignment="Lawful Good",
         spell_slots={"1": {"max": 4, "current": 4}, "2": {"max": 3, "current": 3}, "3": {"max": 2, "current": 2}},
         spell_list=[
-            {"name": "Cure Wounds", "level": 1, "description": "Restore 1d8+4 HP on touch.", "concentration": False, "healing": True},
-            {"name": "Healing Word", "level": 1, "description": "Restore 1d4+4 HP at range as a bonus action.", "concentration": False, "healing": True},
+            {"name": "Cure Wounds", "level": 1, "description": "Restore 1d8+4 HP on touch.", "concentration": False, "healing": True, "healing_dice": "1d8+4"},
+            {"name": "Healing Word", "level": 1, "description": "Restore 1d4+4 HP at range as a bonus action.", "concentration": False, "healing": True, "healing_dice": "1d4+4"},
             {"name": "Sacred Flame", "level": 0, "damage_dice": "1d8", "damage_type": "radiant", "concentration": False},
             {"name": "Guiding Bolt", "level": 1, "damage_dice": "4d6", "damage_type": "radiant", "concentration": False},
             {"name": "Spiritual Weapon", "level": 2, "damage_dice": "1d8+4", "damage_type": "radiant", "concentration": False},

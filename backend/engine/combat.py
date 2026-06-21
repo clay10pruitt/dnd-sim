@@ -264,7 +264,9 @@ class CombatRunner:
                 if not state.living_enemies_of(actor):
                     break  # combat over
 
-                # Reset per-turn resources
+                # Reset per-turn resources (Dodge lasts until start of your next turn)
+                if "dodging" in actor.conditions:
+                    actor.conditions.remove("dodging")
                 actor.movement_remaining = float(actor.speed)
                 actor.action_used = False
                 actor.bonus_action_used = False
@@ -285,7 +287,8 @@ class CombatRunner:
 
             # Rebuild initiative order (remove dead)
             initiative_order = [c for c in initiative_order if not c.is_dead]
-            if len({c.team for c in initiative_order if c.team}) <= 1:
+            teams_alive = {c.team for c in initiative_order if c.team}
+            if teams_alive and len(teams_alive) <= 1:
                 self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                                 "Only one side remains. Combat ends.", {})
                 run.status = "complete"
@@ -529,8 +532,16 @@ class CombatRunner:
             target_name = target.name if target else "unknown"
 
         damage_dice = spell.get("damage_dice")
+        healing_dice = spell.get("healing_dice")
         target_obj = state.get_by_id(target_id) if target_id else None
-        if damage_dice:
+        if healing_dice and target_obj and not target_obj.is_dead:
+            healing = self.roller.parse_and_roll(healing_dice)
+            before_hp = target_obj.current_hp
+            target_obj.current_hp = min(target_obj.max_hp, target_obj.current_hp + healing)
+            healed = target_obj.current_hp - before_hp
+            desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
+                    f"on {target_name}, restoring {healed} HP.")
+        elif damage_dice:
             damage = self.roller.parse_and_roll(damage_dice)
             if target_obj and not target_obj.is_dead:
                 target_obj.current_hp = max(0, target_obj.current_hp - damage)
@@ -551,7 +562,7 @@ class CombatRunner:
             "target_id": target_id,
             "aoe": is_aoe,
         }
-        if damage_dice and target_obj:
+        if target_obj and (damage_dice or healing_dice):
             spell_details["target_hp"] = target_obj.current_hp
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                         "spell_cast", desc, spell_details)
