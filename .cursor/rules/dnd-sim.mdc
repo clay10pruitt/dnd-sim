@@ -1,0 +1,67 @@
+---
+description: D&D combat simulator — architecture, conventions, and known pitfalls
+alwaysApply: true
+---
+
+# D&D Combat Simulator
+
+Browser GUI for creatures, maps, and encounters. Combat is **seeded AI-vs-AI**: the backend simulates a full fight, logs events, and the frontend replays them with a round/turn scrubber.
+
+## Stack
+
+- **Backend**: Python, FastAPI, SQLAlchemy, SQLite at `backend/dnd_sim.db` (`backend/config.py`)
+- **Frontend**: React, TypeScript, Vite, Tailwind — dev server proxies `/api` → `localhost:8000`
+- **Venv**: `backend/.venv`
+
+## Key paths
+
+| Area | Path |
+|------|------|
+| Combat loop | `backend/engine/combat.py` |
+| AI | `backend/engine/ai/{simple,tactical,base,threat}.py` |
+| Grid / pathfinding | `backend/engine/grid.py` |
+| Combat UI | `frontend/src/components/CombatView/CombatView.tsx` |
+| HP replay helper | `frontend/src/components/CombatView/replayCreatureStats.ts` |
+| Seed data | `backend/seed.py` |
+| Headless CLI | `backend/run_sim.py` |
+
+## Combat model
+
+- `CombatRunner.execute()` batch-simulates the entire fight — **no server-side step API**
+- Frontend replays `run.events` filtered by `displayRound` / `displayTurn`
+- `actor_id` in events = **placement ID** (`EncounterCreature.id`), not template `creature_id`
+- Rounds: `0` = Init, `1..N` = combat, `-1` = End (synthetic `combat_end`)
+
+## AI routing
+
+- `difficulty` **1** → `SimpleAI` (move toward target, attack)
+- `difficulty` **2** → `TacticalAI` (spells, features, threat targeting, flanking movement)
+- No `ai_mode` — Manual and separate Full5e were removed
+
+## Dev workflow
+
+```bash
+cd backend && source .venv/bin/activate
+python seed.py --reset          # after seed data changes
+uvicorn main:app --reload
+python run_sim.py -e "Castle Gate" -s 42 -d 2
+```
+
+## CI
+
+Four jobs: `backend-unit`, `backend-lint`, `backend-smoke`, `frontend`. Smoke test uses `alembic stamp head` after `seed.py --reset` (not `upgrade head`).
+
+## Conventions
+
+- Minimal, focused diffs; match existing naming and style
+- Add pytest coverage for engine logic changes
+- Branch `cursor/*`, open PR; **commit and push only when asked**
+
+## Known bugs (see `todo.md`)
+
+- Spell slots: `_has_spell_slot` reads `actor.raw.spell_slots` but combat consumes `actor.spell_slots`
+- Class features: `_action_available` reads template `current_uses`; runtime uses `actor.class_feature_uses`
+- No-team encounters: combat can end incorrectly when all `team` values are `None`
+- Healing spells cast by Tactical AI do not restore HP in `_apply_spell`
+
+Full backlog: **`todo.md`** at repo root.
