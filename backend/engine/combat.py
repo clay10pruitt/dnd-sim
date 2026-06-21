@@ -11,6 +11,7 @@ import copy
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
 
@@ -18,9 +19,23 @@ from engine.dice import SeededRoller
 from engine.grid import GridMap
 from models.creature import Creature
 from models.encounter import CombatEvent, CombatRun, Encounter, EncounterCreature
+from models.spell import Spell
 
-_MAX_ROUNDS = 100  # safety cap to prevent infinite loops
-_END_ROUND = -1   # synthetic round number for combat_end events (displayed as "End")
+_MAX_ROUNDS = 100
+_END_ROUND = -1
+
+# Spellcasting ability score by class
+SPELLCASTING_STATS: dict[str, str] = {
+    "wizard": "intelligence",
+    "sorcerer": "charisma",
+    "warlock": "charisma",
+    "cleric": "wisdom",
+    "druid": "wisdom",
+    "ranger": "wisdom",
+    "paladin": "charisma",
+    "bard": "charisma",
+    "artificer": "intelligence",
+}
 
 
 def _cell_label(pos: tuple[int, int]) -> str:
@@ -36,12 +51,7 @@ def _resolve_attack_mode(
     target_pos: tuple[int, int],
     grid: GridMap,
 ) -> str:
-    """
-    Return 'melee', 'ranged', or 'thrown'.
-
-    Thrown weapons used at adjacent range count as melee; at longer range they
-    count as a thrown (ranged) attack that requires line of sight.
-    """
+    """Return 'melee', 'ranged', or 'thrown'."""
     is_adjacent = grid.adjacent(actor_pos, target_pos)
     source = attack_info.get("source", "")
 
@@ -57,7 +67,6 @@ def _resolve_attack_mode(
             return "melee" if is_adjacent else "thrown"
         return "melee"
 
-    # Monster action: 5ft range = melee
     action_range = attack_info.get("range", "5ft")
     return "melee" if action_range.startswith("5") else "ranged"
 
@@ -68,17 +77,17 @@ def _resolve_attack_mode(
 
 @dataclass
 class CreatureState:
-    id: int                    # placement ID (unique even for repeated creature templates)
-    creature_template_id: int  # original Creature.id for reference
+    id: int
+    creature_template_id: int
     name: str
-    creature_type: str  # "pc" | "monster"
+    creature_type: str
     team: str | None
-    raw: Creature        # reference to ORM object (read-only during run)
+    raw: Creature
 
     max_hp: int
     current_hp: int
     ac: int
-    speed: int           # in cells (speed ft / 5)
+    speed: int
 
     position: tuple[int, int]
 
@@ -89,16 +98,18 @@ class CreatureState:
     reaction_used: bool = False
     is_dead: bool = False
     is_concentrating: bool = False
+    concentrating_spell_id: int | None = None
     conditions: list[str] = field(default_factory=list)
 
-    # Spell slot snapshot (mutable during run)
+    # Ongoing effects on this creature:
+    # [{type, source_actor_id, spell_id, duration_rounds, concentration, ...}]
+    # duration_rounds: -1 = concentration-limited (removed when concentration breaks)
+    active_effects: list[dict] = field(default_factory=list)
+
     spell_slots: dict | None = None
-    # Class feature uses snapshot
     class_feature_uses: dict | None = None
 
-    # Persistent target memory (set/updated by AI each turn)
     target_id: int | None = None
-    # Last creature that landed a successful hit on this creature (reactive aggression)
     last_attacker_id: int | None = None
 
     def modifier(self, score_name: str) -> int:
@@ -120,18 +131,11 @@ class CreatureState:
 
 
 # ---------------------------------------------------------------------------
-# Threat ledger — tracks cumulative damage and kills across the whole combat
+# Threat ledger
 # ---------------------------------------------------------------------------
 
 @dataclass
 class ThreatLedger:
-    """
-    Runtime-only record of who has dealt damage to whom and who killed whom.
-    Used by TacticalAI to compute per-enemy threat scores each turn.
-
-    damage[attacker_id][victim_id] = cumulative HP dealt
-    kills = list of (killer_id, victim_id, victim_team, round_num)
-    """
     damage: dict[int, dict[int, int]] = field(default_factory=dict)
     kills: list[tuple[int, int, str | None, int]] = field(default_factory=list)
 
@@ -144,7 +148,7 @@ class ThreatLedger:
 
 
 # ---------------------------------------------------------------------------
-# Full combat state (passed to AI each turn)
+# Combat state
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -154,6 +158,15 @@ class CombatState:
     round_number: int = 0
     threat: ThreatLedger = field(default_factory=ThreatLedger)
 
+    # Preloaded Spell objects keyed by ID
+    spells: dict[int, Spell] = field(default_factory=dict)
+
+    # Persistent AoE effects (Cloud of Daggers, Spirit Guardians, etc.)
+    # Each entry: {source_actor_id, spell_id, spell_name, position, is_aura,
+    #              aoe_size_ft, damage_dice, damage_type, save_ability, dc,
+    #              damage_on_save_half, aoe_affects_allies, aoe_affects_enemies, concentration}
+    global_effects: list[dict] = field(default_factory=list)
+
     def all_living(self) -> list[CreatureState]:
         return [c for c in self.creatures if not c.is_dead]
 
@@ -161,7 +174,6 @@ class CombatState:
         living = self.all_living()
         if actor.team:
             return [c for c in living if c.team != actor.team and c.id != actor.id]
-        # No team: everyone else is an enemy (free-for-all)
         return [c for c in living if c.id != actor.id]
 
     def living_allies_of(self, actor: CreatureState) -> list[CreatureState]:
@@ -182,10 +194,9 @@ class CombatRunner:
         self.db = db
         self.run = run
         self.roller = SeededRoller(run.seed)
-        self._seq = 0  # event sequence counter
+        self._seq = 0
 
     def execute(self) -> None:
-        """Run combat until complete or the round cap is hit."""
         db = self.db
         run = self.run
 
@@ -199,8 +210,6 @@ class CombatRunner:
             p.creature_id: db.get(Creature, p.creature_id) for p in placements
         }
 
-        # Build runtime states — keyed by placement.id so the same creature
-        # template can appear multiple times without ID collisions.
         name_counts = Counter(creatures_db[p.creature_id].name for p in placements)
         name_seen: Counter = Counter()
 
@@ -209,7 +218,7 @@ class CombatRunner:
             raw = creatures_db[placement.creature_id]
             if name_counts[raw.name] > 1:
                 idx = name_seen[raw.name]
-                display_name = f"{raw.name} {chr(65 + idx)}"  # "Goblin A", "Goblin B", …
+                display_name = f"{raw.name} {chr(65 + idx)}"
                 name_seen[raw.name] += 1
             else:
                 display_name = raw.name
@@ -224,7 +233,7 @@ class CombatRunner:
                 max_hp=raw.max_hp,
                 current_hp=raw.max_hp,
                 ac=raw.ac,
-                speed=raw.speed // 5,  # convert ft to cells
+                speed=raw.speed // 5,
                 position=(placement.start_x, placement.start_y),
                 spell_slots=copy.deepcopy(raw.spell_slots) if raw.spell_slots else None,
                 class_feature_uses={
@@ -234,7 +243,19 @@ class CombatRunner:
             )
             states.append(cs)
 
-        # Save initial state snapshot
+        # Preload all Spell objects referenced by any creature
+        all_spell_ids: set[int] = set()
+        for s in states:
+            spell_list = s.raw.spell_list or []
+            for item in spell_list:
+                if isinstance(item, int):
+                    all_spell_ids.add(item)
+        if all_spell_ids:
+            spell_objs = db.query(Spell).filter(Spell.id.in_(all_spell_ids)).all()
+            spell_map = {sp.id: sp for sp in spell_objs}
+        else:
+            spell_map = {}
+
         if run.initial_state is None:
             run.initial_state = self._snapshot(states)
             db.flush()
@@ -242,18 +263,13 @@ class CombatRunner:
         run.status = "running"
         db.flush()
 
-        state = CombatState(grid=grid, creatures=states)
+        state = CombatState(grid=grid, creatures=states, spells=spell_map)
 
-        self._log_event(
-            run, 0, None, None, None, "round_start",
-            "Combat begins! Rolling initiative.", {},
-        )
+        self._log_event(run, 0, None, None, None, "round_start", "Combat begins! Rolling initiative.", {})
 
-        # Roll initiative
         self._roll_initiative(state)
         initiative_order = sorted(state.all_living(), key=lambda c: (-c.initiative, -c.dex_mod))
 
-        # Main round loop
         for round_num in range(1, _MAX_ROUNDS + 1):
             state.round_number = round_num
             self._log_event(run, round_num, None, None, None, "round_start", f"Round {round_num} begins.", {})
@@ -262,14 +278,19 @@ class CombatRunner:
                 if actor.is_dead:
                     continue
                 if not state.living_enemies_of(actor):
-                    break  # combat over
+                    break
 
-                # Reset per-turn resources (Dodge lasts until start of your next turn)
+                # Reset per-turn resources; Dodge clears at turn start
                 if "dodging" in actor.conditions:
                     actor.conditions.remove("dodging")
                 actor.movement_remaining = float(actor.speed)
                 actor.action_used = False
                 actor.bonus_action_used = False
+
+                # Apply ongoing AoE effects at start of turn
+                self._tick_active_effects(run, state, actor, round_num, turn_pos)
+                if actor.is_dead:
+                    continue
 
                 self._execute_turn(run, state, actor, round_num, turn_pos)
                 db.flush()
@@ -285,7 +306,6 @@ class CombatRunner:
                     db.commit()
                     return
 
-            # Rebuild initiative order (remove dead)
             initiative_order = [c for c in initiative_order if not c.is_dead]
             teams_alive = {c.team for c in initiative_order if c.team}
             if teams_alive and len(teams_alive) <= 1:
@@ -296,7 +316,6 @@ class CombatRunner:
                 db.commit()
                 return
 
-        # Round cap reached
         self._log_event(run, _END_ROUND, None, None, None, "combat_end",
                         f"Combat ended after {_MAX_ROUNDS} rounds (cap reached).", {})
         run.status = "complete"
@@ -307,15 +326,7 @@ class CombatRunner:
     # Turn execution
     # ------------------------------------------------------------------
 
-    def _execute_turn(
-        self,
-        run: CombatRun,
-        state: CombatState,
-        actor: CreatureState,
-        round_num: int,
-        turn_pos: int,
-    ) -> None:
-        """Execute one creature's turn."""
+    def _execute_turn(self, run, state, actor, round_num, turn_pos):
         ai = self._get_ai(run)
         actions = ai.decide_turn(actor, state)
 
@@ -365,22 +376,13 @@ class CombatRunner:
     # Action resolvers
     # ------------------------------------------------------------------
 
-    def _apply_move(
-        self,
-        run: CombatRun,
-        state: CombatState,
-        actor: CreatureState,
-        action: dict,
-        round_num: int,
-        turn_pos: int,
-    ) -> None:
+    def _apply_move(self, run, state, actor, action, round_num, turn_pos):
         dest = tuple(action["destination"])
         cost = action.get("cost", 1.0)
         if cost > actor.movement_remaining:
             return
         old_pos = actor.position
 
-        # Compute the actual A* path for faithful trail visualisation in the UI.
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         path = state.grid.find_path(old_pos, dest, occupied=occupied)
         if not path:
@@ -396,15 +398,7 @@ class CombatRunner:
                         {"from": list(old_pos), "to": list(dest), "cost_cells": cost,
                          "path": [list(p) for p in path]})
 
-    def _apply_attack(
-        self,
-        run: CombatRun,
-        state: CombatState,
-        actor: CreatureState,
-        action: dict,
-        round_num: int,
-        turn_pos: int,
-    ) -> None:
+    def _apply_attack(self, run, state, actor, action, round_num, turn_pos):
         if actor.action_used:
             return
         target = state.get_by_id(action["target_id"])
@@ -416,7 +410,6 @@ class CombatRunner:
             attack_info, actor.position, target.position, state.grid
         )
 
-        # Range enforcement based on resolved mode
         if attack_mode == "melee" and not state.grid.adjacent(actor.position, target.position):
             self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                             "skip",
@@ -436,10 +429,35 @@ class CombatRunner:
         attack_bonus, damage_dice, damage_type = self._resolve_attack_stats(actor, attack_info)
         damage_mod = self._resolve_damage_modifier(actor, attack_info)
         weapon_name = self._attack_name(attack_info)
-        mode_label = {"melee": "melee", "ranged": "ranged", "thrown": "thrown"}.get(attack_mode, "melee")
+        mode_label = attack_mode
 
-        # Roll attack
+        # --- Advantage / Disadvantage ---
+        adv = False
+        dis = False
+
+        # Attacker conditions giving disadvantage
+        if any(c in actor.conditions for c in ["blinded", "poisoned", "frightened"]):
+            dis = True
+
+        # Target conditions giving advantage to attacker
+        if any(c in target.conditions for c in ["blinded", "paralyzed", "restrained"]):
+            adv = True
+        if "prone" in target.conditions and attack_mode == "melee":
+            adv = True
+
+        # Active effects
+        for eff in target.active_effects:
+            if eff.get("type") == "grant_advantage_attacks_against":
+                adv = True
+
+        # Dodging gives disadvantage
         if "dodging" in target.conditions:
+            dis = True
+
+        if adv and not dis:
+            d1, d2, roll = self.roller.roll_advantage()
+            roll_note = f"(advantage: {d1}, {d2})"
+        elif dis and not adv:
             d1, d2, roll = self.roller.roll_disadvantage()
             roll_note = f"(disadvantage: {d1}, {d2})"
         else:
@@ -447,8 +465,18 @@ class CombatRunner:
             roll_note = ""
 
         fumble = (roll == 1)
+        # Auto-crit against paralyzed target in melee
+        force_crit = "paralyzed" in target.conditions and attack_mode == "melee"
+        crit = (roll == 20) or force_crit
         total_attack = roll + attack_bonus
-        crit = roll == 20
+
+        # Bless die bonus on attack roll
+        for eff in actor.active_effects:
+            if eff.get("type") == "bless_die":
+                total_attack += self.roller.roll(eff.get("sides", 4))
+            elif eff.get("type") == "bane_die":
+                total_attack -= self.roller.roll(eff.get("sides", 4))
+
         hit = crit or (not fumble and total_attack >= target.ac)
 
         damage = 0
@@ -469,6 +497,10 @@ class CombatRunner:
                 target.current_hp = 0
                 target.is_dead = True
                 result += f" {target.name} is dead!"
+
+            # --- Concentration break check ---
+            if target.is_concentrating:
+                self._check_concentration_break(run, state, target, damage, round_num, turn_pos)
         else:
             fumble_note = "FUMBLE! " if fumble else ""
             result = (f"{fumble_note}{actor.name} misses {target.name} with {mode_label} {weapon_name} "
@@ -503,37 +535,178 @@ class CombatRunner:
                             {"victim_id": target.id, "victim_name": target.name})
         actor.action_used = True
 
-    def _apply_spell(
-        self,
-        run: CombatRun,
-        state: CombatState,
-        actor: CreatureState,
-        action: dict,
-        round_num: int,
-        turn_pos: int,
-    ) -> None:
-        if actor.action_used:
-            return
-        spell = action.get("spell", {})
-        spell_name = spell.get("name", "Unknown Spell")
-        spell_level = spell.get("level", 1)
-        target_id = action.get("target_id")
-        is_aoe = action.get("aoe", False)
+    def _apply_spell(self, run, state, actor, action, round_num, turn_pos):
+        """Resolve a cast_spell action.
 
-        # Consume spell slot
-        if actor.spell_slots:
+        Supports two formats:
+        - New: {"type":"cast_spell","spell_id":<int>,"target_id":<int|None>}
+        - Legacy: {"type":"cast_spell","spell":<dict>,"target_id":<int|None>}
+        """
+        is_bonus = action.get("is_bonus_action", False)
+        if is_bonus:
+            if actor.bonus_action_used:
+                return
+        else:
+            if actor.action_used:
+                return
+
+        spell_id = action.get("spell_id")
+        spell: Spell | None = state.spells.get(spell_id) if spell_id else None
+
+        if spell is None:
+            # Legacy dict-based path (backward compat with old tests and old AI)
+            self._apply_spell_legacy(run, state, actor, action, round_num, turn_pos, is_bonus)
+            return
+
+        target_id = action.get("target_id")
+
+        # 1. Consume spell slot
+        if spell.level > 0 and actor.spell_slots:
+            slot = actor.spell_slots.get(str(spell.level), {})
+            if slot.get("current", 0) > 0:
+                slot["current"] -= 1
+
+        # 2. Handle concentration
+        if spell.concentration:
+            if actor.is_concentrating:
+                self._break_concentration(state, actor)
+            actor.is_concentrating = True
+            actor.concentrating_spell_id = spell_id
+
+        # 3. Gather targets
+        targets = self._gather_spell_targets(state, actor, spell, target_id)
+
+        # 4. Self-buff: target is the caster
+        if spell.target_type == "self" and not targets:
+            targets = [actor]
+
+        # 5. Heal AoE: if heal_aoe, include the caster too
+        if spell.heal_aoe and actor not in targets:
+            is_caster_in_range = True
+            if spell.aoe_type and spell.aoe_size_ft:
+                origin = self._get_aoe_origin(state, actor, spell, target_id)
+                dist = state.grid.distance(actor.position, origin)
+                is_caster_in_range = dist <= (spell.aoe_size_ft // 5)
+            if is_caster_in_range:
+                targets.append(actor)
+
+        # 6. Apply spell to each target
+        all_results = []
+        for tgt in targets:
+            result = self._resolve_spell_on_target(run, state, actor, spell, tgt, round_num)
+            all_results.append(result)
+
+        # 7. Register persistent AoE global effects
+        if spell.concentration and spell.aoe_type and spell.effects:
+            persistent_types = {
+                "aoe_damage_on_enter_or_start",
+                "aoe_damage_on_start",
+                "caster_aura_damage_on_enter_or_start",
+            }
+            if any(e.get("type") in persistent_types for e in spell.effects):
+                origin = self._get_aoe_origin(state, actor, spell, target_id)
+                is_aura = any(
+                    e.get("type") == "caster_aura_damage_on_enter_or_start"
+                    for e in spell.effects
+                )
+                dc = self._spell_save_dc(actor)
+                state.global_effects.append({
+                    "source_actor_id": actor.id,
+                    "spell_id": spell_id,
+                    "spell_name": spell.name,
+                    "position": origin,
+                    "is_aura": is_aura,
+                    "aoe_size_ft": spell.aoe_size_ft or 0,
+                    "damage_dice": spell.damage_dice,
+                    "damage_type": spell.damage_type,
+                    "save_ability": spell.save_ability,
+                    "dc": dc,
+                    "damage_on_save_half": spell.damage_on_save_half,
+                    "aoe_affects_allies": spell.aoe_affects_allies,
+                    "aoe_affects_enemies": spell.aoe_affects_enemies,
+                    "concentration": True,
+                })
+
+        # 8. Log event
+        n_targets = len(targets)
+        if n_targets == 0:
+            target_label = "no targets"
+        elif n_targets == 1:
+            target_label = targets[0].name
+        else:
+            target_label = f"{n_targets} targets"
+
+        damages = [r["damage"] for r in all_results if r.get("damage")]
+        healings = [r["healing"] for r in all_results if r.get("healing")]
+        total_damage = sum(damages)
+        total_healing = sum(healings)
+
+        if total_healing:
+            desc = (f"{actor.name} casts {spell.name} (L{spell.level}) "
+                    f"on {target_label}, restoring {total_healing} HP.")
+        elif total_damage:
+            desc = (f"{actor.name} casts {spell.name} (L{spell.level}) "
+                    f"at {target_label} for {total_damage} damage.")
+        else:
+            desc = f"{actor.name} casts {spell.name} (L{spell.level}) targeting {target_label}."
+
+        # Append deaths
+        dead_targets = [r for r in all_results if r.get("target_dead")]
+        if dead_targets:
+            names = ", ".join(r["target_name"] for r in dead_targets)
+            desc += f" {names} {'is' if len(dead_targets)==1 else 'are'} dead!"
+
+        details: dict[str, Any] = {
+            "spell_id": spell_id,
+            "spell": spell.name,
+            "level": spell.level,
+            "target_id": target_id,
+            "aoe": spell.aoe_type is not None,
+            "targets": [r.get("target_id") for r in all_results],
+            "total_damage": total_damage,
+            "total_healing": total_healing,
+        }
+        if n_targets == 1 and all_results:
+            r = all_results[0]
+            details["target_hp"] = r.get("target_hp")
+            details["target_dead"] = r.get("target_dead", False)
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name, "spell_cast", desc, details)
+
+        # Log deaths
+        for tgt in targets:
+            if tgt.is_dead and state.threat.kills:
+                # Check if this creature just died this round (from this spell)
+                if any(k[1] == tgt.id and k[3] == round_num for k in state.threat.kills):
+                    self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                    "death", f"{tgt.name} has died.",
+                                    {"victim_id": tgt.id, "victim_name": tgt.name})
+
+        if is_bonus:
+            actor.bonus_action_used = True
+        else:
+            actor.action_used = True
+
+    def _apply_spell_legacy(self, run, state, actor, action, round_num, turn_pos, is_bonus=False):
+        """Backward-compatible handler for old dict-based spell actions."""
+        spell_dict = action.get("spell", {})
+        spell_name = spell_dict.get("name", "Unknown Spell")
+        spell_level = spell_dict.get("level", 1)
+        target_id = action.get("target_id")
+
+        if actor.spell_slots and spell_level > 0:
             slot = actor.spell_slots.get(str(spell_level), {})
             if slot.get("current", 0) > 0:
                 slot["current"] -= 1
 
         target_name = "the area"
-        if target_id:
-            target = state.get_by_id(target_id)
-            target_name = target.name if target else "unknown"
-
-        damage_dice = spell.get("damage_dice")
-        healing_dice = spell.get("healing_dice")
         target_obj = state.get_by_id(target_id) if target_id else None
+        if target_obj:
+            target_name = target_obj.name
+
+        damage_dice = spell_dict.get("damage_dice")
+        healing_dice = spell_dict.get("healing_dice")
+
         if healing_dice and target_obj and not target_obj.is_dead:
             healing = self.roller.parse_and_roll(healing_dice)
             before_hp = target_obj.current_hp
@@ -560,38 +733,29 @@ class CombatRunner:
             "spell": spell_name,
             "level": spell_level,
             "target_id": target_id,
-            "aoe": is_aoe,
+            "aoe": action.get("aoe", False),
         }
         if target_obj and (damage_dice or healing_dice):
             spell_details["target_hp"] = target_obj.current_hp
-        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
-                        "spell_cast", desc, spell_details)
-        actor.action_used = True
-        actor.is_concentrating = spell.get("concentration", False)
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name, "spell_cast", desc, spell_details)
 
-        # Log death from spell damage
-        if damage_dice:
-            target_obj = state.get_by_id(target_id) if target_id else None
-            if target_obj and target_obj.is_dead:
-                self._log_event(run, round_num, turn_pos, actor.id, actor.name,
-                                "death", f"{target_obj.name} has died.",
-                                {"victim_id": target_obj.id, "victim_name": target_obj.name})
+        if is_bonus:
+            actor.bonus_action_used = True
+        else:
+            actor.action_used = True
+        actor.is_concentrating = spell_dict.get("concentration", False)
 
-    def _apply_bonus_action(
-        self,
-        run: CombatRun,
-        state: CombatState,
-        actor: CreatureState,
-        action: dict,
-        round_num: int,
-        turn_pos: int,
-    ) -> None:
+        if damage_dice and target_obj and target_obj.is_dead:
+            self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                            "death", f"{target_obj.name} has died.",
+                            {"victim_id": target_obj.id, "victim_name": target_obj.name})
+
+    def _apply_bonus_action(self, run, state, actor, action, round_num, turn_pos):
         ba = action.get("action", {})
         ba_name = ba.get("name", "bonus action")
         target_id = action.get("target_id")
         target = state.get_by_id(target_id) if target_id else None
 
-        # Simple resolution: if it's an attack-like bonus action, roll it
         damage_dice = ba.get("damage_dice")
         hit = False
         if damage_dice and target and not target.is_dead:
@@ -620,32 +784,504 @@ class CombatRunner:
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                         "bonus_action", desc, bonus_details)
 
-    def _apply_feature(
-        self,
-        run: CombatRun,
-        state: CombatState,
-        actor: CreatureState,
-        action: dict,
-        round_num: int,
-        turn_pos: int,
-    ) -> None:
+    def _apply_feature(self, run, state, actor, action, round_num, turn_pos):
         feature = action.get("feature", {})
         fname = feature.get("name", "class feature")
         grants = action.get("grants")
 
-        # Mark feature as used
         if actor.class_feature_uses is not None:
             uses = actor.class_feature_uses.get(fname, 0)
             actor.class_feature_uses[fname] = uses + 1
 
         desc = f"{actor.name} uses {fname}."
         self._log_event(run, round_num, turn_pos, actor.id, actor.name,
-                        "use_feature", desc,
-                        {"feature": fname, "grants": grants})
+                        "use_feature", desc, {"feature": fname, "grants": grants})
 
-        # Action Surge: un-use the action so the AI can act again
         if grants == "extra_action":
             actor.action_used = False
+
+    # ------------------------------------------------------------------
+    # Spell resolution helpers
+    # ------------------------------------------------------------------
+
+    def _gather_spell_targets(
+        self,
+        state: CombatState,
+        actor: CreatureState,
+        spell: Spell,
+        target_id: int | None,
+    ) -> list[CreatureState]:
+        """Return the list of CreatureState objects that this spell affects."""
+        if spell.aoe_type:
+            origin = self._get_aoe_origin(state, actor, spell, target_id)
+            return self._get_aoe_targets(state, actor, spell, origin)
+        else:
+            target = state.get_by_id(target_id) if target_id else None
+            if target and not target.is_dead:
+                return [target]
+            return []
+
+    def _get_aoe_origin(
+        self,
+        state: CombatState,
+        actor: CreatureState,
+        spell: Spell,
+        target_id: int | None,
+    ) -> tuple[int, int]:
+        if spell.range_type == "self":
+            return actor.position
+        if target_id:
+            target = state.get_by_id(target_id)
+            if target:
+                return target.position
+        return actor.position
+
+    def _get_aoe_targets(
+        self,
+        state: CombatState,
+        actor: CreatureState,
+        spell: Spell,
+        origin: tuple[int, int],
+    ) -> list[CreatureState]:
+        """Collect all creatures within the AoE radius of origin."""
+        radius_cells = (spell.aoe_size_ft or 0) // 5
+        result = []
+
+        # Limit max_targets from effects dict if present (e.g. Bane/Bless)
+        max_targets = None
+        for eff in (spell.effects or []):
+            if "max_targets" in eff:
+                max_targets = eff["max_targets"]
+                break
+
+        for creature in state.all_living():
+            dist = state.grid.distance(creature.position, origin)
+            if dist > radius_cells:
+                continue
+
+            is_self = creature.id == actor.id
+            is_ally = bool(actor.team and creature.team == actor.team)
+
+            if is_self:
+                if not spell.aoe_affects_allies:
+                    continue
+            elif is_ally:
+                if not spell.aoe_affects_allies:
+                    continue
+            else:
+                if not spell.aoe_affects_enemies:
+                    continue
+
+            result.append(creature)
+            if max_targets and len(result) >= max_targets:
+                break
+
+        return result
+
+    def _resolve_spell_on_target(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        spell: Spell,
+        target: CreatureState,
+        round_num: int,
+    ) -> dict[str, Any]:
+        """Apply one spell to one target. Returns a result dict."""
+        result: dict[str, Any] = {
+            "target_id": target.id,
+            "target_name": target.name,
+            "hit": False,
+            "saved": False,
+            "damage": 0,
+            "healing": 0,
+            "conditions_applied": [],
+            "target_hp": target.current_hp,
+            "target_dead": False,
+        }
+
+        # LOS check for ranged spells
+        if spell.range_type == "ranged" and spell.attack_type:
+            if not state.grid.has_line_of_sight(actor.position, target.position):
+                result["blocked"] = True
+                return result
+
+        if spell.attack_type:
+            # Attack roll spell
+            attack_bonus = self._spell_attack_bonus(actor)
+
+            # Advantage/disadvantage on spell attack
+            adv = any(c in target.conditions for c in ["blinded", "paralyzed", "restrained"])
+            dis = "blinded" in actor.conditions
+
+            if adv and not dis:
+                _, _, roll = self.roller.roll_advantage()
+            elif dis and not adv:
+                _, _, roll = self.roller.roll_disadvantage()
+            else:
+                roll = self.roller.roll(20)
+
+            crit = roll == 20
+            # Auto-crit for paralyzed in melee
+            if "paralyzed" in target.conditions and spell.attack_type == "melee_spell":
+                crit = True
+
+            total = roll + attack_bonus
+            hit = crit or (roll != 1 and total >= target.ac)
+            result["hit"] = hit
+            result["roll"] = roll
+            result["total"] = total
+            result["crit"] = crit
+
+            if hit:
+                damage = self._roll_spell_damage(actor, spell, crit=crit)
+                result["damage"] = damage
+                self._deal_damage(state, actor, target, damage, spell.damage_type or "force")
+
+                # Concentration break on the target
+                if target.is_concentrating and damage > 0:
+                    self._check_concentration_break(run, state, target, damage, round_num, 0)
+
+                # Conditions on hit
+                self._apply_conditions(state, actor, spell, target, result)
+
+                # Special effects on hit
+                self._handle_special_effects(state, actor, spell, target, damage)
+
+                # Secondary damage (e.g. Acid Arrow)
+                if spell.secondary_damage_dice:
+                    sec_dmg = self.roller.parse_and_roll(spell.secondary_damage_dice)
+                    self._deal_damage(state, actor, target, sec_dmg, spell.secondary_damage_type or "acid")
+                    result["damage"] += sec_dmg
+
+        elif spell.save_ability:
+            # Saving throw spell
+            dc = self._spell_save_dc(actor)
+            result["dc"] = dc
+            save_roll = self._roll_save(target, spell.save_ability)
+            saved = save_roll >= dc
+            result["saved"] = saved
+            result["save_roll"] = save_roll
+
+            if spell.damage_dice:
+                full_damage = self._roll_spell_damage(actor, spell)
+                if saved:
+                    damage = full_damage // 2 if spell.damage_on_save_half else 0
+                else:
+                    damage = full_damage
+
+                if damage > 0:
+                    result["damage"] = damage
+                    self._deal_damage(state, actor, target, damage, spell.damage_type or "force")
+                    if target.is_concentrating and damage > 0:
+                        self._check_concentration_break(run, state, target, damage, round_num, 0)
+
+            if not saved:
+                self._apply_conditions(state, actor, spell, target, result)
+                self._handle_special_effects(state, actor, spell, target, result.get("damage", 0))
+
+        elif spell.healing_dice:
+            # Healing spell
+            if not target.is_dead:
+                healing = self.roller.parse_and_roll(spell.healing_dice)
+                if spell.add_spellcasting_mod_to_heal:
+                    healing = max(0, healing + self._spellcasting_mod(actor))
+                before = target.current_hp
+                target.current_hp = min(target.max_hp, target.current_hp + max(0, healing))
+                result["healing"] = target.current_hp - before
+                result["hit"] = True
+
+        else:
+            # Utility / buff spell (no attack/save/heal)
+            self._handle_special_effects(state, actor, spell, target, 0)
+            result["hit"] = True
+
+        result["target_hp"] = target.current_hp
+        result["target_dead"] = target.is_dead
+        return result
+
+    def _apply_conditions(
+        self,
+        state: CombatState,
+        actor: CreatureState,
+        spell: Spell,
+        target: CreatureState,
+        result: dict,
+    ) -> None:
+        """Append spell conditions to target and register as active effects."""
+        for cond in (spell.conditions or []):
+            if cond not in target.conditions:
+                target.conditions.append(cond)
+                result["conditions_applied"].append(cond)
+                if spell.duration_rounds != 0:
+                    target.active_effects.append({
+                        "type": "condition",
+                        "condition": cond,
+                        "source_actor_id": actor.id,
+                        "spell_id": getattr(spell, "id", None),
+                        "duration_rounds": spell.duration_rounds,
+                        "concentration": spell.concentration,
+                    })
+
+    def _handle_special_effects(
+        self,
+        state: CombatState,
+        actor: CreatureState,
+        spell: Spell,
+        target: CreatureState,
+        damage_dealt: int,
+    ) -> None:
+        """Process data-driven effects[] entries."""
+        for eff in (spell.effects or []):
+            eff_type = eff.get("type")
+
+            if eff_type in ("grant_advantage_attacks_against", "bless_die", "bane_die",
+                            "speed_reduction_ft", "prevent_healing", "disadvantage_on_str_attacks",
+                            "disadvantage_on_next_attack", "save_penalty_die", "attack_penalty_die",
+                            "bestow_curse"):
+                target.active_effects.append({
+                    **eff,
+                    "source_actor_id": actor.id,
+                    "spell_id": getattr(spell, "id", None),
+                    "duration_rounds": eff.get("duration_rounds", spell.duration_rounds),
+                    "concentration": spell.concentration,
+                })
+
+            elif eff_type == "caster_heal_fraction" and damage_dealt > 0:
+                fraction = eff.get("fraction", 0.5)
+                healing = int(damage_dealt * fraction)
+                actor.current_hp = min(actor.max_hp, actor.current_hp + healing)
+
+            elif eff_type == "invisible_persistent":
+                if "invisible" not in target.conditions:
+                    target.conditions.append("invisible")
+                target.active_effects.append({
+                    **eff,
+                    "source_actor_id": actor.id,
+                    "spell_id": getattr(spell, "id", None),
+                    "duration_rounds": spell.duration_rounds,
+                    "concentration": spell.concentration,
+                })
+
+    def _deal_damage(
+        self,
+        state: CombatState,
+        actor: CreatureState,
+        target: CreatureState,
+        damage: int,
+        damage_type: str,
+    ) -> None:
+        target.current_hp = max(0, target.current_hp - damage)
+        if target.current_hp == 0:
+            target.is_dead = True
+        state.threat.record_damage(actor.id, target.id, damage)
+        if target.is_dead:
+            state.threat.record_kill(actor.id, target.id, target.team, state.round_number)
+
+    def _check_concentration_break(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        target: CreatureState,
+        damage: int,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        """Roll CON save; break concentration on failure."""
+        dc = max(10, damage // 2)
+        con_roll = self.roller.roll(20) + target.con_mod
+        profs = getattr(target.raw, "saving_throw_proficiencies", None) or []
+        if "constitution" in profs:
+            con_roll += target.raw.proficiency_bonus
+        if con_roll < dc:
+            self._break_concentration(state, target)
+            self._log_event(run, round_num, turn_pos, target.id, target.name,
+                            "concentration_break",
+                            f"{target.name}'s concentration is broken! "
+                            f"(CON save {con_roll} vs DC {dc}).",
+                            {"dc": dc, "roll": con_roll})
+
+    def _break_concentration(self, state: CombatState, actor: CreatureState) -> None:
+        """End the actor's concentration and remove sourced conditions/effects."""
+        actor.is_concentrating = False
+        spell_id = actor.concentrating_spell_id
+        actor.concentrating_spell_id = None
+
+        # Remove concentration-based effects from all creatures
+        for creature in state.creatures:
+            to_remove = [
+                e for e in creature.active_effects
+                if e.get("concentration") and e.get("source_actor_id") == actor.id
+            ]
+            for e in to_remove:
+                creature.active_effects.remove(e)
+                if e.get("type") == "condition":
+                    cond = e.get("condition")
+                    if cond and cond in creature.conditions:
+                        creature.conditions.remove(cond)
+
+        # Remove global AoE effects from this caster
+        state.global_effects = [
+            e for e in state.global_effects
+            if not (e.get("concentration") and e.get("source_actor_id") == actor.id)
+        ]
+
+    # ------------------------------------------------------------------
+    # Ongoing AoE tick
+    # ------------------------------------------------------------------
+
+    def _tick_active_effects(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        """Process effects at the start of a creature's turn."""
+        # 1. Global AoE damage (Spirit Guardians, Cloud of Daggers, etc.)
+        for geff in list(state.global_effects):
+            source = state.get_by_id(geff["source_actor_id"])
+            if source is None or source.is_dead:
+                state.global_effects.remove(geff)
+                continue
+
+            is_aura = geff.get("is_aura", False)
+            origin = source.position if is_aura else geff.get("position", source.position)
+            radius_cells = geff.get("aoe_size_ft", 0) // 5
+
+            dist = state.grid.distance(actor.position, origin)
+            if dist > radius_cells:
+                continue
+
+            is_ally = bool(actor.team and source.team and actor.team == source.team)
+            if is_ally and not geff.get("aoe_affects_allies", True):
+                continue
+            if not is_ally and not geff.get("aoe_affects_enemies", True):
+                continue
+            if actor.id == source.id:
+                continue
+
+            if not geff.get("damage_dice"):
+                continue
+
+            if geff.get("save_ability") and geff.get("dc"):
+                save_roll = self._roll_save(actor, geff["save_ability"])
+                saved = save_roll >= geff["dc"]
+                full_dmg = self.roller.parse_and_roll(geff["damage_dice"])
+                if saved:
+                    damage = full_dmg // 2 if geff.get("damage_on_save_half") else 0
+                else:
+                    damage = full_dmg
+            else:
+                damage = self.roller.parse_and_roll(geff["damage_dice"])
+                saved = False
+
+            if damage > 0:
+                self._deal_damage(state, source, actor, damage, geff.get("damage_type", "force"))
+                self._log_event(
+                    run, round_num, turn_pos, actor.id, actor.name,
+                    "aoe_damage",
+                    f"{actor.name} takes {damage} {geff.get('damage_type','force')} "
+                    f"damage from {geff.get('spell_name','spell')}.",
+                    {
+                        "damage": damage,
+                        "damage_type": geff.get("damage_type"),
+                        "saved": saved,
+                        "target_hp": actor.current_hp,
+                        "target_dead": actor.is_dead,
+                    },
+                )
+                if actor.is_dead:
+                    self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                                    "death", f"{actor.name} has died.",
+                                    {"victim_id": actor.id, "victim_name": actor.name})
+                    return
+
+        # 2. Decrement fixed-duration active effects and expire them
+        expired = [e for e in actor.active_effects if e.get("duration_rounds", 0) > 0]
+        for e in expired:
+            e["duration_rounds"] -= 1
+            if e["duration_rounds"] == 0:
+                actor.active_effects.remove(e)
+                if e.get("type") == "condition":
+                    cond = e.get("condition")
+                    if cond and cond in actor.conditions:
+                        actor.conditions.remove(cond)
+                        self._log_event(
+                            run, round_num, turn_pos, actor.id, actor.name,
+                            "condition_expired",
+                            f"{actor.name} is no longer {cond}.",
+                            {"condition": cond},
+                        )
+
+    # ------------------------------------------------------------------
+    # Spellcasting helpers
+    # ------------------------------------------------------------------
+
+    def _spellcasting_stat(self, actor: CreatureState) -> str:
+        pc_class = getattr(actor.raw, "pc_class", "") or ""
+        return SPELLCASTING_STATS.get(pc_class.lower(), "intelligence")
+
+    def _spellcasting_mod(self, actor: CreatureState) -> int:
+        stat = self._spellcasting_stat(actor)
+        return actor.modifier(stat)
+
+    def _spell_save_dc(self, actor: CreatureState) -> int:
+        return 8 + actor.raw.proficiency_bonus + self._spellcasting_mod(actor)
+
+    def _spell_attack_bonus(self, actor: CreatureState) -> int:
+        return actor.raw.proficiency_bonus + self._spellcasting_mod(actor)
+
+    def _roll_save(self, target: CreatureState, ability: str) -> int:
+        roll = self.roller.roll(20)
+        mod = target.modifier(ability)
+        profs = getattr(target.raw, "saving_throw_proficiencies", None) or []
+        if ability in profs:
+            mod += target.raw.proficiency_bonus
+
+        # Bless / Bane adjustments on the saving creature
+        for eff in target.active_effects:
+            if eff.get("type") == "bless_die":
+                roll += self.roller.roll(eff.get("sides", 4))
+            elif eff.get("type") == "bane_die":
+                roll -= self.roller.roll(eff.get("sides", 4))
+
+        return roll + mod
+
+    def _roll_spell_damage(self, actor: CreatureState, spell: Spell, crit: bool = False) -> int:
+        if not spell.damage_dice:
+            return 0
+        count, sides, modifier = self._parse_spell_dice(spell.damage_dice)
+        roll_count = count * 2 if crit else count
+        if sides == 1:
+            # Flat number (e.g. "40" parsed as 1d1+40 via modifier)
+            total = modifier
+        else:
+            total = sum(self.roller.roll_dice(roll_count, sides)) + modifier
+        if spell.add_spellcasting_mod_to_damage:
+            total += self._spellcasting_mod(actor)
+        return max(0, total)
+
+    @staticmethod
+    def _parse_spell_dice(dice_str: str) -> tuple[int, int, int]:
+        """Parse '8d6', '3d4+3', '10d6+40' into (count, sides, modifier)."""
+        try:
+            if "d" not in dice_str:
+                return 1, 1, int(dice_str)
+            parts = dice_str.split("d", 1)
+            count = int(parts[0]) if parts[0] else 1
+            rest = parts[1]
+            if "+" in rest:
+                sides_str, mod_str = rest.split("+", 1)
+                return count, int(sides_str), int(mod_str)
+            elif "-" in rest:
+                sides_str, mod_str = rest.split("-", 1)
+                return count, int(sides_str), -int(mod_str)
+            else:
+                return count, int(rest), 0
+        except (ValueError, IndexError):
+            return 1, 4, 0
 
     # ------------------------------------------------------------------
     # Initiative
@@ -663,11 +1299,10 @@ class CombatRunner:
             )
 
     # ------------------------------------------------------------------
-    # Utilities
+    # Weapon attack utilities
     # ------------------------------------------------------------------
 
     def _resolve_damage_modifier(self, actor: CreatureState, attack_info: dict) -> int:
-        """Return the ability score modifier applied to damage (not proficiency bonus)."""
         source = attack_info.get("source", "")
         if source == "unarmed":
             return actor.str_mod
@@ -679,13 +1314,11 @@ class CombatRunner:
             if weapon.get("ranged", False):
                 return actor.dex_mod
             return actor.str_mod
-        # Monster actions: modifier baked into damage_dice string
         return 0
 
     def _resolve_attack_stats(
         self, actor: CreatureState, attack_info: dict
     ) -> tuple[int, str, str]:
-        """Return (attack_bonus, damage_dice_str, damage_type)."""
         source = attack_info.get("source", "")
 
         if source == "unarmed":
@@ -706,7 +1339,6 @@ class CombatRunner:
             bonus = mod + actor.raw.proficiency_bonus
             return bonus, damage_dice, damage_type
 
-        # Monster action
         attack_bonus = attack_info.get("attack_bonus", actor.str_mod + actor.raw.proficiency_bonus)
         damage_dice = attack_info.get("damage_dice", "1d6")
         damage_type = attack_info.get("damage_type", "bludgeoning")
@@ -714,7 +1346,6 @@ class CombatRunner:
 
     @staticmethod
     def _attack_name(attack_info: dict) -> str:
-        """Return a human-readable name for the attack (e.g. 'Shortsword', 'unarmed strike')."""
         source = attack_info.get("source", "")
         if source == "unarmed":
             return "unarmed strike"

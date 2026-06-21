@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from engine.ai.simple import SimpleAI, _action_available, _choose_attack
 from engine.ai.tactical import TacticalAI, _is_flanking_cell
 from engine.combat import CombatState
@@ -96,29 +98,57 @@ class TestTacticalAI:
         assert not TacticalAI()._has_spell_slot(actor, 1)
 
     def test_try_damage_spell_picks_highest_level(self):
-        raw = make_creature_raw(spell_list=[
-            {"name": "Bolt", "level": 0, "damage_dice": "1d10"},
-            {"name": "Fireball", "level": 3, "damage_dice": "8d6"},
-            {"name": "Missile", "level": 1, "damage_dice": "3d4+3"},
-        ])
+        # Use integer spell IDs (new format post-PR A)
+        bolt_spell = SimpleNamespace(
+            id=1, name="Bolt", level=0, damage_dice="1d10", damage_type="fire",
+            healing_dice=None, tags=["damage"], aoe_type=None, aoe_size_ft=None,
+            casting_time="action", concentration=False, effects=None,
+        )
+        fireball_spell = SimpleNamespace(
+            id=3, name="Fireball", level=3, damage_dice="8d6", damage_type="fire",
+            healing_dice=None, tags=["damage", "aoe"], aoe_type="sphere", aoe_size_ft=20,
+            casting_time="action", concentration=False, effects=None,
+        )
+        missile_spell = SimpleNamespace(
+            id=2, name="Magic Missile", level=1, damage_dice="3d4+3", damage_type="force",
+            healing_dice=None, tags=["damage"], aoe_type=None, aoe_size_ft=None,
+            casting_time="action", concentration=False, effects=None,
+        )
+        raw = make_creature_raw(spell_list=[1, 3, 2])
         actor = make_creature_state(1, raw=raw)
         actor.spell_slots = {"1": {"current": 1}, "3": {"current": 1}}
         target = make_creature_state(2, team="monsters", position=(6, 5))
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(
+            grid=grid,
+            creatures=[actor, target],
+            spells={1: bolt_spell, 2: missile_spell, 3: fireball_spell},
+        )
         ai = TacticalAI()
-        result = ai._try_damage_spell(actor, target)
+        result = ai._try_damage_spell(actor, target, state)
         assert result is not None
-        assert result[0]["spell"]["name"] == "Fireball"
+        assert result[0]["spell_id"] == 3  # Fireball is highest level
 
     def test_try_heal_targets_most_wounded_ally(self):
-        raw = make_creature_raw(spell_list=[
-            {"name": "Cure Wounds", "level": 1, "healing": True},
-        ])
+        cure_spell = SimpleNamespace(
+            id=10, name="Cure Wounds", level=1, damage_dice=None, healing_dice="1d8",
+            tags=["healing"], aoe_type=None, aoe_size_ft=None,
+            casting_time="action", concentration=False, effects=None,
+            add_spellcasting_mod_to_heal=True,
+        )
+        raw = make_creature_raw(spell_list=[10])
         actor = make_creature_state(1, team="heroes", position=(5, 5), raw=raw)
         actor.spell_slots = {"1": {"current": 1}}
         ally_ok = make_creature_state(2, team="heroes", position=(5, 6), current_hp=30)
         ally_bad = make_creature_state(3, team="heroes", position=(6, 5), current_hp=5)
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(
+            grid=grid,
+            creatures=[actor, ally_ok, ally_bad],
+            spells={10: cure_spell},
+        )
         ai = TacticalAI()
-        heal = ai._try_heal(actor, [ally_ok, ally_bad])
+        heal = ai._try_heal(actor, [ally_ok, ally_bad], state)
         assert heal is not None
         assert heal["target_id"] == ally_bad.id
 

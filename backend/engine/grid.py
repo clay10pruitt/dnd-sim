@@ -241,6 +241,77 @@ class GridMap:
             anchor = reach
         return result
 
+    # ------------------------------------------------------------------
+    # AoE geometry helpers
+    # ------------------------------------------------------------------
+
+    def cells_in_sphere(
+        self, origin: tuple[int, int], radius_cells: int
+    ) -> set[tuple[int, int]]:
+        """All cells within Chebyshev distance radius_cells of origin (inclusive)."""
+        ox, oy = origin
+        return {
+            (x, y)
+            for x in range(ox - radius_cells, ox + radius_cells + 1)
+            for y in range(oy - radius_cells, oy + radius_cells + 1)
+            if self.in_bounds(x, y) and max(abs(x - ox), abs(y - oy)) <= radius_cells
+        }
+
+    def cells_in_cube(
+        self, origin: tuple[int, int], half_size: int
+    ) -> set[tuple[int, int]]:
+        """All cells within a square of half_size cells from origin."""
+        return self.cells_in_sphere(origin, half_size)
+
+    def cells_in_line(
+        self,
+        origin: tuple[int, int],
+        direction: tuple[int, int],
+        length_cells: int,
+    ) -> set[tuple[int, int]]:
+        """
+        All cells within 1 cell of a ray from origin in direction up to length_cells.
+        direction is a unit vector (dx, dy), e.g. (1, 0) for rightward.
+        """
+        dx, dy = direction
+        result: set[tuple[int, int]] = set()
+        for step in range(1, length_cells + 1):
+            cx = origin[0] + dx * step
+            cy = origin[1] + dy * step
+            for nx in range(cx - 1, cx + 2):
+                for ny in range(cy - 1, cy + 2):
+                    if self.in_bounds(nx, ny):
+                        result.add((nx, ny))
+        return result
+
+    def cells_in_cone(
+        self,
+        origin: tuple[int, int],
+        direction: tuple[int, int],
+        length_cells: int,
+    ) -> set[tuple[int, int]]:
+        """
+        All cells within a 90° cone of length_cells in the given direction.
+        Approximated as cells within length_cells of origin that are
+        roughly in the half-plane of the direction.
+        """
+        dx, dy = direction
+        ox, oy = origin
+        result: set[tuple[int, int]] = set()
+        for cx in range(ox - length_cells, ox + length_cells + 1):
+            for cy in range(oy - length_cells, oy + length_cells + 1):
+                if not self.in_bounds(cx, cy):
+                    continue
+                dist = max(abs(cx - ox), abs(cy - oy))
+                if dist > length_cells:
+                    continue
+                # Dot product check: cell must be "in front" of the direction
+                vx, vy = cx - ox, cy - oy
+                dot = vx * dx + vy * dy
+                if dot > 0 or (vx == 0 and vy == 0):
+                    result.add((cx, cy))
+        return result
+
     def has_line_of_sight(self, a: tuple[int, int], b: tuple[int, int]) -> bool:
         """
         Return True if there is an unobstructed line of sight between cells a and b.
