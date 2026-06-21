@@ -247,6 +247,26 @@ def _pick_twf_offhand(actor: CreatureState) -> dict | None:
     return weapons[1] if len(weapons) >= 2 else None
 
 
+def _apply_unarmored_defense(cs: CreatureState) -> None:
+    """Apply Monk Unarmored Defense passive AC override if applicable."""
+    if cs.creature_type != "pc":
+        return
+    features = cs.raw.class_features or []
+    if not any(
+        f.get("action_type") == "passive"
+        and "unarmored defense" in f.get("name", "").lower()
+        and "monk" in f.get("name", "").lower()
+        for f in features
+    ):
+        return
+    wearing_armor = any(
+        item.get("type") == "armor" and item.get("equipped")
+        for item in (cs.raw.equipment or [])
+    )
+    if not wearing_armor:
+        cs.ac = 10 + cs.dex_mod + cs.wis_mod
+
+
 # ---------------------------------------------------------------------------
 # Combat runner
 # ---------------------------------------------------------------------------
@@ -303,6 +323,8 @@ class CombatRunner:
                     for f in (raw.class_features or [])
                 },
             )
+            # Unarmored Defense (Monk): override AC if not wearing armor
+            _apply_unarmored_defense(cs)
             states.append(cs)
 
         # Preload all Spell objects referenced by any creature
@@ -618,18 +640,45 @@ class CombatRunner:
 
         damage = 0
         damage_rolls_list: list[int] = []
+        has_advantage_clean = adv and not dis  # used for Sneak Attack eligibility
 
         if hit:
             dice_count, dice_sides = self._parse_dice(damage_dice)
             roll_count = dice_count * 2 if crit else dice_count
             damage_rolls_list = self.roller.roll_dice(roll_count, dice_sides)
-            damage = max(1, sum(damage_rolls_list) + damage_mod)
+
+            # Sneak Attack bonus dice
+            sneak_rolls: list[int] = []
+            sneak_expr = ""
+            if not actor.sneak_attack_used:
+                sneak_count = self._get_sneak_attack_dice(actor, attack_info, has_advantage_clean, dis, state, target)
+                if sneak_count > 0:
+                    sneak_roll_count = sneak_count * 2 if crit else sneak_count
+                    sneak_rolls = self.roller.roll_dice(sneak_roll_count, 6)
+                    sneak_expr = f"{sneak_count}d6"
+                    actor.sneak_attack_used = True
+
+            damage = max(1, sum(damage_rolls_list) + sum(sneak_rolls) + damage_mod)
             note = "CRITICAL HIT! " if crit else ""
             dmg_breakdown = format_damage_breakdown(
-                damage_dice, damage_rolls_list, damage_mod, crit=crit, total=damage,
+                damage_dice, damage_rolls_list, damage_mod, crit=crit, total=sum(damage_rolls_list) + damage_mod,
             )
+            if sneak_rolls:
+                sneak_total = sum(sneak_rolls)
+                dmg_breakdown += f" + Sneak Attack {sneak_expr} [{', '.join(str(r) for r in sneak_rolls)}]={sneak_total}"
 
-            # Uncanny Dodge: halve damage if target has the reaction available
+            # Divine Smite (Paladin): bonus radiant on weapon hit, before damage reduction
+            if (attack_mode in ("melee", "thrown")
+                    and not actor.sneak_attack_used  # not double-counting; SA is a separate check
+                    and self._can_divine_smite(actor)):
+                smite_extra, smite_log = self._apply_divine_smite(
+                    run, state, actor, target, crit, round_num, turn_pos,
+                )
+                if smite_extra > 0:
+                    damage += smite_extra
+                    dmg_breakdown += smite_log
+
+            # Reactions: Uncanny Dodge OR Deflect Attack (only one reaction available)
             if not target.reaction_used and self._has_uncanny_dodge(target):
                 damage = max(1, damage // 2)
                 dmg_breakdown += ", halved (Uncanny Dodge)"
@@ -638,6 +687,18 @@ class CombatRunner:
                                 "reaction",
                                 f"{target.name} uses Uncanny Dodge — damage halved to {damage}!",
                                 {"feature": "Uncanny Dodge"})
+            elif not target.reaction_used and attack_mode == "melee" and self._has_deflect_attack(target):
+                reduce_roll = self.roller.roll(10)
+                level = getattr(target.raw, "level", 1) or 1
+                reduction = reduce_roll + target.dex_mod + level
+                old_damage = damage
+                damage = max(0, damage - reduction)
+                target.reaction_used = True
+                self._log_event(run, round_num, turn_pos, target.id, target.name,
+                                "reaction",
+                                (f"{target.name} uses Deflect Attack — reduces damage by "
+                                 f"{reduction} (1d10[{reduce_roll}]+DEX+lvl): {old_damage}→{damage}."),
+                                {"feature": "Deflect Attack", "reduction": reduction})
 
             target.current_hp -= damage
             result = (f"{note}{actor.name} hits {target.name} with {mode_label} {weapon_name} "
@@ -1568,6 +1629,113 @@ class CombatRunner:
                 return True
         return False
 
+    @staticmethod
+    def _has_evasion(target: CreatureState) -> bool:
+        """True if target has Evasion (Rogue/Monk passive class feature)."""
+        for f in (getattr(target.raw, "class_features", None) or []):
+            if (f.get("action_type") == "passive"
+                    and "evasion" in f.get("name", "").lower()):
+                return True
+        return False
+
+    @staticmethod
+    def _has_deflect_attack(target: CreatureState) -> bool:
+        """True if target has Deflect Attack (Monk reaction)."""
+        for r in (getattr(target.raw, "reactions", None) or []):
+            if "deflect" in r.get("name", "").lower():
+                return True
+        return False
+
+    @staticmethod
+    def _can_divine_smite(actor: CreatureState) -> bool:
+        """True if actor has Divine Smite in class features and available spell slots."""
+        has_feature = any(
+            "divine smite" in f.get("name", "").lower()
+            for f in (getattr(actor.raw, "class_features", None) or [])
+        )
+        if not has_feature:
+            return False
+        return any(
+            slot.get("current", 0) > 0
+            for slot in (actor.spell_slots or {}).values()
+        )
+
+    def _apply_divine_smite(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        target: CreatureState,
+        crit: bool,
+        round_num: int,
+        turn_pos: int,
+    ) -> tuple[int, str]:
+        """Expend the lowest available spell slot for Divine Smite; return (extra_damage, log_suffix)."""
+        slot_key = None
+        slot_level = 0
+        for k in sorted((actor.spell_slots or {}).keys(), key=int):
+            slot = actor.spell_slots[k]
+            if slot.get("current", 0) > 0:
+                slot_key = k
+                slot_level = int(k)
+                break
+        if slot_key is None:
+            return 0, ""
+
+        actor.spell_slots[slot_key]["current"] -= 1
+        smite_count = slot_level + 1  # L1 slot = 2d8, L2 = 3d8, …
+        creature_subtype = (getattr(target.raw, "creature_subtype", None) or "").lower()
+        if any(x in creature_subtype for x in ("undead", "fiend")):
+            smite_count += 1  # +1d8 vs undead/fiends
+        roll_count = smite_count * 2 if crit else smite_count
+        rolls = self.roller.roll_dice(roll_count, 8)
+        dmg = sum(rolls)
+
+        self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                        "divine_smite",
+                        (f"{actor.name} channels Divine Smite (L{slot_level} slot) for "
+                         f"{dmg} radiant damage ({smite_count}d8=[{', '.join(str(r) for r in rolls)}])."),
+                        {"slot_level": slot_level, "smite_damage": dmg, "crit": crit})
+        return dmg, f" + Divine Smite [{dmg} radiant]"
+
+    def _get_sneak_attack_dice(
+        self,
+        actor: CreatureState,
+        attack_info: dict,
+        has_advantage: bool,
+        has_disadvantage: bool,
+        state: CombatState,
+        target: CreatureState,
+    ) -> int:
+        """Return the number of Sneak Attack d6 dice to add (0 if not applicable)."""
+        for f in (getattr(actor.raw, "class_features", None) or []):
+            if not (f.get("action_type") == "passive"
+                    and "sneak attack" in f.get("name", "").lower()):
+                continue
+            # Weapon must be finesse or ranged
+            source = attack_info.get("source", "")
+            weapon = attack_info.get("weapon", {})
+            props = weapon.get("properties") or []
+            is_finesse = "finesse" in props
+            is_ranged = weapon.get("ranged", False)
+            if source == "unarmed":
+                return 0  # unarmed is neither finesse nor ranged
+            if source == "weapon" and not is_finesse and not is_ranged:
+                return 0
+
+            # Need advantage or an ally adjacent to target; no net disadvantage
+            ally_adjacent = any(
+                state.grid.adjacent(ally.position, target.position)
+                for ally in state.living_allies_of(actor)
+            )
+            if not has_advantage and not ally_adjacent:
+                return 0
+            if has_disadvantage and not has_advantage:
+                return 0
+
+            return int(f.get("sneak_dice", 1))
+        return 0  # no Sneak Attack feature found
+
     # ------------------------------------------------------------------
     # Channel Divinity feature implementations
     # ------------------------------------------------------------------
@@ -2030,10 +2198,20 @@ class CombatRunner:
             if spell.damage_dice:
                 dmg_info = self._roll_spell_damage(actor, spell)
                 full_damage = dmg_info["total"]
+                has_evasion = (
+                    spell.save_ability == "dexterity"
+                    and self._has_evasion(target)
+                )
                 if saved:
-                    damage = full_damage // 2 if spell.damage_on_save_half else 0
+                    if has_evasion:
+                        damage = 0  # Evasion: no damage on successful DEX save
+                    else:
+                        damage = full_damage // 2 if spell.damage_on_save_half else 0
                 else:
-                    damage = full_damage
+                    if has_evasion:
+                        damage = full_damage // 2  # Evasion: half on failed DEX save
+                    else:
+                        damage = full_damage
 
                 if damage > 0:
                     result["damage"] = damage
@@ -2041,8 +2219,11 @@ class CombatRunner:
                     result["damage_rolls"] = dmg_info["rolls"]
                     result["damage_modifier"] = dmg_info["modifier"]
                     breakdown = dmg_info["breakdown"]
-                    if saved and spell.damage_on_save_half and damage != full_damage:
-                        breakdown = f"{breakdown}, halved"
+                    if (saved and spell.damage_on_save_half and damage != full_damage) or \
+                       (not saved and has_evasion):
+                        breakdown = f"{breakdown}, halved (Evasion)" if has_evasion else f"{breakdown}, halved"
+                    elif saved and has_evasion:
+                        breakdown = f"{breakdown} (Evasion, no damage)"
                     result["damage_breakdown"] = breakdown
                     self._deal_damage(state, actor, target, damage, spell.damage_type or "force")
                     if target.is_concentrating and damage > 0:
@@ -2445,12 +2626,23 @@ class CombatRunner:
             dmg_info = self._roll_zone_damage(geff["damage_dice"])
             full_dmg = dmg_info["total"]
             breakdown = dmg_info["breakdown"]
+            has_evasion = (
+                geff.get("save_ability") == "dexterity"
+                and self._has_evasion(actor)
+            )
             if saved:
-                damage = full_dmg // 2 if geff.get("damage_on_save_half") else 0
+                if has_evasion:
+                    damage = 0  # Evasion: no damage on successful DEX save
+                else:
+                    damage = full_dmg // 2 if geff.get("damage_on_save_half") else 0
                 if damage and breakdown:
                     breakdown = f"{breakdown}, halved"
             else:
-                damage = full_dmg
+                if has_evasion:
+                    damage = full_dmg // 2
+                    breakdown = f"{breakdown}, halved (Evasion)"
+                else:
+                    damage = full_dmg
         else:
             dmg_info = self._roll_zone_damage(geff["damage_dice"])
             damage = dmg_info["total"]

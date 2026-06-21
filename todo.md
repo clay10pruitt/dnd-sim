@@ -360,6 +360,60 @@ Per initial prompt: containerization planned but deferred during prototyping.
 
 ---
 
+---
+
+## Excluded class features (full 5e Action Economy — Jun 2026)
+
+These features were intentionally deferred from the action economy implementation because they require separate, complex resource pools or subsystems not yet present in the engine.
+
+| Class | Feature | Level | Excluded because |
+|-------|---------|-------|-----------------|
+| Fighter | Second Wind | 1 | Healing pool (uses_per_rest HP recover) — separate from spell slots |
+| Fighter | Indomitable | 9 | Saving throw re-roll pool |
+| Fighter | Tactical Mind | 2 (2024) | Expend Superiority Dice (Maneuver pool not implemented) |
+| Barbarian | Rage | 1 | Rage charges pool + complex duration / damage resistance / end conditions |
+| Barbarian | Danger Sense | 2 | Requires active perception / surprise system |
+| Barbarian | Frenzy | 3 (Berserker) | Exhaustion subsystem dependency |
+| Bard | Bardic Inspiration | 1 | Separate die-count pool; must target allies |
+| Bard | Jack of All Trades | 2 | Requires skill-check proficiency tracking |
+| Bard | Countercharm | 6 | Charm/frighten immunity duration system |
+| Bard | Song of Rest | 2 | Short-rest mechanic |
+| Cleric | Divine Intervention | 10 | RNG table + free-form effect; not simulatable |
+| Druid | Wild Shape | 2 | Full stat-block swap — out of scope |
+| Druid | Beast Spells | 18 | Depends on Wild Shape |
+| Druid | Timeless Body | 18 | Passive age benefit — no combat relevance |
+| Monk | Flurry of Blows | 2 | Focus Points pool |
+| Monk | Step of the Wind | 2 | Focus Points pool |
+| Monk | Patient Defense | 2 | Focus Points pool |
+| Monk | Stunning Strike | 5 | Focus Points pool |
+| Monk | Wholeness of Body | 6 (Open Hand) | Focus Points / ki-based healing pool |
+| Monk | Empty Body | 18 | Focus Points pool + invisibility subsystem |
+| Paladin | Lay on Hands | 1 | Separate HP pool (5 × level) |
+| Paladin | Aura of Protection | 6 | Party-wide saving throw modifier system needed |
+| Paladin | Aura of Courage | 10 | Passive fear immunity — needs fear subsystem |
+| Paladin | Channel Divinity variants | 3 | Subclass-specific (Sacred Weapon, Turn the Unholy) |
+| Ranger | Favored Enemy | 1 | Utility / out-of-combat tracking |
+| Ranger | Hunter's Mark | 1 | In spell catalogue; needs BA management tracking |
+| Ranger | Roving | 6 | Exploration speed bonus |
+| Ranger | Evasion | 7 | Implemented for Rogues; Rangers also get this — add to ranger seed at L7 in future |
+| Rogue | Reliable Talent | 11 | Skill-check minimum floor system |
+| Rogue | Blindsense | 14 | Senses / blindsight system |
+| Rogue | Elusive | 18 | Can never be targeted with advantage — complex edge cases |
+| Rogue | Stroke of Luck | 20 | Per-rest automatic success — resource pool |
+| Sorcerer | Innate Sorcery | 1 | Limited uses pool |
+| Sorcerer | Font of Magic | 2 | Sorcery Points pool |
+| Sorcerer | Metamagic | 3 | Sorcery Points pool |
+| Sorcerer | Sorcerous Restoration | 20 | Short-rest spell slot recovery |
+| Warlock | Eldritch Invocations | 3 | Separate selection system |
+| Warlock | Magical Cunning | 2 | Spell slot recovery pool |
+| Warlock | Mystic Arcanum | 11 | Extra-slot system (non-standard slots) |
+| Wizard | Arcane Recovery | 2 | Spell slot recovery on short rest |
+| Wizard | Memorize Spell | 5 | Complex in-combat spell swap |
+| Wizard | Spell Mastery | 18 | Cast specific spells at will (no slot) |
+| Wizard | Signature Spell | 20 | Free cast twice per long rest |
+
+---
+
 ## Obsolete / won't do
 
 - **Manual AI / human-in-the-loop** — removed; no `waiting_for_input` events

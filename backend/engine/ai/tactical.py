@@ -147,8 +147,13 @@ class TacticalAI(BaseAI):
                 # Queue all attacks (Extra Attack for PCs + Multiattack for monsters)
                 from engine.combat import _extra_attack_count
                 n_attacks = _extra_attack_count(actor) + 1
+                # Barbarian Reckless Attack: attack with advantage if STR-based melee
+                is_barbarian = getattr(actor.raw, "pc_class", "").lower() == "barbarian"
                 for _ in range(n_attacks):
-                    actions.append({"type": "attack", "target_id": target.id, "attack": attack})
+                    atk_action: dict = {"type": "attack", "target_id": target.id, "attack": attack}
+                    if is_barbarian and not attack.get("ranged"):
+                        atk_action["reckless"] = True
+                    actions.append(atk_action)
 
         ba_spell = self._try_bonus_action_spell(actor, target, state)
         if ba_spell:
@@ -165,9 +170,14 @@ class TacticalAI(BaseAI):
                     "weapon": offhand,
                 })
             else:
-                ba = _choose_bonus_action(actor)
+                # Cunning Action (Rogue): prefer Hide when hidden would be useful
+                ba = self._try_cunning_action(actor, target, state)
                 if ba:
-                    actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
+                    actions.append(ba)
+                else:
+                    ba = _choose_bonus_action(actor)
+                    if ba:
+                        actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
 
         return actions if actions else [{"type": "skip"}]
 
@@ -491,6 +501,28 @@ class TacticalAI(BaseAI):
                 continue
             if "action surge" in feature.get("name", "").lower():
                 return [{"type": "use_feature", "feature": feature, "grants": "extra_action"}]
+        return None
+
+    def _try_cunning_action(
+        self,
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+    ) -> dict[str, Any] | None:
+        """Rogue Cunning Action: choose best BA option (Hide > Disengage)."""
+        for ba in (actor.raw.bonus_actions or []):
+            if "cunning action" not in ba.get("name", "").lower():
+                continue
+            # Prefer Hide when at low HP or not adjacent (can strike from distance next turn)
+            hp_fraction = actor.current_hp / actor.max_hp
+            should_hide = hp_fraction < 0.5 or not state.grid.adjacent(actor.position, target.position)
+            choice = "hide" if should_hide else "disengage"
+            return {
+                "type": "bonus_action",
+                "subtype": "cunning_action",
+                "choice": choice,
+                "target_id": target.id,
+            }
         return None
 
     def _multiattack_count(self, actor: CreatureState) -> int:
