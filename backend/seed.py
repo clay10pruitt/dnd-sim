@@ -1442,7 +1442,7 @@ def _seed(db):
 
     print(f"  Created: Fighter (id={fighter.id}), Wizard (id={wizard.id}), Rogue (id={rogue.id}), Cleric (id={cleric.id})")
     print(f"  Created: Goblin template (id={goblin.id}), Goblin Boss (id={goblin_boss.id})")
-    print(f"  Created: Maps — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
+    print("  Created: Maps — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
     print("  Created: Encounters — Castle Gate, Dungeon Corridors, Chaotic Cavern, Open Field")
 
 

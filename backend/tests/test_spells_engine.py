@@ -8,13 +8,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
-
 from engine.combat import (
     SPELLCASTING_STATS,
     CombatRunner,
     CombatState,
-    CreatureState,
 )
 from engine.grid import GridMap
 from tests.conftest import make_creature_raw, make_creature_state
@@ -269,14 +266,9 @@ class TestSaveSpells:
                     concentration=True, duration_rounds=-1, conditions=["paralyzed"])
         raw = make_creature_raw(intelligence=18, proficiency_bonus=3)
         raw.pc_class = "Wizard"
-        caster = make_creature_state(1, raw=raw, team="heroes")
-        caster.spell_slots = {"2": {"current": 1}}
         # Target with very low WIS save
         target_raw = make_creature_raw(wisdom=6, proficiency_bonus=0)
         target_raw.saving_throw_proficiencies = []
-        target = make_creature_state(2, raw=target_raw, team="monsters")
-        state = _state_with_spell(sp, caster, target)
-        runner = _make_runner(seed=1)
         # Run multiple times to ensure we get at least one failure
         found_condition = False
         for seed in range(1, 50):

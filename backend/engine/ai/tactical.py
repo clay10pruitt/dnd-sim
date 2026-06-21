@@ -32,7 +32,7 @@ from engine.ai.simple import _action_available, _choose_attack, _choose_bonus_ac
 from engine.ai.threat import compute_threat_score
 
 if TYPE_CHECKING:
-    from engine.combat import CombatState, CreatureState, Spell
+    from engine.combat import CombatState, CreatureState
 
 _FLANK_RADIUS = 4
 

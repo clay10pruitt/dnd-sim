@@ -11,7 +11,7 @@ import copy
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -1104,7 +1104,6 @@ class CombatRunner:
     def _break_concentration(self, state: CombatState, actor: CreatureState) -> None:
         """End the actor's concentration and remove sourced conditions/effects."""
         actor.is_concentrating = False
-        spell_id = actor.concentrating_spell_id
         actor.concentrating_spell_id = None
 
         # Remove concentration-based effects from all creatures
