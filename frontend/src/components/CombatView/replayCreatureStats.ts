@@ -40,7 +40,8 @@ function replayEvents(
     if (
       (evt.event_type === 'attack' ||
         evt.event_type === 'spell_cast' ||
-        evt.event_type === 'bonus_action') &&
+        evt.event_type === 'bonus_action' ||
+        evt.event_type === 'opportunity_attack') &&
       evt.details?.target_id != null &&
       evt.details?.target_hp != null
     ) {

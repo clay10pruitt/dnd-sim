@@ -548,7 +548,8 @@ class CombatRunner:
                         "move",
                         f"{actor.name} moves from {_cell_label(old_pos)} to {_cell_label(dest)} ({int(cost * 5)}ft).",
                         {"from": list(old_pos), "to": list(dest), "cost_cells": cost,
-                         "path": [list(p) for p in log_path]})
+                         "path": [list(p) for p in log_path],
+                         "walk_path": [list(p) for p in walk_path]})
         self._check_zone_enter_on_move(
             run, state, actor, old_pos, dest, round_num, turn_pos,
         )
@@ -1453,7 +1454,10 @@ class CombatRunner:
             was_adjacent = grid.adjacent(from_cell, enemy.position)
             will_be_adjacent = grid.adjacent(to_cell, enemy.position)
             if was_adjacent and not will_be_adjacent:
-                self._apply_opportunity_attack(run, state, enemy, mover, round_num, turn_pos)
+                self._apply_opportunity_attack(
+                    run, state, enemy, mover, round_num, turn_pos,
+                    from_cell, to_cell,
+                )
 
     def _apply_opportunity_attack(
         self,
@@ -1463,6 +1467,8 @@ class CombatRunner:
         target: CreatureState,
         round_num: int,
         turn_pos: int,
+        from_cell: tuple[int, int],
+        to_cell: tuple[int, int],
     ) -> None:
         """Execute a single opportunity attack."""
         attacker.reaction_used = True
@@ -1522,7 +1528,8 @@ class CombatRunner:
                         {"target_id": target.id, "roll": roll, "total": total_attack,
                          "hit": hit, "crit": crit, "fumble": fumble,
                          "damage": damage, "damage_type": damage_type,
-                         "target_hp": target.current_hp, "target_dead": target.is_dead})
+                         "target_hp": target.current_hp, "target_dead": target.is_dead,
+                         "mover_from": list(from_cell), "mover_to": list(to_cell)})
 
         if hit:
             target.last_attacker_id = attacker.id

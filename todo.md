@@ -414,6 +414,21 @@ These features were intentionally deferred from the action economy implementatio
 
 ---
 
+## AI — deferred tactical trade-offs
+
+The tactical AI currently **avoids** placements that would damage allies or the caster (when a safer placement exists). It does **not** yet deliberately take suboptimal or self-harming actions when the long-term payoff is worth it. Future work:
+
+| Scenario | Desired behavior |
+|----------|------------------|
+| Fireball on self | Accept self-damage when the blast kills a high-value target and net HP trade is favorable |
+| Opportunity attack vs. Disengage | Move through reach without Disengage when preserving the action is more valuable |
+| Concentration break | Tank a hit to maintain a fight-winning concentration effect |
+| Resource spend | Burn last spell slot / reaction for a kill even at personal risk |
+
+Until this exists, casters skip damage AoE placements that would hit themselves or allies when any legal alternative exists.
+
+---
+
 ## Obsolete / won't do
 
 - **Manual AI / human-in-the-loop** — removed; no `waiting_for_input` events

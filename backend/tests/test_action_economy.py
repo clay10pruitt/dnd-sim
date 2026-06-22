@@ -203,6 +203,17 @@ class TestOpportunityAttacks:
         runner._check_opportunity_attacks(runner.run, state, mover, (0, 0), (3, 0), 1, 0)
         assert attacker.reaction_used
 
+    def test_oa_deals_damage_on_hit(self):
+        runner, state, attacker, mover = self._setup(seed=1)
+        hp_before = mover.current_hp
+        runner._check_opportunity_attacks(runner.run, state, mover, (0, 0), (3, 0), 1, 0)
+        oa_events = [c.args[0] for c in runner.db.add.call_args_list
+                     if getattr(c.args[0], "event_type", None) == "opportunity_attack"]
+        assert oa_events
+        if oa_events[-1].details.get("hit"):
+            assert mover.current_hp < hp_before
+            assert oa_events[-1].details["target_hp"] == mover.current_hp
+
     def test_oa_blocked_by_disengage(self):
         runner, state, attacker, mover = self._setup()
         mover.disengaged = True
