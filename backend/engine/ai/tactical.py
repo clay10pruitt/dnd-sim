@@ -112,7 +112,10 @@ class TacticalAI(BaseAI):
         planner = ActionPlanner(self)
         intent_plan = planner.try_fulfill_intent(actor, state)
         if intent_plan:
-            return self._apply_plan(actor, target, state, intent_plan, survivability)
+            return self._maybe_prepend_disengage_ba(
+                self._apply_plan(actor, target, state, intent_plan, survivability),
+                actor, state,
+            )
 
         prefer_ranged = survivability < 0.6
         plan = planner.pick_best(
@@ -122,7 +125,10 @@ class TacticalAI(BaseAI):
         )
         if plan and plan.score > 0:
             actor.ai_intent = plan.intent
-            return self._apply_plan(actor, target, state, plan, survivability)
+            return self._maybe_prepend_disengage_ba(
+                self._apply_plan(actor, target, state, plan, survivability),
+                actor, state,
+            )
 
         # --- Class features (Action Surge, etc.) ---
         actions: list[dict[str, Any]] = []
@@ -132,20 +138,22 @@ class TacticalAI(BaseAI):
 
         # --- Fallback move toward target ---
         grid = state.grid
+        move = None
         if not grid.adjacent(actor.position, target.position):
             flank_candidates = self._get_flank_candidates(actor, target, allies, state)
             move = self._choose_move(actor, target, state, extra_candidates=flank_candidates)
             if move:
                 actions.append(move)
 
-        is_adjacent = grid.adjacent(actor.position, target.position)
-        has_los = grid.has_line_of_sight(actor.position, target.position)
+        from engine.combat import _attack_viable, _extra_attack_count
+        attack_pos = tuple(move["destination"]) if move else actor.position
+        is_adjacent = grid.adjacent(attack_pos, target.position)
+        has_los = grid.has_line_of_sight(attack_pos, target.position)
         if is_adjacent or has_los:
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
-            if attack:
+            if attack and _attack_viable(attack, attack_pos, target.position, grid):
                 # Queue all attacks (Extra Attack for PCs + Multiattack for monsters)
-                from engine.combat import _extra_attack_count
                 n_attacks = _extra_attack_count(actor) + 1
                 # Barbarian Reckless Attack: attack with advantage if STR-based melee
                 is_barbarian = getattr(actor.raw, "pc_class", "").lower() == "barbarian"
@@ -179,7 +187,10 @@ class TacticalAI(BaseAI):
                     if ba:
                         actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
 
-        return actions if actions else [{"type": "skip"}]
+        return self._maybe_prepend_disengage_ba(
+            actions if actions else [{"type": "skip"}],
+            actor, state,
+        )
 
     def _apply_plan(
         self,
@@ -509,14 +520,18 @@ class TacticalAI(BaseAI):
         target: CreatureState,
         state: CombatState,
     ) -> dict[str, Any] | None:
-        """Rogue Cunning Action: choose best BA option (Hide > Disengage)."""
+        """Rogue Cunning Action: Hide when useful, Dash to close — never waste Disengage."""
         for ba in (actor.raw.bonus_actions or []):
             if "cunning action" not in ba.get("name", "").lower():
                 continue
-            # Prefer Hide when at low HP or not adjacent (can strike from distance next turn)
             hp_fraction = actor.current_hp / actor.max_hp
-            should_hide = hp_fraction < 0.5 or not state.grid.adjacent(actor.position, target.position)
-            choice = "hide" if should_hide else "disengage"
+            is_adjacent = state.grid.adjacent(actor.position, target.position)
+            if hp_fraction < 0.5 or (not is_adjacent and self._has_ranged_attack(actor)):
+                choice = "hide"
+            elif not is_adjacent:
+                choice = "dash"
+            else:
+                choice = "hide"
             return {
                 "type": "bonus_action",
                 "subtype": "cunning_action",
@@ -616,8 +631,9 @@ class TacticalAI(BaseAI):
             default=None,
         )
         if best and best != actor.position:
-            return [
-                {"type": "disengage"},
-                {"type": "move", "destination": best, "cost": reachable[best]},
-            ]
+            actions: list[dict[str, Any]] = []
+            if self._movement_provokes_oa(actor, actor.position, best, state):
+                actions.append({"type": "disengage"})
+            actions.append({"type": "move", "destination": best, "cost": reachable[best]})
+            return actions
         return None

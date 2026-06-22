@@ -81,6 +81,21 @@ def _resolve_attack_mode(
     return "melee" if action_range.startswith("5") else "ranged"
 
 
+def _attack_viable(
+    attack_info: dict,
+    actor_pos: tuple[int, int],
+    target_pos: tuple[int, int],
+    grid: GridMap,
+) -> bool:
+    """True when the attack could legally resolve from actor_pos."""
+    mode = _resolve_attack_mode(attack_info, actor_pos, target_pos, grid)
+    if mode == "melee":
+        return grid.adjacent(actor_pos, target_pos)
+    if mode in ("ranged", "thrown"):
+        return grid.has_line_of_sight(actor_pos, target_pos)
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Runtime creature state
 # ---------------------------------------------------------------------------
@@ -510,13 +525,17 @@ class CombatRunner:
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         path = state.grid.find_path(old_pos, dest, occupied=occupied)
         if not path:
-            path = [old_pos, dest]
+            walk_path = [old_pos, dest]
+            log_path = walk_path
         else:
-            path = state.grid.smooth_path(path)
+            # Walk the full A* path for OA checks. smooth_path can skip cells
+            # within enemy reach, causing missed opportunity attacks.
+            walk_path = path
+            log_path = state.grid.smooth_path(path)
 
         # Walk path step-by-step to trigger opportunity attacks at each transition
         prev = old_pos
-        for step in path[1:]:
+        for step in walk_path[1:]:
             self._check_opportunity_attacks(run, state, actor, prev, step, round_num, turn_pos)
             prev = step
             if actor.is_dead:
@@ -529,7 +548,7 @@ class CombatRunner:
                         "move",
                         f"{actor.name} moves from {_cell_label(old_pos)} to {_cell_label(dest)} ({int(cost * 5)}ft).",
                         {"from": list(old_pos), "to": list(dest), "cost_cells": cost,
-                         "path": [list(p) for p in path]})
+                         "path": [list(p) for p in log_path]})
         self._check_zone_enter_on_move(
             run, state, actor, old_pos, dest, round_num, turn_pos,
         )
@@ -1097,6 +1116,17 @@ class CombatRunner:
         # Two-weapon fighting off-hand attack
         if action.get("subtype") == "off_hand_attack":
             self._apply_offhand_attack(run, state, actor, action, round_num, turn_pos)
+            return
+
+        # Nimble Escape / other BA disengage (prepended before movement)
+        if action.get("subtype") == "disengage_ba":
+            ba = action.get("action", {})
+            ba_name = ba.get("name", "Disengage")
+            actor.disengaged = True
+            self._log_event(run, round_num, turn_pos, actor.id, actor.name,
+                            "bonus_action",
+                            f"{actor.name} uses {ba_name}: Disengage. No opportunity attacks.",
+                            {"bonus_action": ba_name, "effect": "disengage"})
             return
 
         # Cunning Action: rogue uses BA for Dash/Disengage/Hide

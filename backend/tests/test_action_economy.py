@@ -224,6 +224,41 @@ class TestOpportunityAttacks:
         ev_types = _events(runner)
         assert "opportunity_attack" not in ev_types
 
+    def test_oa_triggers_when_smooth_path_would_skip_reach(self):
+        """smooth_path can LOS-skip cells within reach; full path must still provoke OAs."""
+        grid = _open_grid()
+        aldric = make_creature_state(
+            1, team="heroes", position=(8, 8),
+            raw=make_creature_raw(
+                strength=16, proficiency_bonus=2,
+                equipment=[{"name": "Longsword", "type": "weapon", "equipped": True,
+                            "damage_dice": "1d8", "damage_type": "slashing"}],
+            ),
+        )
+        goblin = make_creature_state(2, team="monsters", position=(5, 8))
+        goblin.speed = 12
+        goblin.movement_remaining = 12.0
+        state = CombatState(grid=grid, creatures=[aldric, goblin])
+        runner = _make_runner()
+
+        # Route arcs above Aldric; leaving reach at ~ (9,7) -> (10,7).
+        # A direct LOS shortcut from (5,8) to (12,8) would miss that transition.
+        assert grid.has_line_of_sight((5, 8), (12, 8))
+        dest = (12, 8)
+        occupied = {aldric.position}
+        full_path = grid.find_path(goblin.position, dest, occupied=occupied)
+        assert len(full_path) > 3
+        assert len(grid.smooth_path(full_path)) < len(full_path)
+
+        cost = grid.reachable_cells(goblin.position, goblin.speed, occupied=occupied)[dest]
+        runner._apply_move(
+            runner.run, state, goblin,
+            {"type": "move", "destination": dest, "cost": cost},
+            1, 0,
+        )
+        assert "opportunity_attack" in _events(runner)
+        assert aldric.reaction_used
+
     def test_reaction_resets_at_turn_start(self):
         runner, state, attacker, mover = self._setup()
         attacker.reaction_used = True

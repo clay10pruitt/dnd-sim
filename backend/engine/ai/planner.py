@@ -157,11 +157,11 @@ class ActionPlanner:
 
         if not actor.action_used:
             is_adjacent = grid.adjacent(actor.position, target.position)
-            has_los = grid.has_line_of_sight(actor.position, target.position)
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
-            if attack and (is_adjacent or has_los):
-                from engine.combat import _extra_attack_count
+            from engine.combat import _attack_viable, _extra_attack_count
+
+            if attack and _attack_viable(attack, actor.position, target.position, grid):
                 n_attacks = _extra_attack_count(actor) + 1
                 attack_actions = [
                     {"type": "attack", "target_id": target.id, "attack": attack}
@@ -180,7 +180,22 @@ class ActionPlanner:
                     actor, target, state, extra_candidates=flank_candidates,
                 )
                 if move:
-                    plans.append(ActionPlan(actions=[move], score=1.0))
+                    dest = tuple(move["destination"])
+                    dest_adjacent = grid.adjacent(dest, target.position)
+                    dest_attack_adjacent = dest_adjacent and not prefer_ranged
+                    dest_attack = _choose_attack(actor, adjacent=dest_attack_adjacent)
+                    if dest_attack and _attack_viable(dest_attack, dest, target.position, grid):
+                        n_attacks = _extra_attack_count(actor) + 1
+                        attack_actions = [
+                            {"type": "attack", "target_id": target.id, "attack": dest_attack}
+                            for _ in range(n_attacks)
+                        ]
+                        plans.append(ActionPlan(
+                            actions=[move, *attack_actions],
+                            score=2.5 + (0.5 if dest_adjacent else 0.0),
+                        ))
+                    else:
+                        plans.append(ActionPlan(actions=[move], score=1.0))
 
         return plans
 

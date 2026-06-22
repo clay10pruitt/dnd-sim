@@ -6,7 +6,9 @@ import { replayCreatureStats, hpBarColor } from './replayCreatureStats';
 import { getDisplayLevel } from '../../utils/displayLevel';
 
 const GUTTER = 20; // px reserved along the top and left for grid labels
-const CELL_SIZES = [24, 32, 40, 48, 56, 64];
+const BASE_CELL_SIZE = 56;
+/** Zoom steps as percentages of BASE_CELL_SIZE (100% = default). */
+const ZOOM_LEVELS = [50, 67, 75, 89, 100, 125, 150, 175, 200];
 
 const EVENT_EMOJIS: Record<string, string> = {
   round_start: '🔔',
@@ -226,13 +228,20 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number>(0);
+  const cellSizeRef = useRef(BASE_CELL_SIZE);
+  const phaseRef = useRef<AnimPhase>({ kind: 'idle' });
+  const renderFrameRef = useRef<((phase: AnimPhase) => void) | null>(null);
+  const attackOverlayStartMsRef = useRef<number | null>(null);
 
   const [seed, setSeed] = useState<string>('');
   const [difficulty, setDifficulty] = useState<number>(1);
   const [runId, setRunId] = useState<number | null>(initialRunId);
   const [viewRound, setViewRound] = useState<number | null>(null);
   const [viewTurn, setViewTurn] = useState<number | null>(null);
-  const [cellSize, setCellSize] = useState(56);
+  const [zoomPercent, setZoomPercent] = useState(100);
+
+  const cellSize = Math.round((BASE_CELL_SIZE * zoomPercent) / 100);
+  cellSizeRef.current = cellSize;
 
   const { data: mapData } = useQuery({
     queryKey: ['map', encounter.map_id],
@@ -392,12 +401,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   };
 
   const zoomOut = () => {
-    const idx = CELL_SIZES.indexOf(cellSize);
-    if (idx > 0) setCellSize(CELL_SIZES[idx - 1]);
+    const idx = ZOOM_LEVELS.indexOf(zoomPercent);
+    if (idx > 0) setZoomPercent(ZOOM_LEVELS[idx - 1]);
   };
   const zoomIn = () => {
-    const idx = CELL_SIZES.indexOf(cellSize);
-    if (idx < CELL_SIZES.length - 1) setCellSize(CELL_SIZES[idx + 1]);
+    const idx = ZOOM_LEVELS.indexOf(zoomPercent);
+    if (idx < ZOOM_LEVELS.length - 1) setZoomPercent(ZOOM_LEVELS[idx + 1]);
   };
 
   // ---------------------------------------------------------------------------
@@ -410,6 +419,15 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     }
   }, [displayRound, viewTurn]);
 
+  // Redraw at new scale without restarting turn animations.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !mapData) return;
+    canvas.width = mapData.width * cellSizeRef.current + GUTTER;
+    canvas.height = mapData.height * cellSizeRef.current + GUTTER;
+    renderFrameRef.current?.(phaseRef.current);
+  }, [cellSize, mapData]);
+
   // ---------------------------------------------------------------------------
   // Canvas: draw grid + tokens + animations
   // ---------------------------------------------------------------------------
@@ -420,8 +438,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
     cancelAnimationFrame(rafRef.current);
 
-    canvas.width = mapData.width * cellSize + GUTTER;
-    canvas.height = mapData.height * cellSize + GUTTER;
+    canvas.width = mapData.width * cellSizeRef.current + GUTTER;
+    canvas.height = mapData.height * cellSizeRef.current + GUTTER;
     const ctx = canvas.getContext('2d')!;
 
     // -------------------------------------------------------------------------
@@ -644,6 +662,20 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       }
     }
 
+    // Per-target damage/heal pending this turn (stats are post-event; defer visually)
+    const pendingDamage = new Map<number, number>();
+    const pendingHeal = new Map<number, number>();
+    if (combatTargetId != null && combatHit && combatDamage > 0) {
+      pendingDamage.set(combatTargetId, combatDamage);
+    }
+    if (combatTargetId != null && combatHealing > 0) {
+      pendingHeal.set(combatTargetId, combatHealing);
+    }
+    for (const r of spellTargetResults) {
+      if (r.damage && r.damage > 0) pendingDamage.set(r.target_id, r.damage);
+      if (r.healing && r.healing > 0) pendingHeal.set(r.target_id, r.healing);
+    }
+
     // Detect ranged/thrown attacks and ranged spell attacks (no lunge)
     const isRangedCombat =
       combatMode === 'ranged' ||
@@ -675,9 +707,9 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     // renderFrame — draws the complete scene for a given animation phase
     // -------------------------------------------------------------------------
 
-    let attackOverlayStartMs: number | null = null;
-
     const renderFrame = (phase: AnimPhase) => {
+      phaseRef.current = phase;
+      const cellSize = cellSizeRef.current;
       // Background + gutter
       ctx.fillStyle = '#111827';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -770,7 +802,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         isSpellCombat &&
         aoeAffectedCells.length > 0 &&
         (phase.kind === 'attacking' ||
-          (phase.kind === 'idle' && attackOverlayStartMs != null));
+          (phase.kind === 'idle' && attackOverlayStartMsRef.current != null));
       if (showAoe) {
         const aoeAlpha =
           phase.kind === 'attacking'
@@ -1006,41 +1038,67 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         const displayName = placementName[cid] ?? creature?.name ?? '??';
         drawCreatureLabel(ctx, displayName, cx, cy, r, cellSize);
 
-        // HP bar — defer depletion/healing until combat animation completes
+        // HP bar — show pre-damage HP until attack anim, then drain smoothly
         let hpData = hp.get(cid);
-        const isDamageTarget =
-          combatTargetId === cid && combatHit && combatDamage > 0;
-        const isHealTarget =
-          combatTargetId === cid && spellKind === 'heal' && combatHealing > 0;
-        if (hpData && isDamageTarget && phase.kind === 'attacking') {
-          hpData = { ...hpData, current: Math.min(hpData.max, hpData.current + combatDamage) };
-        }
-        if (hpData && isHealTarget && phase.kind === 'attacking') {
-          hpData = { ...hpData, current: Math.max(0, hpData.current - combatHealing) };
+        const damageAmt = pendingDamage.get(cid);
+        const healAmt = pendingHeal.get(cid);
+        if (hpData && damageAmt && hasCombatAction) {
+          const postCurrent = hpData.current;
+          const preCurrent = Math.min(hpData.max, postCurrent + damageAmt);
+          if (phase.kind === 'attacking') {
+            const t = easeInOut(phase.t);
+            hpData = {
+              ...hpData,
+              current: Math.round(preCurrent - damageAmt * t),
+            };
+          } else if (phase.kind === 'idle' && attackOverlayStartMsRef.current != null) {
+            hpData = { ...hpData, current: postCurrent };
+          } else {
+            hpData = { ...hpData, current: preCurrent };
+          }
+        } else if (hpData && healAmt && hasCombatAction) {
+          const postCurrent = hpData.current;
+          const preCurrent = Math.max(0, postCurrent - healAmt);
+          if (phase.kind === 'attacking') {
+            const t = easeInOut(phase.t);
+            hpData = {
+              ...hpData,
+              current: Math.round(preCurrent + healAmt * t),
+            };
+          } else if (phase.kind === 'idle' && attackOverlayStartMsRef.current != null) {
+            hpData = { ...hpData, current: postCurrent };
+          } else {
+            hpData = { ...hpData, current: preCurrent };
+          }
         }
         if (hpData && !isDead) {
           const ratio = Math.max(0, hpData.current / hpData.max);
           const barW = cellSize - 6;
           const barX = cx - barW / 2;
-          const barY = cy + r + 3;
           const barH = 4;
+          const statFs = Math.max(7, Math.floor(cellSize * 0.17));
+          const statsBlockH = barH + statFs + 2;
+          const flipAbove = gy >= mapData.height - 2;
+          const barY = flipAbove
+            ? cy - r - 3 - statsBlockH
+            : cy + r + 3;
           ctx.fillStyle = '#374151';
           ctx.fillRect(barX, barY, barW, barH);
           ctx.fillStyle =
             ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
           ctx.fillRect(barX, barY, barW * ratio, barH);
 
-          const statFs = Math.max(7, Math.floor(cellSize * 0.17));
           ctx.save();
           ctx.font = `${statFs}px sans-serif`;
           ctx.fillStyle = '#d1d5db';
           ctx.textBaseline = 'top';
           ctx.textAlign = 'left';
-          ctx.fillText(`${hpData.current}/${hpData.max}`, barX, barY + barH + 1);
+          const textY = barY + barH + 1;
+          ctx.fillText(`${hpData.current}/${hpData.max}`, barX, textY);
           const acVal = acMap.get(cid);
           if (acVal != null) {
             ctx.textAlign = 'right';
-            ctx.fillText(`AC: ${acVal}`, barX + barW, barY + barH + 1);
+            ctx.fillText(`AC: ${acVal}`, barX + barW, textY);
           }
           ctx.restore();
         }
@@ -1332,8 +1390,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         }
       };
 
-      if (attackOverlayStartMs != null && combatEventThisTurn) {
-        const overlayElapsed = (performance.now() - attackOverlayStartMs) / 1000;
+      if (attackOverlayStartMsRef.current != null && combatEventThisTurn) {
+        const overlayElapsed = (performance.now() - attackOverlayStartMsRef.current) / 1000;
         if (overlayElapsed < LABEL_LINGER_MS / 1000) {
           drawCombatOverlays(overlayElapsed, phase);
         }
@@ -1375,17 +1433,20 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         }
       }
     };
+    renderFrameRef.current = renderFrame;
 
     // -------------------------------------------------------------------------
     // Animation sequencing: move → pause → attack, or initiative on Init round
     // -------------------------------------------------------------------------
+
+    attackOverlayStartMsRef.current = null;
 
     const hasMovement = trailPath.length >= 2;
     const hasCombatAction = combatEventThisTurn != null;
     const hasInitiative = displayRound === 0 && initiativeEvents.length > 0;
 
     const runAttackPhase = (startMs: number) => {
-      attackOverlayStartMs = startMs;
+      attackOverlayStartMsRef.current = startMs;
       const overlayLingerMs =
         isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length > 0
           ? saveSequenceMs
@@ -1402,7 +1463,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             if (lingerNow < lingerEndMs) {
               rafRef.current = requestAnimationFrame(lingerLoop);
             } else {
-              attackOverlayStartMs = null;
+              attackOverlayStartMsRef.current = null;
               renderFrame({ kind: 'idle' });
             }
           };
@@ -1462,7 +1523,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     }
 
     return () => cancelAnimationFrame(rafRef.current);
-  }, [mapData, run, displayRound, displayTurn, cellSize, encounter, creatures, activePlacementId, creatureStats]);
+  }, [mapData, run, displayRound, displayTurn, encounter, creatures, activePlacementId, creatureStats]);
 
   // ---------------------------------------------------------------------------
   // Render
@@ -1724,15 +1785,15 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   <div className="flex items-center gap-1 ml-auto border border-gray-700 rounded overflow-hidden">
                     <button
                       onClick={zoomOut}
-                      disabled={cellSize === CELL_SIZES[0]}
+                      disabled={zoomPercent === ZOOM_LEVELS[0]}
                       className="px-2 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       −
                     </button>
-                    <span className="px-2 text-xs text-gray-400 select-none">{cellSize}px</span>
+                    <span className="px-2 text-xs text-gray-400 select-none">{zoomPercent}%</span>
                     <button
                       onClick={zoomIn}
-                      disabled={cellSize === CELL_SIZES[CELL_SIZES.length - 1]}
+                      disabled={zoomPercent === ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
                       className="px-2 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       +

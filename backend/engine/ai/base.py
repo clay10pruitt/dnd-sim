@@ -157,6 +157,75 @@ class BaseAI(ABC):
             )
         return False
 
+    def _movement_provokes_oa(
+        self,
+        actor: CreatureState,
+        from_pos: tuple[int, int],
+        to_pos: tuple[int, int],
+        state: CombatState,
+    ) -> bool:
+        """True if walking from from_pos to to_pos would leave an enemy's reach."""
+        if actor.disengaged:
+            return False
+        grid = state.grid
+        occupied = {c.position for c in state.all_living() if c.id != actor.id}
+        path = grid.find_path(from_pos, to_pos, occupied=occupied)
+        if not path:
+            path = [from_pos, to_pos]
+
+        prev = from_pos
+        for step in path[1:]:
+            for enemy in state.living_enemies_of(actor):
+                if enemy.reaction_used or enemy.is_dead:
+                    continue
+                if any(c in enemy.conditions for c in ["incapacitated", "paralyzed"]):
+                    continue
+                was_adjacent = grid.adjacent(prev, enemy.position)
+                will_be_adjacent = grid.adjacent(step, enemy.position)
+                if was_adjacent and not will_be_adjacent:
+                    return True
+            prev = step
+        return False
+
+    @staticmethod
+    def _try_disengage_ba(actor: CreatureState) -> dict[str, Any] | None:
+        """Return a bonus-action disengage if the creature has Nimble Escape or Cunning Action."""
+        from engine.ai.simple import _action_available
+
+        for ba in actor.raw.bonus_actions or []:
+            if not _action_available(ba, actor):
+                continue
+            name = ba.get("name", "").lower()
+            if "nimble escape" in name:
+                return {"type": "bonus_action", "subtype": "disengage_ba", "action": ba}
+            if "cunning action" in name and "disengage" in ba.get("subtypes", []):
+                return {
+                    "type": "bonus_action",
+                    "subtype": "cunning_action",
+                    "choice": "disengage",
+                }
+        return None
+
+    def _maybe_prepend_disengage_ba(
+        self,
+        actions: list[dict[str, Any]],
+        actor: CreatureState,
+        state: CombatState,
+    ) -> list[dict[str, Any]]:
+        """Prepend a disengage BA before the first move that would provoke opportunity attacks."""
+        if actor.bonus_action_used:
+            return actions
+        for i, action in enumerate(actions):
+            if action.get("type") != "move":
+                continue
+            dest = tuple(action["destination"])
+            if not self._movement_provokes_oa(actor, actor.position, dest, state):
+                continue
+            ba = self._try_disengage_ba(actor)
+            if ba:
+                return actions[:i] + [ba] + actions[i:]
+        return actions
+
     @staticmethod
     def _optimal_ranged_range(actor: CreatureState) -> float:
         """
