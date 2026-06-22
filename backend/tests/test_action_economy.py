@@ -14,18 +14,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
-
 from engine.combat import (
     CombatRunner,
     CombatState,
-    CreatureState,
     _extra_attack_count,
     _pick_twf_offhand,
 )
 from engine.grid import GridMap
 from tests.conftest import make_creature_raw, make_creature_state
-
 
 # ---------------------------------------------------------------------------
 # Helpers

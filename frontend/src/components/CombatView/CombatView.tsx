@@ -357,7 +357,10 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const [zoomPercent, setZoomPercent] = useState(100);
 
   const cellSize = Math.round((BASE_CELL_SIZE * zoomPercent) / 100);
-  cellSizeRef.current = cellSize;
+
+  useEffect(() => {
+    cellSizeRef.current = cellSize;
+  }, [cellSize]);
 
   const { data: mapData } = useQuery({
     queryKey: ['map', encounter.map_id],
@@ -539,8 +542,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !mapData) return;
-    canvas.width = mapData.width * cellSizeRef.current + GUTTER;
-    canvas.height = mapData.height * cellSizeRef.current + GUTTER;
+    canvas.width = mapData.width * cellSize + GUTTER;
+    canvas.height = mapData.height * cellSize + GUTTER;
     renderFrameRef.current?.(phaseRef.current);
   }, [cellSize, mapData]);
 

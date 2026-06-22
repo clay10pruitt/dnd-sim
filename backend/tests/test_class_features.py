@@ -13,21 +13,16 @@ Tests for class-specific features implemented in Commit 2:
 """
 from __future__ import annotations
 
-import types
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-
-import pytest
 
 from engine.combat import (
     CombatRunner,
     CombatState,
-    CreatureState,
     _apply_unarmored_defense,
 )
 from engine.grid import GridMap
 from tests.conftest import make_creature_raw, make_creature_state
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -154,8 +149,6 @@ class TestSneakAttack:
         actor.sneak_attack_used = True  # still True
         runner._apply_attack(runner.run, state, actor, action, 1, 0)
         # Second attack should NOT trigger sneak again
-        sneak_events = [e for e in _events(runner) if e == "attack"]
-        # Sneak_attack_used remains True; second attack doesn't call sneak dice
         assert actor.sneak_attack_used  # still set from first
 
 
