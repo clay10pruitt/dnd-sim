@@ -214,6 +214,60 @@ function drawFloatingLabel(
   ctx.restore();
 }
 
+type FloatingLabelSpec = {
+  anchorKey: string;
+  cx: number;
+  baseY: number;
+  startSec: number;
+  lingerSec: number;
+  text: string;
+  color: string;
+  fontSize: number;
+  bold: boolean;
+};
+
+const LABEL_STACK_GAP = 18;
+const DEFAULT_LABEL_LINGER_SEC = LABEL_LINGER_MS / 1000;
+
+function labelAnchorKey(
+  actorId: number | null | undefined,
+  cx: number,
+  baseY: number,
+): string {
+  if (actorId != null) return `a:${actorId}`;
+  return `p:${Math.round(cx)}:${Math.round(baseY)}`;
+}
+
+/** Stack labels per anchor; new labels appear above, snap down when earlier ones expire. */
+function drawQueuedFloatingLabels(
+  ctx: CanvasRenderingContext2D,
+  specs: FloatingLabelSpec[],
+  currentSec: number,
+) {
+  const byAnchor = new Map<string, FloatingLabelSpec[]>();
+  for (const spec of specs) {
+    const list = byAnchor.get(spec.anchorKey) ?? [];
+    list.push(spec);
+    byAnchor.set(spec.anchorKey, list);
+  }
+
+  for (const group of byAnchor.values()) {
+    const active = group
+      .filter((spec) => {
+        const elapsed = currentSec - spec.startSec;
+        return elapsed > 0 && labelAlpha(elapsed, spec.lingerSec) > 0;
+      })
+      .sort((a, b) => a.startSec - b.startSec);
+
+    active.forEach((spec, slot) => {
+      const elapsed = currentSec - spec.startSec;
+      const alpha = labelAlpha(elapsed, spec.lingerSec);
+      const floatY = spec.baseY + labelFloatOffset(elapsed) - slot * LABEL_STACK_GAP;
+      drawFloatingLabel(ctx, spec.text, spec.cx, floatY, alpha, spec.color, spec.fontSize, spec.bold);
+    });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -1125,6 +1179,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         if (!combatEventThisTurn || combatActorId == null) return;
         const attackerPos = positions.get(combatActorId);
         const targetPos = combatTargetId != null ? positions.get(combatTargetId) : null;
+        const specs: FloatingLabelSpec[] = [];
+        const lingerSec = DEFAULT_LABEL_LINGER_SEC;
 
         if (
           animPhase.kind === 'attacking' &&
@@ -1156,72 +1212,78 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           }
         }
 
+        const pushLabel = (
+          actorId: number | null | undefined,
+          cx: number,
+          cy: number,
+          tokenR: number,
+          startSec: number,
+          text: string,
+          color: string,
+          fontSize: number,
+          bold: boolean,
+          labelLingerSec: number = lingerSec,
+        ) => {
+          const baseY = cy - tokenR - 14;
+          specs.push({
+            anchorKey: labelAnchorKey(actorId, cx, baseY),
+            cx,
+            baseY,
+            startSec,
+            lingerSec: labelLingerSec,
+            text,
+            color,
+            fontSize,
+            bold,
+          });
+        };
+
         // Attack-roll label above caster (weapon attacks + spell attacks)
-        if (
-          attackerPos &&
-          elapsedSec > 0 &&
-          !isSpellCombat &&
-          combatEventThisTurn
-        ) {
+        if (attackerPos && elapsedSec > 0 && !isSpellCombat && combatEventThisTurn) {
           const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
           const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const alpha = labelAlpha(elapsedSec);
-          const floatY = aCy - tokenR - 14 + labelFloatOffset(elapsedSec);
           const bonusStr = combatBonus >= 0 ? `+ ${combatBonus}` : `- ${Math.abs(combatBonus)}`;
           const rollLabel = `1d20 ${bonusStr} = ${combatTotal}`;
           const labelColor = combatCrit ? '#fbbf24' : combatFumble ? '#ef4444' : '#e5e7eb';
-          drawFloatingLabel(ctx, rollLabel, aCx, floatY, alpha, labelColor, Math.max(9, cellSize * 0.2), combatCrit || combatFumble);
+          pushLabel(combatActorId, aCx, aCy, tokenR, 0, rollLabel, labelColor, Math.max(9, cellSize * 0.2), combatCrit || combatFumble);
         }
-        if (
-          attackerPos &&
-          elapsedSec > 0 &&
-          isSpellCombat &&
-          spellKind === 'attack'
-        ) {
+        if (attackerPos && elapsedSec > 0 && isSpellCombat && spellKind === 'attack') {
           const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
           const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const alpha = labelAlpha(elapsedSec);
-          const floatY = aCy - tokenR - 14 + labelFloatOffset(elapsedSec);
           const bonusStr = combatBonus >= 0 ? `+ ${combatBonus}` : `- ${Math.abs(combatBonus)}`;
           const rollLabel = `1d20 ${bonusStr} = ${combatTotal}`;
           const labelColor = combatCrit ? '#fbbf24' : combatFumble ? '#ef4444' : '#c4b5fd';
-          drawFloatingLabel(ctx, rollLabel, aCx, floatY, alpha, labelColor, Math.max(9, cellSize * 0.2), combatCrit || combatFumble);
+          pushLabel(combatActorId, aCx, aCy, tokenR, 0, rollLabel, labelColor, Math.max(9, cellSize * 0.2), combatCrit || combatFumble);
         }
 
-        const damageElapsed = elapsedSec - 0.12;
-        if (targetPos && damageElapsed > 0 && !isSpellCombat) {
+        const damageStartSec = 0.12;
+        if (targetPos && elapsedSec > damageStartSec && !isSpellCombat) {
           const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
           const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const alpha = labelAlpha(damageElapsed);
-          const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
           if (combatHit) {
-            drawFloatingLabel(ctx, `-${combatDamage}`, tCx, floatY, alpha, '#f87171', Math.max(11, cellSize * 0.26), true);
+            pushLabel(combatTargetId, tCx, tCy, tokenR, damageStartSec, `-${combatDamage}`, '#f87171', Math.max(11, cellSize * 0.26), true);
           } else {
-            drawFloatingLabel(ctx, 'MISS', tCx, floatY, alpha, '#9ca3af', Math.max(9, cellSize * 0.2), false);
+            pushLabel(combatTargetId, tCx, tCy, tokenR, damageStartSec, 'MISS', '#9ca3af', Math.max(9, cellSize * 0.2), false);
           }
         }
 
-        // Spell attack damage / miss on target
-        if (targetPos && damageElapsed > 0 && isSpellCombat && spellKind === 'attack') {
+        if (targetPos && elapsedSec > damageStartSec && isSpellCombat && spellKind === 'attack') {
           const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
           const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const alpha = labelAlpha(damageElapsed);
-          const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
           if (combatHit && combatDamage > 0) {
-            drawFloatingLabel(ctx, `-${combatDamage}`, tCx, floatY, alpha, '#f87171', Math.max(11, cellSize * 0.26), true);
+            pushLabel(combatTargetId, tCx, tCy, tokenR, damageStartSec, `-${combatDamage}`, '#f87171', Math.max(11, cellSize * 0.26), true);
           } else if (!combatHit) {
-            drawFloatingLabel(ctx, 'MISS', tCx, floatY, alpha, '#9ca3af', Math.max(9, cellSize * 0.2), false);
+            pushLabel(combatTargetId, tCx, tCy, tokenR, damageStartSec, 'MISS', '#9ca3af', Math.max(9, cellSize * 0.2), false);
           }
         }
 
         // Saving throw labels — staggered like initiative rolls
         if (isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length > 0) {
-          const elapsedMs = elapsedSec * 1000;
-          const lingerSec = saveSequenceMs / 1000;
+          const saveLingerSec = saveSequenceMs / 1000;
           for (let i = 0; i < saveEventsThisTurn.length; i++) {
             const evt = saveEventsThisTurn[i];
             const actorId = evt.actor_id;
@@ -1230,8 +1292,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
               saveEventsThisTurn.length > 1
                 ? (i / (saveEventsThisTurn.length - 1)) * LABEL_STAGGER_MS
                 : 0;
-            const labelElapsed = (elapsedMs - stagger) / 1000;
-            if (labelElapsed <= 0) continue;
+            const startSec = stagger / 1000;
 
             const pos = positions.get(actorId);
             if (!pos) continue;
@@ -1243,42 +1304,24 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
               (evt.details?.save_ability as string | undefined) ?? saveAbility
             ).slice(0, 3).toUpperCase();
 
+            const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
+            const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
+            const tokenR = cellSize / 2 - 3;
+
             if (saveRoll != null && dc != null) {
-              const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
-              const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
-              const tokenR = cellSize / 2 - 3;
-              const alpha = labelAlpha(labelElapsed, lingerSec);
-              const floatY = tCy - tokenR - 14 + labelFloatOffset(labelElapsed);
               const outcome = saved ? 'SUCCESS' : 'FAIL';
               const rollLabel = `${ability} ${saveRoll} vs ${dc} — ${outcome}`;
               const labelColor = saved ? '#86efac' : '#fca5a5';
-              drawFloatingLabel(
-                ctx, rollLabel, tCx, floatY, alpha, labelColor,
-                Math.max(8, cellSize * 0.18), !saved,
-              );
+              pushLabel(actorId, tCx, tCy, tokenR, startSec, rollLabel, labelColor, Math.max(8, cellSize * 0.18), !saved, saveLingerSec);
             }
 
-            const damageElapsed = labelElapsed - 0.2;
-            if (damage != null && damage > 0 && damageElapsed > 0) {
-              const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
-              const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
-              const tokenR = cellSize / 2 - 3;
-              const alpha = labelAlpha(damageElapsed, lingerSec);
-              const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
-              drawFloatingLabel(
-                ctx, `-${damage}`, tCx, floatY, alpha, '#f87171',
-                Math.max(11, cellSize * 0.26), true,
-              );
+            if (damage != null && damage > 0) {
+              pushLabel(actorId, tCx, tCy, tokenR, startSec + 0.2, `-${damage}`, '#f87171', Math.max(11, cellSize * 0.26), true, saveLingerSec);
             }
           }
         }
 
-        // Legacy single-target save overlay (events without saving_throw split)
-        if (
-          isSpellCombat &&
-          spellKind === 'save' &&
-          saveEventsThisTurn.length === 0
-        ) {
+        if (isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length === 0) {
           for (const r of spellTargetResults) {
             if (r.save_roll == null || r.dc == null) continue;
             const pos = positions.get(r.target_id);
@@ -1286,39 +1329,26 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
             const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
             const tokenR = cellSize / 2 - 3;
-            const alpha = labelAlpha(elapsedSec);
-            const floatY = tCy - tokenR - 14 + labelFloatOffset(elapsedSec);
             const abbr = saveAbility ? saveAbility.slice(0, 3).toUpperCase() : 'SAVE';
             const outcome = r.saved ? 'SUCCESS' : 'FAIL';
             const rollLabel = `${abbr} ${r.save_roll} vs ${r.dc} — ${outcome}`;
             const labelColor = r.saved ? '#86efac' : '#fca5a5';
-            drawFloatingLabel(ctx, rollLabel, tCx, floatY, alpha, labelColor, Math.max(8, cellSize * 0.18), !r.saved);
+            pushLabel(r.target_id, tCx, tCy, tokenR, 0, rollLabel, labelColor, Math.max(8, cellSize * 0.18), !r.saved);
           }
         }
 
-        // Legacy save spell damage on each target
-        if (
-          isSpellCombat &&
-          spellKind === 'save' &&
-          saveEventsThisTurn.length === 0
-        ) {
-          const damageElapsed = elapsedSec - 0.12;
-          if (damageElapsed > 0) {
-            for (const r of spellTargetResults) {
-              if (!r.damage || r.damage <= 0) continue;
-              const pos = positions.get(r.target_id);
-              if (!pos) continue;
-              const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
-              const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
-              const tokenR = cellSize / 2 - 3;
-              const alpha = labelAlpha(damageElapsed);
-              const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
-              drawFloatingLabel(ctx, `-${r.damage}`, tCx, floatY, alpha, '#f87171', Math.max(11, cellSize * 0.26), true);
-            }
+        if (isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length === 0 && elapsedSec > damageStartSec) {
+          for (const r of spellTargetResults) {
+            if (!r.damage || r.damage <= 0) continue;
+            const pos = positions.get(r.target_id);
+            if (!pos) continue;
+            const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
+            const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
+            const tokenR = cellSize / 2 - 3;
+            pushLabel(r.target_id, tCx, tCy, tokenR, damageStartSec, `-${r.damage}`, '#f87171', Math.max(11, cellSize * 0.26), true);
           }
         }
 
-        // Legacy single-target save overlay (kept for events without results[])
         if (
           targetPos &&
           elapsedSec > 0 &&
@@ -1331,19 +1361,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
           const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const alpha = labelAlpha(elapsedSec);
-          const floatY = tCy - tokenR - 14 + labelFloatOffset(elapsedSec);
           const abbr = saveAbility ? saveAbility.slice(0, 3).toUpperCase() : 'SAVE';
           const outcome = saveSucceeded ? 'SUCCESS' : 'FAIL';
           const rollLabel = `${abbr} ${saveRoll} vs ${saveDc} — ${outcome}`;
           const labelColor = saveSucceeded ? '#86efac' : '#fca5a5';
-          drawFloatingLabel(ctx, rollLabel, tCx, floatY, alpha, labelColor, Math.max(8, cellSize * 0.18), !saveSucceeded);
+          pushLabel(combatTargetId, tCx, tCy, tokenR, 0, rollLabel, labelColor, Math.max(8, cellSize * 0.18), !saveSucceeded);
         }
 
-        // Legacy single-target save damage overlay
         if (
           targetPos &&
-          damageElapsed > 0 &&
+          elapsedSec > damageStartSec &&
           isSpellCombat &&
           spellKind === 'save' &&
           combatDamage > 0 &&
@@ -1352,15 +1379,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
           const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const alpha = labelAlpha(damageElapsed);
-          const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
-          drawFloatingLabel(ctx, `-${combatDamage}`, tCx, floatY, alpha, '#f87171', Math.max(11, cellSize * 0.26), true);
+          pushLabel(combatTargetId, tCx, tCy, tokenR, damageStartSec, `-${combatDamage}`, '#f87171', Math.max(11, cellSize * 0.26), true);
         }
 
-        // Healing label above target
         if (
           targetPos &&
-          damageElapsed > 0 &&
+          elapsedSec > damageStartSec &&
           isSpellCombat &&
           spellKind === 'heal' &&
           combatHealing > 0
@@ -1368,26 +1392,28 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
           const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const alpha = labelAlpha(damageElapsed);
-          const floatY = tCy - tokenR - 14 + labelFloatOffset(damageElapsed);
-          drawFloatingLabel(ctx, `+${combatHealing}`, tCx, floatY, alpha, '#4ade80', Math.max(11, cellSize * 0.26), true);
+          pushLabel(combatTargetId, tCx, tCy, tokenR, damageStartSec, `+${combatHealing}`, '#4ade80', Math.max(11, cellSize * 0.26), true);
         }
 
-        const skullElapsed = elapsedSec - 0.26;
-        if (combatTargetDead && targetPos && skullElapsed > 0) {
+        if (combatTargetDead && targetPos) {
           const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
           const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const skullAlpha = labelAlpha(skullElapsed, 1.5);
-          const floatY = tCy - tokenR - 12 + labelFloatOffset(skullElapsed);
-          ctx.save();
-          ctx.globalAlpha = skullAlpha;
-          ctx.font = `${Math.max(10, cellSize * 0.38)}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('💀', tCx, floatY);
-          ctx.restore();
+          const skullBaseY = tCy - tokenR - 12;
+          specs.push({
+            anchorKey: labelAnchorKey(combatTargetId, tCx, skullBaseY),
+            cx: tCx,
+            baseY: skullBaseY,
+            startSec: 0.26,
+            lingerSec: 1.5,
+            text: '💀',
+            color: '#ffffff',
+            fontSize: Math.max(10, cellSize * 0.38),
+            bold: false,
+          });
         }
+
+        drawQueuedFloatingLabels(ctx, specs, elapsedSec);
       };
 
       if (attackOverlayStartMsRef.current != null && combatEventThisTurn) {
@@ -1400,6 +1426,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       // ── Initiative roll labels on Init round ──
       if (phase.kind === 'initiative' && initiativeEvents.length > 0) {
         const elapsedMs = phase.t * INITIATIVE_DURATION_MS;
+        const currentSec = elapsedMs / 1000;
+        const initSpecs: FloatingLabelSpec[] = [];
         for (let i = 0; i < initiativeEvents.length; i++) {
           const evt = initiativeEvents[i];
           const actorId = evt.actor_id!;
@@ -1407,8 +1435,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             initiativeEvents.length > 1
               ? (i / (initiativeEvents.length - 1)) * LABEL_STAGGER_MS
               : 0;
-          const labelElapsed = (elapsedMs - stagger) / 1000;
-          if (labelElapsed <= 0) continue;
+          const startSec = stagger / 1000;
 
           const pos = positions.get(actorId);
           if (!pos) continue;
@@ -1417,20 +1444,21 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const cx = GUTTER + pos[0] * cellSize + cellSize / 2;
           const cy = GUTTER + pos[1] * cellSize + cellSize / 2;
           const r = cellSize / 2 - 3;
-          const alpha = labelAlpha(labelElapsed);
-          const floatY = cy - r - 14 + labelFloatOffset(labelElapsed);
+          const baseY = cy - r - 14;
           const bonusStr = dexMod >= 0 ? `+ ${dexMod}` : `- ${Math.abs(dexMod)}`;
-          drawFloatingLabel(
-            ctx,
-            `1d20 ${bonusStr} = ${total}`,
+          initSpecs.push({
+            anchorKey: labelAnchorKey(actorId, cx, baseY),
             cx,
-            floatY,
-            alpha,
-            '#93c5fd',
-            Math.max(9, cellSize * 0.2),
-            false,
-          );
+            baseY,
+            startSec,
+            lingerSec: DEFAULT_LABEL_LINGER_SEC,
+            text: `1d20 ${bonusStr} = ${total}`,
+            color: '#93c5fd',
+            fontSize: Math.max(9, cellSize * 0.2),
+            bold: false,
+          });
         }
+        drawQueuedFloatingLabels(ctx, initSpecs, currentSec);
       }
     };
     renderFrameRef.current = renderFrame;
