@@ -29,7 +29,7 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 
 **75 spells** seeded in `backend/seed.py` → `Spell` DB rows. Engine entry point: `_apply_spell` in `backend/engine/combat.py`. Targeting/AoE: `backend/engine/spell_targeting.py`. Tactical cast planning: `backend/engine/ai/planner.py`.
 
-**Test coverage:** `backend/tests/test_spells_coverage.py` (172 parametrized tests) + `test_spells_engine.py`, `test_spell_targeting.py`, `test_persistent_zones.py`. Full suite: **972 passed, 12 xfailed** (unimplemented special effects + 2 utility-condition edge cases).
+**Test coverage:** `backend/tests/test_spells_coverage.py` (172 parametrized tests) + `test_spells_engine.py`, `test_spell_targeting.py`, `test_persistent_zones.py`, `test_action_economy.py`, `test_class_features.py`. Full suite: **1049 passed, 12 xfailed**.
 
 ### Implemented end-to-end
 
@@ -61,7 +61,7 @@ These spells **cast and store** `active_effects`; only some types change rolls:
 | `disadvantage_on_next_attack` | Stored only | Vicious Mockery |
 | `save_penalty_die` / `attack_penalty_die` | Stored only | Mind Sliver, Synaptic Static |
 | `bestow_curse` | Stored only | Bestow Curse |
-| `ac_bonus` | Stored only | **Shield** (+5 AC not applied to `target.ac`) |
+| `ac_bonus` | Reaction path only | **Shield** — `_try_shield_reaction` +5 AC; passive `active_effects` `ac_bonus` still unused |
 | `multi_ray` | **Not implemented** | **Eldritch Blast** (2 rays), **Scorching Ray** (3 rays) — single attack only today |
 
 ### Control / utility spells — conditions without full behavior
@@ -112,6 +112,80 @@ Includes **Haste** (double speed + extra action), **Polymorph**, **Hex**, smite 
 
 ---
 
+## Action economy — current state (Jun 2026)
+
+Engine dispatch: `_execute_turn` in `backend/engine/combat.py`. AI: `SimpleAI` / `TacticalAI` + `ActionPlanner` for move+cast. Tests: `backend/tests/test_action_economy.py`, `test_class_features.py`.
+
+### Standard actions — implemented
+
+| Action | Engine | AI uses it? | Notes |
+|--------|--------|-------------|-------|
+| **Attack** | Yes | Yes | Extra Attack (N swings before `action_used`); melee reach enforced |
+| **Cast spell** | Yes | Yes | Action + bonus-action spells (`is_bonus_action`) |
+| **Move** | Yes | Yes | Full `walk_path` for OA checks; smooth `path` for display |
+| **Dash** | Yes | Tactical (Cunning Action BA) | Doubles remaining movement |
+| **Disengage** | Yes | Yes (BA prepend when OA risk) | Sets `disengaged`; blocks OAs |
+| **Dodge** | Yes | Rarely | `dodging` condition; cleared turn start |
+| **Grapple** | Yes | Tactical | Athletics vs Athletics/Acrobatics; `grappled` condition |
+| **Shove** | Yes | Tactical | Prone or 5 ft push |
+| **Hide** | Yes | Tactical / Cunning Action | Stealth vs passive Perception → `hidden` |
+| **Search** | Yes | No | Perception vs hidden enemies |
+| **Use feature** | Partial | Partial | Channel Divinity only (see below) |
+| **Skip** | Yes | Fallback | — |
+
+### Bonus actions — implemented
+
+| Source | Effect |
+|--------|--------|
+| **Two-Weapon Fighting** | Off-hand attack after main-hand hit (`_pick_twf_offhand`) |
+| **Cunning Action** (Rogue) | Dash / Disengage / Hide |
+| **Nimble Escape** (Goblin) | Disengage as BA (Hide via Cunning Action path for PCs only) |
+| **Martial Arts** (Monk) | Unarmed strike BA |
+| **Healing Word** etc. | `is_bonus_action` spells |
+
+### Reactions — implemented
+
+| Reaction | Trigger |
+|----------|---------|
+| **Opportunity attack** | Leaving melee reach (unless Disengaged); consumes `reaction_used` |
+| **Shield** | Incoming hit would land; +5 AC if spell slot available |
+| **Uncanny Dodge** | Rogue hit; halve weapon damage |
+| **Deflect Attack** | Monk melee hit; reduce by 1d10 + DEX + level |
+
+`reaction_used` resets at start of creature's turn.
+
+### Passive / on-attack features — implemented
+
+| Feature | Notes |
+|---------|-------|
+| **Extra Attack** | Fighter levels; monster multiattack |
+| **Sneak Attack** | Once/turn qualifying weapon hit |
+| **Divine Smite** | Paladin spell-slot rider on weapon hit |
+| **Reckless Attack** | Barbarian-style advantage + `reckless_attacking` drawback |
+| **Fighting Style: TWF** | Off-hand damage includes ability mod |
+| **Unarmored Defense** | Monk AC at state build |
+| **Evasion** | Rogue (seeded): 0 damage on failed DEX save, half on success |
+| **Channel Divinity: Turn Undead** | WIS save → `turned` |
+| **Channel Divinity: Preserve Life** | Heal allies within 30 ft |
+
+### Conditions with mechanical effect (partial)
+
+`prone`, `hidden`, `dodging`, `reckless_attacking`, `grappled`, `blinded`, `poisoned`, `frightened`, `paralyzed`, `incapacitated` affect attacks or OAs. Most other stored conditions (Slow, Web, charmed puppet, etc.) do **not** yet change action economy.
+
+### Frontend replay
+
+Move + attack/save animations; **opportunity attacks** interrupt movement with attack + damage. Bonus actions and most `use_feature` actions are **log-only** on canvas (no dedicated animation).
+
+### Not implemented — resource-pool / subsystem actions
+
+See **Excluded class features** table (Rage, Second Wind, Bardic Inspiration, Wild Shape, Monk Focus Points, Lay on Hands, Metamagic, etc.) and **P3 monster/spell actions** below. These require separate use counters or engines beyond the current action/reaction loop.
+
+### Out of scope — Feats & Fighting Styles
+
+**Feats and Fighting Style choices are not on the roadmap** for the combat prototype. Seed data may list them descriptively (e.g. Aldric's `Protection` reaction entry, **Fighting Style: Dueling**) but they will not be implemented unless scope changes. The only Fighting Style hook in the engine today is **Two-Weapon Fighting** (off-hand damage modifier) — incidental to TWF mechanics, not a general feat system.
+
+---
+
 Fix before adding new features.
 
 - [x] **Spell slot tracking** — `_has_spell_slot` reads `actor.raw.spell_slots` but combat consumes `actor.spell_slots` (`backend/engine/ai/tactical.py` vs `backend/engine/combat.py`)
@@ -136,12 +210,12 @@ Quick wins.
 
 ## P2 — Core 5E mechanics
 
-Recurring across every agent handoff; still not implemented.
+Recurring across every agent handoff.
 
 - [ ] **Death saving throws for PCs** — PCs die at 0 HP like monsters; 5E gives 3 save/fail rolls before dying/stabilizing
-- [ ] **Conditions system** — poisoned, frightened, paralyzed, etc. stored but no mechanical effect on rolls
-- [ ] **Opportunity attacks** — leaving melee range should trigger a reaction attack
-- [ ] **Reactions** (broader) — `reaction_used` field exists; never used in combat loop
+- [ ] **Conditions system (full)** — subset works on attacks/OAs (prone, hidden, dodging, frightened, …); Slow/Web/charmed puppet/etc. still incomplete
+- [x] **Opportunity attacks** — step-by-step `walk_path`; `reaction_used`; mid-movement CombatView animation
+- [ ] **Reactions (full)** — OA, Shield, Uncanny Dodge, Deflect Attack implemented; **not** Counterspell, Hellish Rebuke, monster reactions, Fire Shield, … (Feats/Fighting Styles e.g. Protection — out of scope)
 - [ ] **Legendary actions** — stored in monster data; not in engine
 
 ---
@@ -167,24 +241,27 @@ Incremental rules depth. **Spell architecture (PR #27) addressed many items belo
 
 PC class features and monster abilities from the Tier I–IV seed data that appear in stat blocks but have no engine effect yet.
 
-#### PC class features
-- [ ] **Sneak Attack** (Rogue) — seeded in `class_features`; no bonus damage on qualifying attacks
-- [ ] **Extra Attack** (Fighter L5+) — seeded as passive; engine does not grant a second weapon attack per action
-- [ ] **Channel Divinity** (Cleric L5+) — Turn Undead / Preserve Life logged only
-- [ ] **Uncanny Dodge** (Rogue L5+) — reaction seeded; not in combat loop (see P2 Reactions)
-- [ ] **Protection** (Fighter) — reaction seeded; not in combat loop
+#### PC class features (seed roster)
+- [x] **Sneak Attack** (Rogue) — bonus dice on qualifying weapon hits
+- [x] **Extra Attack** (Fighter L5+) — multiple attacks per Attack action
+- [x] **Channel Divinity** (Cleric) — Turn Undead + Preserve Life
+- [x] **Uncanny Dodge** (Rogue L5+) — reaction halves weapon damage
+- [x] **Cunning Action** (Rogue) — BA Dash / Disengage / Hide
+- [x] **Martial Arts** (Monk) — BA unarmed strike
+- [x] **Reckless Attack** (Barbarian pattern) — engine supports; no Barbarian PC in seed yet
+- [x] **Divine Smite** (Paladin) — spell-slot rider on hit
 
 #### Tier I — Goblins (Open Field)
 - [ ] **Goblin — Pack Tactics** — trait descriptive only (see Monster traits above)
 - [ ] **Goblin Boss — Redirect Attack** — reaction; not in combat loop
-- [ ] **Goblin — Nimble Escape** — bonus action logged only
+- [x] **Goblin — Nimble Escape** — BA Disengage (prepended before provoking moves)
 
 #### Tier II — Pirates (Dungeon Corridors)
 - [ ] **Pirate — Enthralling Panache** — WIS save charm; action seeded, `charmed` not applied
 - [ ] **Pirate Captain — Captain's Charm** — same as above
 
 #### Tier III — Cultists (Castle Gate)
-- [ ] **Fiend Cultist — Hellish Rebuke** — reaction spell; blocked by missing reaction system
+- [ ] **Fiend Cultist — Hellish Rebuke** — reaction spell; reaction loop exists but Rebuke not wired
 - [ ] **Fiend Cultist — Pact Axe fire rider** — slashing only; extra 3d8 fire not modeled
 - [ ] **Cultist Hierophant — spell stand-ins** — `Flame Strike` / `Dominate Person` used in place of Jallarzi's Storm / Mass Suggestion (not in catalogue)
 - [x] **Roster rebalance** — 5× Cultist (CR 2), 1× Fiend Cultist, 1× Cultist Hierophant (was 4× Fiend + 1× Hierophant)
@@ -203,11 +280,12 @@ PC class features and monster abilities from the Tier I–IV seed data that appe
 
 Spells from the 2024 Player's Handbook **not yet seeded** in `SPELL_CATALOGUE`. PR #27 landed the architecture; these remain future catalogue additions.
 
-### Reaction-based spells (blocked by missing reaction system — see P2 Reactions)
+### Reaction-based spells (partial reaction system — see P2 Reactions)
 - [ ] **Absorb Elements** (L1 — abjuration, wizard/druid/ranger): halves incoming elemental damage and stores it for next melee attack
 - [ ] **Counterspell** (L3 — abjuration, wizard/sorcerer/warlock): reaction to negate a spell being cast
 - [ ] **Fire Shield** (L4 — evocation, wizard): triggered cold/fire damage when struck in melee
 - [ ] **Soul Cage** (L6 — necromancy, wizard/warlock): reaction triggered on creature death
+- [ ] **Hellish Rebuke** — seeded on Fiend Cultist; not wired to reaction dispatch
 
 ### Weapon-attack modifier spells (need `_apply_attack` rider layer)
 These buff a weapon attack in flight rather than acting as standalone spells.
@@ -251,7 +329,7 @@ These buff a weapon attack in flight rather than acting as standalone spells.
 
 ### Partially implemented — seeded but incomplete special rules
 - [ ] **Dominate Person** (L5): WIS save, `charmed` — **controlled-ally AI not implemented**; target does not fight for caster
-- [ ] **Shield** (L1): `ac_bonus` stored in `active_effects`; **+5 AC not applied** to incoming attacks
+- [ ] **Shield** (L1): reaction +5 AC in combat loop works; passive `ac_bonus` in `active_effects` path still unused
 - [ ] **Eldritch Blast / Scorching Ray**: `multi_ray` in seed data; engine fires **one** attack ray only
 - [ ] **Wall of Ice** (L6): cast damage + concentration zone; **`wall_barrier` does not block movement**
 - [ ] **Mass Suggestion** — not in catalogue; Dominate Person used as Hierophant stand-in
@@ -288,7 +366,7 @@ Target switching expansion is **done** via threat scoring (PR #11).
 - [x] **Spell save floating labels** — per-target `saving_throw` events; staggered above tokens (initiative-style)
 - [x] **Persistent AoE map overlay** — `zone_created`/`zone_removed` replay in CombatView
 - [ ] **Weapon attack floating labels** — verify/polish full `NdS + mod = total` on floating labels (spells improved; weapons may lag)
-- [ ] **Spell/feature/bonus-action canvas animations** — move + attack/save animated; bonus actions mostly log-only
+- [ ] **Bonus-action / feature canvas animations** — move + attack/save + OA animated; Cunning Action Hide, Channel Divinity, Grapple, etc. mostly log-only
 - [ ] **Run history UI** — `getRunsForEncounter` exists; `initialRunId` unused; no resume/replay from encounter list
 - [ ] **PC spell editor** — add `healing` / `control` flags for Tactical AI spell matching
 - [ ] **Shortbow preset bug** — `PCSheet.tsx` uses `properties: 'ranged'` string but engine checks `ranged: true` boolean
@@ -364,7 +442,7 @@ Per initial prompt: containerization planned but deferred during prototyping.
 
 ## Excluded class features (full 5e Action Economy — Jun 2026)
 
-These features were intentionally deferred from the action economy implementation because they require separate, complex resource pools or subsystems not yet present in the engine.
+These features were **intentionally deferred** — they need separate resource pools or subsystems, not just another action type in `_execute_turn`. **No Barbarian PC is seeded** today; Rage is the canonical example of this gap.
 
 | Class | Feature | Level | Excluded because |
 |-------|---------|-------|-----------------|
@@ -431,6 +509,7 @@ Until this exists, casters skip damage AoE placements that would hit themselves 
 
 ## Obsolete / won't do
 
+- **Feats & Fighting Styles** — out of scope (Protection, Dueling, etc.); seed may list them descriptively only
 - **Manual AI / human-in-the-loop** — removed; no `waiting_for_input` events
 - **Separate Full5eAI mode** — merged into TacticalAI at difficulty 2
 - **Mid-run AI mode switching** (`PATCH /runs`, dropdown in header)
