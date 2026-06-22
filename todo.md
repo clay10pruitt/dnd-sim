@@ -4,6 +4,15 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 
 **Agents:** see also `.cursor/rules/dnd-sim.mdc` for architecture and conventions.
 
+**Start here for backlog:** This file (`todo.md`) is the source of truth. Key sections for combat work:
+- **Spell system — current state** — what's implemented vs stubbed for spells
+- **Action economy — current state** — actions, reactions, class features, what's excluded (Rage, feats, etc.)
+- **P2–P7** — prioritized open work
+- **AI — deferred tactical trade-offs** — future suboptimal-action AI
+- **Excluded class features** — resource-pool features not on the roadmap
+
+**Last action-economy / combat-view update:** PR #28 on branch `cursor/combat-ai-oa-and-combat-view-fixes` (Jun 2026). See **Completed (reference)** below.
+
 **Last spell-system update:** PR #27 merged to `main` (Jun 2026). See **Spell system — current state** below.
 
 ---
@@ -43,7 +52,7 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 
 **Combat events:** `spell_cast` (summary), `saving_throw` (one per target, staggered map labels), `zone_created`, `zone_removed`, `concentration_break`.
 
-**AI:** Simple/Tactical filter blocked spells via `can_cast_spell_at`; Tactical uses `ActionPlanner` for move+cast and LOS pursuit; ally-safe AoE placement via `find_best_aoe_placement`.
+**AI:** Simple/Tactical filter blocked spells via `can_cast_spell_at`; Tactical uses `ActionPlanner` for move+cast and LOS pursuit; ally-safe AoE via `find_best_aoe_placement` (avoids allies **and caster** for point-origin blasts like Fireball; self-origin e.g. Lightning Bolt still excludes caster).
 
 ### Stored effects — registered but partially mechanical
 
@@ -174,7 +183,7 @@ Engine dispatch: `_execute_turn` in `backend/engine/combat.py`. AI: `SimpleAI` /
 
 ### Frontend replay
 
-Move + attack/save animations; **opportunity attacks** interrupt movement with attack + damage. Bonus actions and most `use_feature` actions are **log-only** on canvas (no dedicated animation).
+Move + attack/save animations; **zoom** (50–200%, redraw-only via `cellSizeRef`); **queued floating labels** (stack above prior popups); **opportunity attacks** interrupt movement (attacker lunge → mover damage while finishing path). `replayCreatureStats.ts` replays HP from `attack`, `spell_cast`, `bonus_action`, `opportunity_attack`, `saving_throw`. Move events log `walk_path` (OA steps) + `path` (smooth display); OA events log `mover_from` / `mover_to`. Bonus actions and most `use_feature` actions are **log-only** on canvas.
 
 ### Not implemented — resource-pool / subsystem actions
 
@@ -365,6 +374,8 @@ Target switching expansion is **done** via threat scoring (PR #11).
 - [x] **Damage roll breakdown in logs** — `format_damage_breakdown`; spell/attack descriptions include `(8d6=28)` style text
 - [x] **Spell save floating labels** — per-target `saving_throw` events; staggered above tokens (initiative-style)
 - [x] **Persistent AoE map overlay** — `zone_created`/`zone_removed` replay in CombatView
+- [x] **Queued floating combat labels** — stack above prior popups at same anchor; snap down when earlier expires (PR #28)
+- [x] **Combat zoom** — percentage steps 50–200%; zoom redraws canvas without restarting turn animations (PR #28)
 - [ ] **Weapon attack floating labels** — verify/polish full `NdS + mod = total` on floating labels (spells improved; weapons may lag)
 - [ ] **Bonus-action / feature canvas animations** — move + attack/save + OA animated; Cunning Action Hide, Channel Divinity, Grapple, etc. mostly log-only
 - [ ] **Run history UI** — `getRunsForEncounter` exists; `initialRunId` unused; no resume/replay from encounter list
@@ -427,14 +438,16 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - 51 unit tests + GitHub Actions CI (4 jobs) + Dependabot
 - DB pinned to `backend/dnd_sim.db`
 - **Project backlog doc** (`todo.md`) + **Cursor agent rules** (`.cursor/rules/dnd-sim.mdc`) — PR #25
-- **Spell architecture overhaul (PR #27):** 75-spell catalogue + DB model, engine rewrite, AoE/LOS targeting, persistent zones (Wall of Fire), per-target save events, ActionPlanner, damage breakdown logs, map zone overlay, 972 tests
+- **Spell architecture overhaul (PR #27):** 75-spell catalogue + DB model, engine rewrite, AoE/LOS targeting, persistent zones (Wall of Fire), per-target save events, ActionPlanner, damage breakdown logs, map zone overlay
+- **Action economy + combat AI/view (PR #28, open):** full action/bonus/reaction loop (Extra Attack, OA, Grapple/Shove/Hide, TWF, Shield, Uncanny Dodge, Sneak Attack, Channel Divinity, etc.); Tactical AI reach/OA/disengage fixes; point-origin AoE self-damage; OA mid-movement replay; reaction log ordering; CombatView zoom/HP/label queue. **1049 passed, 12 xfailed** at time of PR.
 
 ### UI polish (formerly in handoff backlog)
 
-- HP bars on grid tokens and initiative tracker
-- Animated movement (600ms Catmull-Rom spline, move → pause → attack)
+- HP bars on grid tokens and initiative tracker (smooth drain during attack anim; flip above token on bottom rows)
+- Animated movement (600ms Catmull-Rom spline, move → pause → attack; OA segments interrupt path)
 - Initiative roll floating labels
 - Staggered spell save labels + persistent AoE zone overlay (PR #27)
+- Queued floating labels + zoom controls (PR #28)
 
 ---
 
