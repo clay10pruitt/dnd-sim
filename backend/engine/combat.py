@@ -660,6 +660,7 @@ class CombatRunner:
         damage = 0
         damage_rolls_list: list[int] = []
         has_advantage_clean = adv and not dis  # used for Sneak Attack eligibility
+        pending_reaction_log: tuple[str, str, dict] | None = None
 
         if hit:
             dice_count, dice_sides = self._parse_dice(damage_dice)
@@ -702,10 +703,11 @@ class CombatRunner:
                 damage = max(1, damage // 2)
                 dmg_breakdown += ", halved (Uncanny Dodge)"
                 target.reaction_used = True
-                self._log_event(run, round_num, turn_pos, target.id, target.name,
-                                "reaction",
-                                f"{target.name} uses Uncanny Dodge — damage halved to {damage}!",
-                                {"feature": "Uncanny Dodge"})
+                pending_reaction_log = (
+                    "reaction",
+                    f"{target.name} uses Uncanny Dodge — damage halved to {damage}!",
+                    {"feature": "Uncanny Dodge"},
+                )
             elif not target.reaction_used and attack_mode == "melee" and self._has_deflect_attack(target):
                 reduce_roll = self.roller.roll(10)
                 level = getattr(target.raw, "level", 1) or 1
@@ -713,11 +715,12 @@ class CombatRunner:
                 old_damage = damage
                 damage = max(0, damage - reduction)
                 target.reaction_used = True
-                self._log_event(run, round_num, turn_pos, target.id, target.name,
-                                "reaction",
-                                (f"{target.name} uses Deflect Attack — reduces damage by "
-                                 f"{reduction} (1d10[{reduce_roll}]+DEX+lvl): {old_damage}→{damage}."),
-                                {"feature": "Deflect Attack", "reduction": reduction})
+                pending_reaction_log = (
+                    "reaction",
+                    (f"{target.name} uses Deflect Attack — reduces damage by "
+                     f"{reduction} (1d10[{reduce_roll}]+DEX+lvl): {old_damage}→{damage}."),
+                    {"feature": "Deflect Attack", "reduction": reduction},
+                )
 
             target.current_hp -= damage
             result = (f"{note}{actor.name} hits {target.name} with {mode_label} {weapon_name} "
@@ -763,6 +766,11 @@ class CombatRunner:
 
         if conc_pending:
             self._log_concentration_break(run, round_num, turn_pos, conc_pending)
+
+        if pending_reaction_log is not None:
+            event_type, description, details = pending_reaction_log
+            self._log_event(run, round_num, turn_pos, target.id, target.name,
+                            event_type, description, details)
 
         if hit:
             target.last_attacker_id = actor.id

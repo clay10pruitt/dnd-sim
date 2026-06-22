@@ -253,6 +253,16 @@ class TestUncannyDodge:
         runner._apply_attack(runner.run, state, attacker, action, 1, 0)
         assert "reaction" in _events(runner)
 
+    def test_uncanny_dodge_logs_after_attack(self):
+        runner, state, attacker, target = self._setup()
+        action = {"type": "attack", "target_id": target.id,
+                  "attack": {"source": "weapon", "weapon": attacker.raw.equipment[0]}}
+        runner.roller.roll = MagicMock(return_value=10)
+        runner.roller.roll_dice = MagicMock(return_value=[6])
+        runner._apply_attack(runner.run, state, attacker, action, 1, 0)
+        ev_types = _events(runner)
+        assert ev_types.index("attack") < ev_types.index("reaction")
+
 
 # ---------------------------------------------------------------------------
 # Evasion
