@@ -38,36 +38,50 @@ class SimpleAI(BaseAI):
                 if move:
                     actions.append(move)
             actions.append(spell_action)
-            return actions
+            return self._maybe_prepend_disengage_ba(actions, actor, state)
 
         # Move toward target if not already adjacent
+        move = None
         if not grid.adjacent(actor.position, target.position):
             move = self._choose_move(actor, target, state)
             if move:
                 actions.append(move)
 
-        # Attack the target — prefer ranged if we couldn't reach melee range.
-        is_adjacent = grid.adjacent(actor.position, target.position)
-        has_los = grid.has_line_of_sight(actor.position, target.position)
-        if is_adjacent or has_los:
-            attack = _choose_attack(actor, adjacent=is_adjacent)
-            if attack:
+        # Attack only if viable from the post-move position
+        from engine.combat import _attack_viable, _extra_attack_count
+        attack_pos = tuple(move["destination"]) if move else actor.position
+        is_adjacent = grid.adjacent(attack_pos, target.position)
+        attack = _choose_attack(actor, adjacent=is_adjacent)
+        if attack and _attack_viable(attack, attack_pos, target.position, grid):
+            n_attacks = _extra_attack_count(actor) + 1
+            for _ in range(n_attacks):
                 actions.append({
                     "type": "attack",
                     "target_id": target.id,
                     "attack": attack,
                 })
 
-        # Use a bonus action if available
-        ba = _choose_bonus_action(actor)
-        if ba:
+        # TWF off-hand attack before generic bonus actions
+        from engine.combat import _pick_twf_offhand
+        offhand = _pick_twf_offhand(actor)
+        if offhand and is_adjacent:
             actions.append({
                 "type": "bonus_action",
-                "action": ba,
+                "subtype": "off_hand_attack",
                 "target_id": target.id,
+                "weapon": offhand,
             })
+        else:
+            # Use a bonus action if available (skip disengage-only BAs — handled by prepend)
+            ba = _choose_bonus_action(actor, skip_disengage=True)
+            if ba:
+                actions.append({
+                    "type": "bonus_action",
+                    "action": ba,
+                    "target_id": target.id,
+                })
 
-        return actions
+        return self._maybe_prepend_disengage_ba(actions, actor, state)
 
     def _try_damage_spell(
         self,
@@ -149,10 +163,16 @@ def _choose_attack(actor: CreatureState, adjacent: bool = True) -> dict[str, Any
     return {"source": "unarmed"}
 
 
-def _choose_bonus_action(actor: CreatureState) -> dict[str, Any] | None:
+def _choose_bonus_action(actor: CreatureState, *, skip_disengage: bool = False) -> dict[str, Any] | None:
     """Return a usable bonus action, if any."""
     bonus_actions = actor.raw.bonus_actions or []
     for ba in bonus_actions:
+        if skip_disengage:
+            name = ba.get("name", "").lower()
+            if "nimble escape" in name:
+                continue
+            if "cunning action" in name:
+                continue
         if _action_available(ba, actor):
             return ba
     return None

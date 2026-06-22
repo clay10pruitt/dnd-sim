@@ -19,6 +19,15 @@ def is_damage_spell(spell: Spell) -> bool:
     return bool(getattr(spell, "damage_dice", None)) and not getattr(spell, "healing_dice", None)
 
 
+def aoe_excludes_caster(spell: Spell) -> bool:
+    """True when the AoE emanates from the caster (line/cone/sphere at self).
+
+    Point-targeted blasts (Fireball, Flame Strike) use ranged range and can
+    include the caster if they are inside the template.
+    """
+    return getattr(spell, "range_type", None) == "self"
+
+
 def aoe_direction(
     from_pos: tuple[int, int],
     to_pos: tuple[int, int],
@@ -129,6 +138,21 @@ def allies_in_aoe(
     return [c for c in hits if c.id in ally_ids]
 
 
+def placement_hits_caster(
+    state: CombatState,
+    actor: CreatureState,
+    spell: Spell,
+    origin: tuple[int, int],
+    direction: tuple[int, int] | None = None,
+) -> bool:
+    """True when a point-origin damage blast would include the caster's cell."""
+    if aoe_excludes_caster(spell) or not is_damage_spell(spell):
+        return False
+    template = cells_for_spell(state.grid, spell, origin, direction)
+    visible = visible_aoe_cells(state.grid, origin, template)
+    return actor.position in visible
+
+
 def placement_hits_allies(
     state: CombatState,
     actor: CreatureState,
@@ -142,6 +166,20 @@ def placement_hits_allies(
     if not getattr(spell, "aoe_affects_allies", True):
         return False
     return len(allies_in_aoe(state, actor, spell, origin, direction)) > 0
+
+
+def placement_hits_friendlies(
+    state: CombatState,
+    actor: CreatureState,
+    spell: Spell,
+    origin: tuple[int, int],
+    direction: tuple[int, int] | None = None,
+) -> bool:
+    """True when a damage placement would hit allies and/or the caster (AI avoidance)."""
+    return (
+        placement_hits_allies(state, actor, spell, origin, direction)
+        or placement_hits_caster(state, actor, spell, origin, direction)
+    )
 
 
 def _directions_for_placement(
@@ -230,6 +268,10 @@ def gather_aoe_creature_targets(
         is_self = creature.id == actor.id
         is_ally = bool(actor.team and creature.team == actor.team)
         if is_self:
+            if aoe_excludes_caster(spell):
+                continue
+            if is_damage_spell(spell):
+                result.append(creature)
             continue
         if is_ally:
             if not getattr(spell, "aoe_affects_allies", True):
@@ -277,7 +319,7 @@ def find_best_aoe_placement(
 
     for origin in _origin_candidates(state, actor, spell, caster_pos, enemies):
         for direction in _directions_for_placement(spell, caster_pos, origin, must_hit):
-            if avoid_allies and placement_hits_allies(state, actor, spell, origin, direction):
+            if avoid_allies and placement_hits_friendlies(state, actor, spell, origin, direction):
                 continue
             hits = gather_aoe_creature_targets(state, actor, spell, origin, direction)
             hit_ids = {c.id for c in hits}

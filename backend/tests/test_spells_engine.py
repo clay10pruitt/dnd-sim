@@ -419,6 +419,33 @@ class TestAoESpells:
         # enemy3 at distance 10 should be unaffected (radius=4 cells)
         assert enemy3.current_hp == enemy3.max_hp
 
+    def test_fireball_damages_caster_in_blast(self):
+        """Point-origin AoE (Fireball) includes the caster when they are in the radius."""
+        sp = _spell(id=5, name="Fireball", save_ability="dexterity",
+                    damage_dice="8d6", damage_type="fire",
+                    damage_on_save_half=True, aoe_type="sphere", aoe_size_ft=20,
+                    range_type="ranged", range_ft=150,
+                    aoe_affects_allies=True, aoe_affects_enemies=True)
+        raw = make_creature_raw(intelligence=18, proficiency_bonus=3)
+        raw.pc_class = "Wizard"
+        caster = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        enemy = make_creature_state(2, team="monsters", position=(2, 0))
+        state = CombatState(
+            grid=GridMap(20, 20, set(), set()),
+            creatures=[caster, enemy],
+            spells={sp.id: sp},
+        )
+        runner = _make_runner(seed=1)
+        action = {
+            "type": "cast_spell",
+            "spell_id": 5,
+            "target_id": 2,
+            "aoe_origin": [0, 0],
+        }
+        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        assert caster.current_hp < caster.max_hp
+        assert enemy.current_hp < enemy.max_hp
+
     def test_aoe_ally_exclusion(self):
         """Spirit Guardians (aoe_affects_allies=False) should not hit allies."""
         sp = _spell(id=6, name="Spirit Guardians", save_ability="wisdom",
@@ -495,7 +522,7 @@ class TestAoESpells:
         ]
         assert spell_events, "expected a spell_cast event"
         assert ";" not in spell_events[-1].description
-        assert len(save_events) == 2
+        assert len(save_events) == 3  # caster + two enemies in fireball blast
         assert all(e.details.get("save_roll") is not None for e in save_events)
 
     def test_aoe_occluded_by_blocking_object(self):

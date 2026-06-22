@@ -189,7 +189,7 @@ class TestSavingThrowEvents:
         save_events = [e for e in _logged_events(runner) if e.event_type == "saving_throw"]
         assert len(cast_events) == 1
         assert ";" not in cast_events[0].description
-        assert len(save_events) == 2
+        assert len(save_events) == 3  # caster + two enemies in fireball blast
         assert all(e.details.get("source") == "spell_cast" for e in save_events)
 
     def test_single_target_save_logs_cast_and_save(self):

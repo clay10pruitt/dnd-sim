@@ -963,6 +963,7 @@ SPELL_CATALOGUE: list[dict] = [
 # ---------------------------------------------------------------------------
 
 _SNEAK_ATTACK_DICE = {1: "1d6", 5: "3d6", 9: "5d6", 13: "7d6"}
+_SNEAK_ATTACK_COUNT = {1: 1, 5: 3, 9: 5, 13: 7}
 
 _WIZARD_SPELLS: dict[int, list[str]] = {
     1: [
@@ -1064,6 +1065,7 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
     r = _ROGUE_STATS[level]
     c = _CLERIC_STATS[level]
     sneak = _SNEAK_ATTACK_DICE[level]
+    sneak_count = _SNEAK_ATTACK_COUNT[level]
 
     fighter_features: list[dict] = []
     if level >= 1:
@@ -1079,9 +1081,21 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
             "action_type": "action", "uses_per_rest": 1, "current_uses": 0,
         })
     if level >= 5:
+        extra_attack_count = 1
+        if level >= 11:
+            extra_attack_count = 2
+        if level >= 20:
+            extra_attack_count = 3
         fighter_features.append({
             "name": "Extra Attack",
-            "description": "Make two attacks when you take the Attack action.",
+            "description": f"Make {extra_attack_count + 1} attacks when you take the Attack action.",
+            "action_type": "passive",
+            "extra_attacks": extra_attack_count,
+        })
+    if level >= 1:
+        fighter_features.append({
+            "name": "Fighting Style: Dueling",
+            "description": "When wielding a melee weapon in one hand and no other weapon, +2 to damage rolls.",
             "action_type": "passive",
         })
 
@@ -1164,7 +1178,11 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
         saving_throw_proficiencies=["dexterity", "intelligence"],
         skill_proficiencies={"stealth": "expert", "perception": "proficient", "sleight_of_hand": "proficient", "acrobatics": "proficient"},
         reactions=rogue_reactions,
-        bonus_actions=[{"name": "Cunning Action", "description": "Take Dash, Disengage, or Hide as a bonus action."}],
+        bonus_actions=[{
+            "name": "Cunning Action",
+            "description": "Take Dash, Disengage, or Hide as a bonus action.",
+            "subtypes": ["dash", "disengage", "hide"],
+        }],
         senses={}, languages=["Common", "Thieves' Cant"],
         pc_class="Rogue", pc_subclass="Thief", level=level,
         race="Halfling", background="Criminal", alignment="Chaotic Neutral",
@@ -1174,11 +1192,19 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
             {"name": "Dagger", "type": "weapon", "equipped": True, "damage_dice": "1d4", "damage_type": "piercing", "properties": ["finesse", "light", "thrown"]},
             {"name": "Leather Armor", "type": "armor", "equipped": True},
         ],
-        class_features=[{
-            "name": "Sneak Attack",
-            "description": f"Deal {sneak} extra damage once per turn when you have advantage or an ally is adjacent to target.",
-            "action_type": "passive",
-        }],
+        class_features=[
+            {
+                "name": "Sneak Attack",
+                "description": f"Deal {sneak} extra damage once per turn when you have advantage or an ally is adjacent to target.",
+                "action_type": "passive",
+                "sneak_dice": sneak_count,
+            },
+            *([{
+                "name": "Evasion",
+                "description": "When subjected to a DEX save for half damage, succeed = no damage, fail = half.",
+                "action_type": "passive",
+            }] if level >= 7 else []),
+        ],
         inspiration=False, exhaustion_level=0,
     )
 
