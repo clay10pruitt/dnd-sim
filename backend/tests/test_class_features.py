@@ -830,8 +830,8 @@ class TestDurationFeatureGuard:
 
     def test_tactical_ai_does_not_reactivate_rage(self):
         """TacticalAI's direct Rage block must skip Rage when already active."""
-        from engine.ai.tactical import TacticalAI
         from engine.actions.feature import RageAction
+        from engine.ai.tactical import TacticalAI
         from engine.transformations import start_transformation
 
         raw = make_creature_raw(

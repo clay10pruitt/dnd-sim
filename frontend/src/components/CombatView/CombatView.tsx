@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState, useMemo } from 'react';
+import { useRef, useEffect, useLayoutEffect, useState, useMemo } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createRun, getRun, getMap, getCreatures, getSpells } from '../../api/client';
 import type { Encounter, Creature, CombatEvent } from '../../api/types';
@@ -450,7 +450,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const [revealedUpToEventId, setRevealedUpToEventId] = useState(-1);
   const revealedUpToEventIdRef = useRef(-1);
   const markTurnReplaySettledRef = useRef<(settled: boolean) => void>(() => {});
-  markTurnReplaySettledRef.current = setTurnReplaySettled;
 
   const [seed, setSeed] = useState<string>('');
   const [difficulty, setDifficulty] = useState<number>(1);
@@ -530,6 +529,20 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const animTurnKey =
     displayRound != null && displayTurn != null ? `${displayRound}:${displayTurn}` : null;
 
+  const [prevRunId, setPrevRunId] = useState(runId);
+  if (runId !== prevRunId) {
+    setPrevRunId(runId);
+    setRevealedUpToEventId(-1);
+    setTurnReplaySettled(false);
+  }
+
+  const [prevAnimTurnKey, setPrevAnimTurnKey] = useState<string | null>(animTurnKey);
+  if (animTurnKey != null && animTurnKey !== prevAnimTurnKey) {
+    setPrevAnimTurnKey(animTurnKey);
+    setRevealedUpToEventId(-1);
+    setTurnReplaySettled(false);
+  }
+
   useEffect(() => {
     movementCursorRef.current = 0;
     movementCompleteKeyRef.current = null;
@@ -538,8 +551,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     lastAnimTurnKeyRef.current = null;
     replayControllerRef.current = { turnKey: null, inProgress: false };
     revealedUpToEventIdRef.current = -1;
-    setRevealedUpToEventId(-1);
-    setTurnReplaySettled(false);
   }, [runId]);
 
   useEffect(() => {
@@ -551,8 +562,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       lastAnimTurnKeyRef.current = animTurnKey;
       replayControllerRef.current = { turnKey: null, inProgress: false };
       revealedUpToEventIdRef.current = -1;
-      setRevealedUpToEventId(-1);
-      setTurnReplaySettled(false);
     }
   }, [animTurnKey]);
 
@@ -643,23 +652,38 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   }, [creatures, encounter.creature_placements]);
 
   const runRef = useRef(run);
-  runRef.current = run;
   const displayRoundRef = useRef(displayRound);
-  displayRoundRef.current = displayRound;
   const displayTurnRef = useRef(displayTurn);
-  displayTurnRef.current = displayTurn;
   const turnReplaySettledRef = useRef(turnReplaySettled);
-  turnReplaySettledRef.current = turnReplaySettled;
   const creatureStatsRef = useRef(creatureStats);
-  creatureStatsRef.current = creatureStats;
   const turnStartCreatureStatsRef = useRef(turnStartCreatureStats);
-  turnStartCreatureStatsRef.current = turnStartCreatureStats;
   const replayProgressCreatureStatsRef = useRef(replayProgressCreatureStats);
-  replayProgressCreatureStatsRef.current = replayProgressCreatureStats;
   const creatureByPlacementIdRef = useRef(creatureByPlacementId);
-  creatureByPlacementIdRef.current = creatureByPlacementId;
   const creaturePlacementsRef = useRef(encounter.creature_placements);
-  creaturePlacementsRef.current = encounter.creature_placements;
+
+  useLayoutEffect(() => {
+    markTurnReplaySettledRef.current = setTurnReplaySettled;
+    runRef.current = run;
+    displayRoundRef.current = displayRound;
+    displayTurnRef.current = displayTurn;
+    turnReplaySettledRef.current = turnReplaySettled;
+    creatureStatsRef.current = creatureStats;
+    turnStartCreatureStatsRef.current = turnStartCreatureStats;
+    replayProgressCreatureStatsRef.current = replayProgressCreatureStats;
+    creatureByPlacementIdRef.current = creatureByPlacementId;
+    creaturePlacementsRef.current = encounter.creature_placements;
+  }, [
+    setTurnReplaySettled,
+    run,
+    displayRound,
+    displayTurn,
+    turnReplaySettled,
+    creatureStats,
+    turnStartCreatureStats,
+    replayProgressCreatureStats,
+    creatureByPlacementId,
+    encounter.creature_placements,
+  ]);
 
   const runEventCount = run?.events?.length ?? 0;
 

@@ -190,7 +190,7 @@ export function buildCastVisualContext(
   const combatHealing = (evt.details?.healing as number | undefined) ?? 0;
 
   const rawResults = evt.details?.results;
-  let spellTargetResults: SpellTargetResult[] = Array.isArray(rawResults)
+  const spellTargetResults: SpellTargetResult[] = Array.isArray(rawResults)
     ? (rawResults as SpellTargetResult[])
     : combatTargetId != null && (saveRoll != null || combatDamage > 0 || combatHealing > 0)
       ? [
