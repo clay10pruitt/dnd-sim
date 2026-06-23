@@ -239,6 +239,12 @@ class TestHealingSpellEngine:
         action = {"type": "cast_spell", "spell_id": 5, "target_id": 2}
         execute_spell(runner, state, caster, action, 1, 0)
         assert caster.spell_slots["1"]["current"] == 1
+        spell_evt = next(
+            call.args[0]
+            for call in reversed(runner.db.add.call_args_list)
+            if call.args[0].event_type == "spell_cast"
+        )
+        assert spell_evt.details["resource_delta"] == {"spell_slots": {"1": {"current": 1}}}
 
 
 # ---------------------------------------------------------------------------

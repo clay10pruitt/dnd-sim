@@ -199,10 +199,12 @@ class CastSpellAction(Action):
                 return
 
         # 1. Consume spell slot
+        slot_delta: dict[str, dict[str, int]] | None = None
         if spell.level > 0 and actor.spell_slots:
             slot = actor.spell_slots.get(str(spell.level), {})
             if slot.get("current", 0) > 0:
                 slot["current"] -= 1
+                slot_delta = {str(spell.level): {"current": slot["current"]}}
 
         # 2. Handle concentration
         if spell.concentration:
@@ -356,6 +358,8 @@ class CastSpellAction(Action):
             spell, spell_id, target_id, all_results, n_targets,
             total_damage, total_healing, aoe_meta=aoe_meta,
         )
+        if slot_delta:
+            details["resource_delta"] = {"spell_slots": slot_delta}
         ctx.log("spell_cast", desc, details)
 
         if spell.save_ability:
