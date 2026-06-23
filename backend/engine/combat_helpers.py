@@ -121,3 +121,54 @@ def _apply_unarmored_defense(cs: CreatureState) -> None:
     )
     if not wearing_armor:
         cs.ac = 10 + cs.dex_mod + cs.wis_mod
+
+
+def apply_damage_modifiers(
+    target: CreatureState,
+    damage: int,
+    damage_type: str,
+) -> int:
+    """Apply resistance/immunity from template and active transformations."""
+    from engine.transformations import get_damage_resistances
+
+    immunities = getattr(target.raw, "damage_immunities", None) or []
+    if damage_type in immunities:
+        return 0
+    resistances = get_damage_resistances(target)
+    vulnerabilities = getattr(target.raw, "damage_vulnerabilities", None) or []
+    if damage_type in vulnerabilities:
+        return damage * 2
+    if damage_type in resistances:
+        return max(1, damage // 2)
+    return damage
+
+
+def init_creature_resources(cs: CreatureState) -> None:
+    """Initialize pool fields from class template and level."""
+    from engine.class_scaling import (
+        bardic_inspiration_die,
+        bardic_inspiration_uses,
+        ki_points,
+        lay_on_hands_pool,
+    )
+
+    raw = cs.raw
+    level = getattr(raw, "level", 1) or 1
+    pc_class = (getattr(raw, "pc_class", "") or "").lower()
+
+    cs.hp_pools = {}
+    cs.point_pools = {}
+    cs.inspiration_pool = None
+    cs.active_transformations = []
+    cs.roll_modifiers = []
+
+    if pc_class == "paladin":
+        cs.hp_pools["Lay on Hands"] = lay_on_hands_pool(level)
+    if pc_class == "monk":
+        cs.point_pools["Ki"] = ki_points(level)
+    if pc_class == "bard":
+        cha_mod = (getattr(raw, "charisma", 10) - 10) // 2
+        cs.inspiration_pool = {
+            "remaining": bardic_inspiration_uses(cha_mod),
+            "die": bardic_inspiration_die(level),
+        }

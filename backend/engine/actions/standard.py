@@ -12,6 +12,26 @@ from dataclasses import dataclass
 
 from engine.actions.base import Action, ActionContext
 from engine.combat_helpers import _cell_label
+from engine.roll_modifiers import sync_condition_roll_modifiers
+
+
+@dataclass
+class RecklessAttackAction(Action):
+    """Barbarian Reckless Attack: advantage on attacks, enemies have adv against you."""
+
+    def execute(self, ctx: ActionContext) -> None:
+        from engine.roll_modifiers import add_reckless_attack_modifiers
+
+        add_reckless_attack_modifiers(ctx.actor)
+        ctx.log(
+            "reckless_attack",
+            f"{ctx.actor.name} attacks recklessly (advantage on attacks; attacks against have advantage).",
+            {},
+        )
+
+    @classmethod
+    def from_dict(cls, d: dict) -> RecklessAttackAction:
+        return cls()
 
 
 @dataclass
@@ -29,6 +49,7 @@ class DodgeAction(Action):
         )
         actor.action_used = True
         actor.conditions.append("dodging")
+        sync_condition_roll_modifiers(actor, "dodging", True)
 
     @classmethod
     def from_dict(cls, d: dict) -> DodgeAction:

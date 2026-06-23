@@ -7,8 +7,15 @@ from engine.combat_helpers import (
     _cell_label,
     _extra_attack_count,
     _resolve_attack_mode,
+    apply_damage_modifiers,
 )
 from engine.dice import format_damage_breakdown
+from engine.roll_modifiers import (
+    add_reckless_attack_modifiers,
+    format_roll_note,
+    resolve_attack_roll,
+)
+from engine.transformations import get_rage_damage_bonus
 
 
 @dataclass
@@ -67,48 +74,13 @@ class AttackAction(Action):
         weapon_name = runner._attack_name(attack_info)
         mode_label = attack_mode
 
-        # --- Advantage / Disadvantage ---
-        adv = False
-        dis = False
-
-        if any(c in actor.conditions for c in ["blinded", "poisoned", "frightened"]):
-            dis = True
-        if "prone" in actor.conditions:
-            dis = True
-        if "hidden" in actor.conditions:
-            adv = True
-            actor.conditions.remove("hidden")
-
         if self.reckless:
-            adv = True
-            if "reckless_attacking" not in actor.conditions:
-                actor.conditions.append("reckless_attacking")
+            add_reckless_attack_modifiers(actor)
 
-        if any(c in target.conditions for c in ["blinded", "paralyzed", "restrained"]):
-            adv = True
-        if "prone" in target.conditions and attack_mode == "melee":
-            adv = True
-        if "prone" in target.conditions and attack_mode in ("ranged", "thrown"):
-            dis = True
-        if "reckless_attacking" in target.conditions:
-            adv = True
-
-        for eff in target.active_effects:
-            if eff.get("type") == "grant_advantage_attacks_against":
-                adv = True
-
-        if "dodging" in target.conditions:
-            dis = True
-
-        if adv and not dis:
-            d1, d2, roll = runner.roller.roll_advantage()
-            roll_note = f"(advantage: {d1}, {d2})"
-        elif dis and not adv:
-            d1, d2, roll = runner.roller.roll_disadvantage()
-            roll_note = f"(disadvantage: {d1}, {d2})"
-        else:
-            roll = runner.roller.roll(20)
-            roll_note = ""
+        roll_result = resolve_attack_roll(actor, target, attack_mode, runner.roller)
+        roll = roll_result.roll_kept
+        roll_note = format_roll_note(roll_result)
+        has_advantage_clean = roll_result.mode == "advantage"
 
         fumble = roll == 1
         force_crit = "paralyzed" in target.conditions and attack_mode == "melee"
@@ -129,7 +101,6 @@ class AttackAction(Action):
 
         damage = 0
         damage_rolls_list: list[int] = []
-        has_advantage_clean = adv and not dis
         pending_reaction_log: tuple[str, str, dict] | None = None
 
         if hit:
@@ -141,7 +112,8 @@ class AttackAction(Action):
             sneak_expr = ""
             if not actor.sneak_attack_used:
                 sneak_count = runner._get_sneak_attack_dice(
-                    actor, attack_info, has_advantage_clean, dis, state, target
+                    actor, attack_info, has_advantage_clean, roll_result.mode == "disadvantage",
+                    state, target,
                 )
                 if sneak_count > 0:
                     sneak_roll_count = sneak_count * 2 if crit else sneak_count
@@ -150,6 +122,15 @@ class AttackAction(Action):
                     actor.sneak_attack_used = True
 
             damage = max(1, sum(damage_rolls_list) + sum(sneak_rolls) + damage_mod)
+            rage_bonus = 0
+            if (
+                attack_mode == "melee"
+                and attack_info.get("source") != "spell"
+            ):
+                rage_bonus = get_rage_damage_bonus(actor)
+                if rage_bonus > 0:
+                    damage += rage_bonus
+
             note = "CRITICAL HIT! " if crit else ""
             dmg_breakdown = format_damage_breakdown(
                 damage_dice,
@@ -164,6 +145,13 @@ class AttackAction(Action):
                     f" + Sneak Attack {sneak_expr} "
                     f"[{', '.join(str(r) for r in sneak_rolls)}]={sneak_total}"
                 )
+            if rage_bonus > 0:
+                dmg_breakdown += f" + Rage +{rage_bonus}"
+
+            hm_bonus = runner._hunters_mark_bonus(actor, target)
+            if hm_bonus > 0:
+                damage += hm_bonus
+                dmg_breakdown += f" + Hunter's Mark +{hm_bonus}"
 
             if (
                 attack_mode in ("melee", "thrown")
@@ -206,6 +194,7 @@ class AttackAction(Action):
                     {"feature": "Deflect Attack", "reduction": reduction},
                 )
 
+            damage = apply_damage_modifiers(target, damage, damage_type)
             target.current_hp -= damage
             result = (
                 f"{note}{actor.name} hits {target.name} with {mode_label} {weapon_name} "
@@ -231,10 +220,7 @@ class AttackAction(Action):
             )
             conc_pending = None
 
-        ctx.log(
-            "attack",
-            result,
-            {
+        attack_details: dict = {
                 "target_id": target.id,
                 "attack_mode": attack_mode,
                 "attack_bonus": attack_bonus,
@@ -250,7 +236,17 @@ class AttackAction(Action):
                 "damage_modifier": damage_mod,
                 "target_hp": target.current_hp,
                 "target_dead": target.is_dead,
-            },
+                "roll_mode": roll_result.mode,
+                "roll_syntax": roll_result.syntax,
+                "d20_rolls": roll_result.d20_rolls,
+                "roll_kept": roll_result.roll_kept,
+                "advantage_sources": roll_result.advantage_sources,
+                "disadvantage_sources": roll_result.disadvantage_sources,
+            }
+        ctx.log(
+            "attack",
+            result,
+            attack_details,
         )
 
         if conc_pending:
