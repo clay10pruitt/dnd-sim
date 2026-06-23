@@ -131,3 +131,82 @@ export function hpBarColor(ratio: number): string {
   if (ratio > 0.25) return 'bg-yellow-500';
   return 'bg-red-500';
 }
+
+const DAMAGE_EVENT_TYPES = new Set([
+  'attack',
+  'opportunity_attack',
+  'bonus_action',
+  'spell_cast',
+]);
+
+/** Placement IDs that die on this turn — defer map death until the killing moment animates. */
+export function collectDeferredDeathIds(
+  events: CombatEvent[],
+  displayRound: number,
+  displayTurn: number | null,
+): Set<number> {
+  const ids = new Set<number>();
+  if (displayTurn == null) return ids;
+
+  for (const evt of events) {
+    if (evt.round_number !== displayRound || evt.turn_order !== displayTurn) continue;
+
+    if (evt.event_type === 'death' && evt.details?.victim_id != null) {
+      ids.add(evt.details.victim_id as number);
+    }
+
+    if (
+      DAMAGE_EVENT_TYPES.has(evt.event_type) &&
+      evt.details?.target_dead === true &&
+      evt.details?.target_id != null
+    ) {
+      ids.add(evt.details.target_id as number);
+    }
+
+    if (evt.event_type === 'spell_cast' && Array.isArray(evt.details?.results)) {
+      for (const r of evt.details.results as { target_id?: number; target_dead?: boolean }[]) {
+        if (r.target_dead && r.target_id != null) ids.add(r.target_id);
+      }
+    }
+  }
+
+  return ids;
+}
+
+/** Sum hit damage applied to a target on this turn before a specific event id. */
+export function sumTurnDamageBeforeEvent(
+  events: CombatEvent[],
+  displayRound: number,
+  displayTurn: number | null,
+  targetId: number,
+  beforeEventId: number,
+): number {
+  if (displayTurn == null) return 0;
+
+  let total = 0;
+  for (const evt of events) {
+    if (evt.round_number !== displayRound || evt.turn_order !== displayTurn) continue;
+    if (evt.id >= beforeEventId) break;
+
+    if (
+      DAMAGE_EVENT_TYPES.has(evt.event_type) &&
+      evt.details?.target_id === targetId &&
+      evt.details?.hit === true
+    ) {
+      total += (evt.details.damage as number | undefined) ?? 0;
+    }
+
+    if (evt.event_type === 'spell_cast' && Array.isArray(evt.details?.results)) {
+      for (const r of evt.details.results as {
+        target_id?: number;
+        damage?: number;
+      }[]) {
+        if (r.target_id === targetId && r.damage && r.damage > 0) {
+          total += r.damage;
+        }
+      }
+    }
+  }
+
+  return total;
+}

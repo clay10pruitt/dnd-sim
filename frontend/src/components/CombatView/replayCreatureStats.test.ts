@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import type { CombatEvent } from '../../api/types';
+import {
+  collectDeferredDeathIds,
+  shouldApplyReplayEvent,
+  sumTurnDamageBeforeEvent,
+} from './replayCreatureStats';
+
+function evt(
+  id: number,
+  round: number,
+  turn: number | null,
+  type: string,
+  details: Record<string, unknown> = {},
+): CombatEvent {
+  return {
+    id,
+    round_number: round,
+    turn_order: turn,
+    event_type: type,
+    description: '',
+    details,
+  } as CombatEvent;
+}
+
+describe('shouldApplyReplayEvent', () => {
+  it('omits current-turn events when includeCurrentTurn is false', () => {
+    const e = evt(1, 1, 5, 'attack');
+    expect(shouldApplyReplayEvent(e, 1, 5, false)).toBe(false);
+    expect(shouldApplyReplayEvent(e, 1, 5, true)).toBe(true);
+  });
+
+  it('includes prior turns and excludes future turns', () => {
+    expect(shouldApplyReplayEvent(evt(1, 1, 4, 'attack'), 1, 5, false)).toBe(true);
+    expect(shouldApplyReplayEvent(evt(2, 1, 6, 'attack'), 1, 5, false)).toBe(false);
+  });
+});
+
+describe('collectDeferredDeathIds', () => {
+  it('collects victims from death events and killing attacks on the turn', () => {
+    const events = [
+      evt(10, 1, 5, 'attack', { target_id: 13, target_dead: false, hit: true, damage: 14 }),
+      evt(11, 1, 5, 'attack', { target_id: 13, target_dead: true, hit: true, damage: 16 }),
+      evt(12, 1, 5, 'death', { victim_id: 13 }),
+    ];
+    const ids = collectDeferredDeathIds(events, 1, 5);
+    expect([...ids]).toEqual([13]);
+  });
+});
+
+describe('sumTurnDamageBeforeEvent', () => {
+  it('sums earlier attack damage on the same target', () => {
+    const events = [
+      evt(10, 1, 5, 'attack', { target_id: 13, hit: true, damage: 14 }),
+      evt(11, 1, 5, 'attack', { target_id: 13, hit: true, damage: 14 }),
+      evt(12, 1, 5, 'attack', { target_id: 13, hit: true, damage: 16 }),
+    ];
+    expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 11)).toBe(14);
+    expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 12)).toBe(28);
+  });
+});
