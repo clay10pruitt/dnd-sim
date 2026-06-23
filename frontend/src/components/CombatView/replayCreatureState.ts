@@ -161,7 +161,8 @@ export function getResourceRows(
 
   for (const [name, row] of Object.entries(state.classFeatureUses)) {
     if (row.max != null) {
-      rows.push({ label: name, value: `${row.used}/${row.max}` });
+      const remaining = Math.max(0, row.max - row.used);
+      rows.push({ label: name, value: `${remaining}/${row.max}` });
     }
   }
 

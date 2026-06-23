@@ -2234,8 +2234,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   </span>
                 </div>
               )}
-              <div className="flex gap-3 min-h-0 flex-1">
-              <div className="overflow-auto border border-gray-700 rounded flex-1 min-w-0">
+              <div className="flex gap-3 items-start w-fit max-w-full min-h-0">
+              <div className="overflow-auto border border-gray-700 rounded shrink-0 w-fit">
                 <canvas
                   ref={canvasRef}
                   onMouseMove={(ev) => {
