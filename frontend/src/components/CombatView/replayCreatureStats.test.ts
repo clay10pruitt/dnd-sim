@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { CombatEvent, CombatRun } from '../../api/types';
 import {
   collectDeferredDeathIds,
+  damageDrainFraction,
   replayCreatureStats,
   shouldApplyReplayEvent,
   sumTurnDamageBeforeEvent,
+  ATTACK_HIT_FRAME_T,
 } from './replayCreatureStats';
 
 function evt(
@@ -13,6 +15,7 @@ function evt(
   turn: number | null,
   type: string,
   details: Record<string, unknown> = {},
+  actorId?: number,
 ): CombatEvent {
   return {
     id,
@@ -21,6 +24,7 @@ function evt(
     event_type: type,
     description: '',
     details,
+    actor_id: actorId ?? (details.actor_id as number | undefined),
   } as CombatEvent;
 }
 
@@ -106,5 +110,27 @@ describe('sumTurnDamageBeforeEvent', () => {
     ];
     expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 11)).toBe(14);
     expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 12)).toBe(28);
+  });
+
+  it('includes saving_throw damage before a later event', () => {
+    const events = [
+      evt(10, 1, 5, 'spell_cast', { target_id: 13 }),
+      evt(11, 1, 5, 'saving_throw', { damage: 18 }, 13),
+      evt(12, 1, 5, 'saving_throw', { damage: 9 }, 14),
+    ];
+    expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 12)).toBe(18);
+    expect(sumTurnDamageBeforeEvent(events, 1, 5, 14, 12)).toBe(0);
+  });
+});
+
+describe('damageDrainFraction', () => {
+  it('stays at zero until the hit frame', () => {
+    expect(damageDrainFraction(0)).toBe(0);
+    expect(damageDrainFraction(ATTACK_HIT_FRAME_T)).toBe(0);
+    expect(damageDrainFraction(ATTACK_HIT_FRAME_T + 0.001)).toBeGreaterThan(0);
+  });
+
+  it('reaches one at the end of the attack phase', () => {
+    expect(damageDrainFraction(1)).toBe(1);
   });
 });

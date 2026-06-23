@@ -158,6 +158,17 @@ export function hpBarColor(ratio: number): string {
   return 'bg-red-500';
 }
 
+/** Normalized attack-phase time when damage labels and HP drain begin. */
+export const ATTACK_HIT_FRAME_T = 0.25;
+
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t);
+
+/** 0 before the hit frame, then 0–1 eased progress through the remainder of the attack phase. */
+export function damageDrainFraction(phaseT: number): number {
+  if (phaseT <= ATTACK_HIT_FRAME_T) return 0;
+  return easeInOut((phaseT - ATTACK_HIT_FRAME_T) / (1 - ATTACK_HIT_FRAME_T));
+}
+
 const DAMAGE_EVENT_TYPES = new Set([
   'attack',
   'opportunity_attack',
@@ -231,6 +242,10 @@ export function sumTurnDamageBeforeEvent(
           total += r.damage;
         }
       }
+    }
+
+    if (evt.event_type === 'saving_throw' && evt.actor_id === targetId) {
+      total += (evt.details?.damage as number | undefined) ?? 0;
     }
   }
 
