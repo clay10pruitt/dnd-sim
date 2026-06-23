@@ -606,6 +606,18 @@ class TestHideAndSearch:
         assert "hidden" in hider.conditions
         assert hider.action_used
 
+    def test_hide_event_logs_roll_breakdown(self):
+        runner, state, hider, spotter = self._setup()
+        runner.roller.roll = MagicMock(return_value=12)
+        HideAction().execute(_make_ctx(runner, state, hider))
+        hide_evt = runner.db.add.call_args_list[-1].args[0]
+        assert hide_evt.event_type == "hide"
+        assert hide_evt.details["roll"] == 12
+        assert hide_evt.details["skill_modifier"] == 5  # DEX +3, proficient +2
+        assert hide_evt.details["total"] == 17
+        assert hide_evt.details["skill"] == "stealth"
+        assert hide_evt.details["stealth_roll"] == 17
+
     def test_failed_hide_no_condition(self):
         runner, state, hider, spotter = self._setup()
         runner.roller.roll = MagicMock(return_value=1)  # stealth 1+3+2=6 < 10

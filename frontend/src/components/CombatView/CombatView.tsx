@@ -21,9 +21,11 @@ import { InitiativeEntry } from './InitiativeEntry';
 import { getDisplayLevel } from '../../utils/displayLevel';
 import {
   filterVisibleLogEvents,
+  formatD20RollLabel,
   getTurnEvents,
   getTurnReplaySkipAction,
   isMovementPhaseEvent,
+  isStealthCheckEvent,
   movementBlockEndIndex,
   needsAttackAnimation,
   needsBriefPause,
@@ -943,7 +945,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       (combatEventThisTurn?.details?.target_id as number | undefined) ?? null;
     const spellKind: string =
       (spellEventThisTurn?.details?.spell_kind as string | undefined) ?? '';
-    const combatHit: boolean = combatEventThisTurn?.details?.hit === true;
     const combatDamage: number =
       (combatEventThisTurn?.details?.damage as number | undefined) ?? 0;
     const combatHealing: number =

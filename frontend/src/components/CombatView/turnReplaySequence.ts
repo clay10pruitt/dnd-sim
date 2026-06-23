@@ -28,12 +28,32 @@ export function movementBlockEndIndex(turnEvents: CombatEvent[], startIdx: numbe
   return i;
 }
 
-const ATTACK_ANIM_TYPES = new Set(['attack', 'spell_cast', 'bonus_action']);
+const ATTACK_ANIM_TYPES = new Set(['attack', 'spell_cast', 'bonus_action', 'hide']);
+
+export function isStealthCheckEvent(evt: CombatEvent): boolean {
+  if (evt.event_type === 'hide') return true;
+  if (evt.details?.skill === 'stealth') return true;
+  return evt.details?.stealth_roll != null;
+}
+
+export function formatD20RollLabel(modifier: number, total: number): string {
+  const bonusStr = modifier >= 0 ? `+ ${modifier}` : `- ${Math.abs(modifier)}`;
+  return `1d20 ${bonusStr} = ${total}`;
+}
 
 export function needsAttackAnimation(evt: CombatEvent): boolean {
-  if (!ATTACK_ANIM_TYPES.has(evt.event_type)) return false;
-  if (evt.event_type === 'spell_cast' && evt.details?.blocked) return false;
-  return true;
+  if (evt.event_type === 'attack' || evt.event_type === 'opportunity_attack') return true;
+  if (evt.event_type === 'hide') return true;
+  if (evt.event_type === 'spell_cast') {
+    if (evt.details?.blocked) return false;
+    return true;
+  }
+  if (evt.event_type === 'bonus_action') {
+    if (isStealthCheckEvent(evt)) return true;
+    if (evt.details?.roll != null && evt.details?.total != null) return true;
+    return false;
+  }
+  return ATTACK_ANIM_TYPES.has(evt.event_type);
 }
 
 const INSTANT_LOG_TYPES = new Set([

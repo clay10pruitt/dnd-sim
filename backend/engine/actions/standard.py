@@ -251,7 +251,8 @@ class HideAction(Action):
         skill_profs = getattr(actor.raw, "skill_proficiencies", {}) or {}
         if "stealth" in skill_profs:
             stealth_mod += actor.raw.proficiency_bonus
-        stealth_roll = runner.roller.roll(20) + stealth_mod
+        d20_roll = runner.roller.roll(20)
+        stealth_roll = d20_roll + stealth_mod
 
         spotted_by = []
         for enemy in state.living_enemies_of(actor):
@@ -274,7 +275,14 @@ class HideAction(Action):
 
         ctx.log(
             "hide", desc,
-            {"stealth_roll": stealth_roll, "hidden": not bool(spotted_by)},
+            {
+                "stealth_roll": stealth_roll,
+                "roll": d20_roll,
+                "skill_modifier": stealth_mod,
+                "total": stealth_roll,
+                "skill": "stealth",
+                "hidden": not bool(spotted_by),
+            },
         )
         actor.action_used = True
 

@@ -194,6 +194,17 @@ class TestCunningAction:
         CunningAction(choice="hide").execute(_make_ctx(runner, state, actor))
         assert "hidden" in actor.conditions
 
+    def test_cunning_action_hide_logs_roll_breakdown(self):
+        runner, state, actor, target = self._setup()
+        runner.roller.roll = MagicMock(return_value=14)
+        CunningAction(choice="hide").execute(_make_ctx(runner, state, actor))
+        hide_evt = runner.db.add.call_args_list[-1].args[0]
+        assert hide_evt.event_type == "bonus_action"
+        assert hide_evt.details["roll"] == 14
+        assert hide_evt.details["skill"] == "stealth"
+        assert hide_evt.details["total"] == hide_evt.details["stealth_roll"]
+        assert hide_evt.details["total"] == 14 + hide_evt.details["skill_modifier"]
+
 
 # ---------------------------------------------------------------------------
 # Uncanny Dodge
