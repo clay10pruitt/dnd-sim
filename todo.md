@@ -13,6 +13,8 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 
 **Last action-economy / combat-view update:** PR #28 on branch `cursor/combat-ai-oa-and-combat-view-fixes` (Jun 2026). See **Completed (reference)** below.
 
+**Action class hierarchy refactor (in progress, Jun 2026):** `backend/engine/actions/` package — `Action` ABC + `ActionContext`, seven action modules (`move`, `attack`, `spell`, `bonus`, `feature`, `standard`). `_execute_turn` is now a clean dispatch-free loop; AI returns `list[Action]`. Tests updated: `test_action_economy.py` and `test_class_features.py` construct Action objects directly; `test_execute_turn.py` added (42 new integration tests). **1110 passed, 12 xfailed** on `cursor/action-class-hierarchy`.
+
 **Last spell-system update:** PR #27 merged to `main` (Jun 2026). See **Spell system — current state** below.
 
 ---
@@ -38,7 +40,7 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 
 **75 spells** seeded in `backend/seed.py` → `Spell` DB rows. Engine entry point: `_apply_spell` in `backend/engine/combat.py`. Targeting/AoE: `backend/engine/spell_targeting.py`. Tactical cast planning: `backend/engine/ai/planner.py`.
 
-**Test coverage:** `backend/tests/test_spells_coverage.py` (172 parametrized tests) + `test_spells_engine.py`, `test_spell_targeting.py`, `test_persistent_zones.py`, `test_action_economy.py`, `test_class_features.py`. Full suite: **1049 passed, 12 xfailed**.
+**Test coverage:** `backend/tests/test_spells_coverage.py` (172 parametrized tests) + `test_spells_engine.py`, `test_spell_targeting.py`, `test_persistent_zones.py`, `test_action_economy.py`, `test_class_features.py`, `test_execute_turn.py` (new). Full suite: **1110 passed, 12 xfailed** (post action-class-hierarchy refactor on `cursor/action-class-hierarchy`).
 
 ### Implemented end-to-end
 
@@ -123,7 +125,7 @@ Includes **Haste** (double speed + extra action), **Polymorph**, **Hex**, smite 
 
 ## Action economy — current state (Jun 2026)
 
-Engine dispatch: `_execute_turn` in `backend/engine/combat.py`. AI: `SimpleAI` / `TacticalAI` + `ActionPlanner` for move+cast. Tests: `backend/tests/test_action_economy.py`, `test_class_features.py`.
+Engine dispatch: `_execute_turn` in `backend/engine/combat.py` (now a clean `for action in ai.decide_turn(): action.execute(ctx)` loop — Action class hierarchy refactor, Jun 2026). AI: `SimpleAI` / `TacticalAI` + `ActionPlanner` for move+cast. Tests: `backend/tests/test_action_economy.py`, `test_class_features.py`, `test_execute_turn.py`.
 
 ### Standard actions — implemented
 
@@ -440,6 +442,7 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - **Project backlog doc** (`todo.md`) + **Cursor agent rules** (`.cursor/rules/dnd-sim.mdc`) — PR #25
 - **Spell architecture overhaul (PR #27):** 75-spell catalogue + DB model, engine rewrite, AoE/LOS targeting, persistent zones (Wall of Fire), per-target save events, ActionPlanner, damage breakdown logs, map zone overlay
 - **Action economy + combat AI/view (PR #28, open):** full action/bonus/reaction loop (Extra Attack, OA, Grapple/Shove/Hide, TWF, Shield, Uncanny Dodge, Sneak Attack, Channel Divinity, etc.); Tactical AI reach/OA/disengage fixes; point-origin AoE self-damage; OA mid-movement replay; reaction log ordering; CombatView zoom/HP/label queue. **1049 passed, 12 xfailed** at time of PR.
+- **Action class hierarchy refactor (branch `cursor/action-class-hierarchy`):** `backend/engine/actions/` package with `Action` ABC + `ActionContext`; `_execute_turn` is now a dispatch-free `for action in ai.decide_turn(): action.execute(ctx)` loop; all four AI files return `list[Action]`; `combat_helpers.py` extracted for shared utilities; 9 unused `_apply_*` wrappers removed from `combat.py`; `test_execute_turn.py` added with 42 new integration + round-trip tests. **1110 passed, 12 xfailed**.
 
 ### UI polish (formerly in handoff backlog)
 

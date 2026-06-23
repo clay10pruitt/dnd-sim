@@ -1,6 +1,6 @@
 """
 Engine-level spell resolution tests.
-Tests _apply_spell with the new Spell-object-based engine (spell_id format),
+Tests CastSpellAction with the Spell-object-based engine (spell_id format),
 and spell mechanic helpers (save DC, spellcasting mod, AoE geometry).
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from engine.combat import (
     CombatState,
 )
 from engine.grid import GridMap
-from tests.conftest import make_creature_raw, make_creature_state
+from tests.conftest import execute_attack, execute_spell, make_creature_raw, make_creature_state
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -168,7 +168,7 @@ class TestHealingSpellEngine:
         state = _state_with_spell(sp, caster, target)
         runner = _make_runner(seed=10)
         action = {"type": "cast_spell", "spell_id": 5, "target_id": 2}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert target.current_hp > 10
         assert target.current_hp <= 40
 
@@ -181,7 +181,7 @@ class TestHealingSpellEngine:
         state = _state_with_spell(sp, caster, target)
         runner = _make_runner(seed=99)
         action = {"type": "cast_spell", "spell_id": 5, "target_id": 2}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert target.current_hp == 40
 
     def test_healing_skipped_at_full_hp(self):
@@ -193,7 +193,7 @@ class TestHealingSpellEngine:
         state = _state_with_spell(sp, caster, target)
         runner = _make_runner(seed=99)
         action = {"type": "cast_spell", "spell_id": 5, "target_id": 2}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert target.current_hp == 40
         spell_events = [
             call.args[0]
@@ -213,7 +213,7 @@ class TestHealingSpellEngine:
         state = _state_with_spell(sp, caster, ally)
         runner = _make_runner(seed=3)
         action = {"type": "cast_spell", "spell_id": 20, "target_id": 2, "is_bonus_action": True}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert ally.current_hp > 10
 
     def test_healing_rejects_enemy_target(self):
@@ -226,7 +226,7 @@ class TestHealingSpellEngine:
         state = _state_with_spell(sp, caster, enemy)
         runner = _make_runner(seed=3)
         action = {"type": "cast_spell", "spell_id": 20, "target_id": 2, "is_bonus_action": True}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert enemy.current_hp == 10
 
     def test_spell_slot_consumed(self):
@@ -237,7 +237,7 @@ class TestHealingSpellEngine:
         state = _state_with_spell(sp, caster, target)
         runner = _make_runner()
         action = {"type": "cast_spell", "spell_id": 5, "target_id": 2}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert caster.spell_slots["1"]["current"] == 1
 
 
@@ -258,7 +258,7 @@ class TestAttackRollSpells:
         runner = _make_runner(seed=5)
         action = {"type": "cast_spell", "spell_id": 1, "target_id": 2}
         initial_hp = target.current_hp
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         # Either hit or miss — HP should be same or lower, never higher
         assert target.current_hp <= initial_hp
         spell_evt = next(
@@ -290,7 +290,7 @@ class TestAttackRollSpells:
             "target_id": 2,
             "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]},
         }
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        execute_attack(runner, state, actor, action, 1, 0)
         attack_evt = next(
             call.args[0]
             for call in reversed(runner.db.add.call_args_list)
@@ -315,7 +315,7 @@ class TestAttackRollSpells:
             s = _state_with_spell(sp, caster, t)
             r = _make_runner(seed=seed)
             action = {"type": "cast_spell", "spell_id": 2, "target_id": 2}
-            r._apply_spell(r.run, s, caster, action, 1, 0)
+            execute_spell(r, s, caster, action, 1, 0)
             if t.current_hp < t.max_hp:
                 hits += 1
         assert hits == 10  # Paralyzed in melee = always crit (auto-hit)
@@ -338,7 +338,7 @@ class TestSaveSpells:
         runner = _make_runner(seed=1)
         action = {"type": "cast_spell", "spell_id": 3, "target_id": 2}
         initial_hp = target.current_hp
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         # Should always deal some damage (either full or half)
         assert target.current_hp < initial_hp
 
@@ -353,7 +353,7 @@ class TestSaveSpells:
         state = _state_with_spell(sp, caster, target)
         runner = _make_runner(seed=4)
         action = {"type": "cast_spell", "spell_id": 30, "target_id": 2}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         save_evt = next(
             call.args[0]
             for call in reversed(runner.db.add.call_args_list)
@@ -382,7 +382,7 @@ class TestSaveSpells:
             s.creatures[0].spell_slots = {"2": {"current": 1}}
             r = _make_runner(seed=seed)
             action = {"type": "cast_spell", "spell_id": 4, "target_id": 2}
-            r._apply_spell(r.run, s, s.creatures[0], action, 1, 0)
+            execute_spell(r, s, s.creatures[0], action, 1, 0)
             if "paralyzed" in t.conditions:
                 found_condition = True
                 break
@@ -412,7 +412,7 @@ class TestAoESpells:
         )
         runner = _make_runner(seed=1)
         action = {"type": "cast_spell", "spell_id": 5, "target_id": 2}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         # enemy1 and enemy2 should take damage (within 4 cells of anchor at pos 3,0)
         assert enemy1.current_hp < enemy1.max_hp
         assert enemy2.current_hp < enemy2.max_hp
@@ -442,7 +442,7 @@ class TestAoESpells:
             "target_id": 2,
             "aoe_origin": [0, 0],
         }
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert caster.current_hp < caster.max_hp
         assert enemy.current_hp < enemy.max_hp
 
@@ -465,7 +465,7 @@ class TestAoESpells:
         )
         runner = _make_runner(seed=1)
         action = {"type": "cast_spell", "spell_id": 6, "target_id": None}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert ally.current_hp == ally.max_hp  # Ally untouched
 
     def test_self_origin_aoe_does_not_hit_caster(self):
@@ -488,7 +488,7 @@ class TestAoESpells:
         )
         runner = _make_runner(seed=1)
         action = {"type": "cast_spell", "spell_id": 7, "target_id": 2}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert caster.current_hp == 5
         assert enemy.current_hp < enemy.max_hp
 
@@ -511,7 +511,7 @@ class TestAoESpells:
         )
         runner = _make_runner(seed=1)
         action = {"type": "cast_spell", "spell_id": 8, "target_id": 2}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         spell_events = [
             c.args[0] for c in runner.db.add.call_args_list
             if getattr(c.args[0], "event_type", None) == "spell_cast"
@@ -551,7 +551,7 @@ class TestAoESpells:
             "target_id": 2,
             "aoe_origin": [2, 0],
         }
-        runner._apply_spell(runner.run, state, caster, action, 1, 2)
+        execute_spell(runner, state, caster, action, 1, 2)
         assert visible.current_hp < visible.max_hp
         assert behind_wall.current_hp == behind_wall.max_hp
 
@@ -571,7 +571,7 @@ class TestConcentration:
         target = make_creature_state(2, team="monsters")
         state = _state_with_spell(sp, caster, target)
         runner = _make_runner(seed=1)
-        runner._apply_spell(runner.run, state, caster, action={"type": "cast_spell", "spell_id": 10, "target_id": 2}, round_num=1, turn_pos=0)
+        execute_spell(runner, state, caster, {"type": "cast_spell", "spell_id": 10, "target_id": 2}, round_num=1, turn_pos=0)
         assert caster.is_concentrating is True
         assert caster.concentrating_spell_id == 10
 
@@ -609,8 +609,8 @@ class TestConcentration:
         target.raw.constitution = 6
         state = _state_with_spell(sp, caster, target)
         runner = _make_runner(seed=99)
-        runner._apply_spell(
-            runner.run, state, caster,
+        execute_spell(
+            runner, state, caster,
             {"type": "cast_spell", "spell_id": 11, "target_id": 2},
             round_num=1, turn_pos=3,
         )
@@ -643,7 +643,7 @@ class TestBonusActionSpells:
         state = _state_with_spell(sp, caster, target)
         runner = _make_runner(seed=1)
         action = {"type": "cast_spell", "spell_id": 20, "target_id": 2, "is_bonus_action": True}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert caster.bonus_action_used is True
         assert caster.action_used is False  # regular action NOT consumed
         assert target.current_hp > 10
@@ -658,7 +658,7 @@ class TestBonusActionSpells:
         state = _state_with_spell(sp, caster, target)
         runner = _make_runner()
         action = {"type": "cast_spell", "spell_id": 20, "target_id": 2, "is_bonus_action": True}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert target.current_hp == 10  # No healing applied
 
 

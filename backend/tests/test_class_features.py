@@ -16,6 +16,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from engine.actions.attack import AttackAction
+from engine.actions.base import ActionContext
+from engine.actions.bonus import CunningAction
+from engine.actions.feature import ActionSurgeAction, PreserveLifeAction, TurnUndeadAction
 from engine.combat import (
     CombatRunner,
     CombatState,
@@ -46,6 +50,11 @@ def _events(runner: CombatRunner) -> list[str]:
     return [call.args[0].event_type for call in runner.db.add.call_args_list]
 
 
+def _make_ctx(runner: CombatRunner, state, actor, round_num: int = 1, turn_pos: int = 0) -> ActionContext:
+    return ActionContext(run=runner.run, state=state, actor=actor,
+                        round_num=round_num, turn_pos=turn_pos, runner=runner)
+
+
 # ---------------------------------------------------------------------------
 # Sneak Attack
 # ---------------------------------------------------------------------------
@@ -74,9 +83,8 @@ class TestSneakAttack:
         runner = _make_runner(seed=10)
 
         actor.conditions.append("hidden")  # grants advantage + triggers sneak
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         assert actor.sneak_attack_used
         # Sneak attack damage is in addition to weapon damage; target should be hurt
         assert target.current_hp < target.max_hp
@@ -91,9 +99,8 @@ class TestSneakAttack:
         state = CombatState(grid=grid, creatures=[actor, target, ally])
         runner = _make_runner(seed=20)
 
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info={"source": "weapon", "weapon": actor.raw.equipment[0]}).execute(
+            _make_ctx(runner, state, actor))
         assert actor.sneak_attack_used
 
     def test_sneak_attack_no_trigger_without_advantage_or_ally(self):
@@ -105,9 +112,8 @@ class TestSneakAttack:
         state = CombatState(grid=grid, creatures=[actor, target])
         runner = _make_runner(seed=30)
 
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info={"source": "weapon", "weapon": actor.raw.equipment[0]}).execute(
+            _make_ctx(runner, state, actor))
         assert not actor.sneak_attack_used
 
     def test_sneak_attack_not_triggered_on_unarmed_strike(self):
@@ -122,8 +128,7 @@ class TestSneakAttack:
         state = CombatState(grid=grid, creatures=[actor, target, ally])
         runner = _make_runner(seed=40)
 
-        action = {"type": "attack", "target_id": 2, "attack": {"source": "unarmed"}}
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info={"source": "unarmed"}).execute(_make_ctx(runner, state, actor))
         assert not actor.sneak_attack_used
 
     def test_sneak_attack_once_per_turn(self):
@@ -141,13 +146,12 @@ class TestSneakAttack:
         state = CombatState(grid=grid, creatures=[actor, target, ally])
         runner = _make_runner(seed=50)
 
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor_raw.equipment[0]}}
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        attack_info = {"source": "weapon", "weapon": actor_raw.equipment[0]}
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         assert actor.sneak_attack_used
 
         actor.sneak_attack_used = True  # still True
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         # Second attack should NOT trigger sneak again
         assert actor.sneak_attack_used  # still set from first
 
@@ -175,24 +179,18 @@ class TestCunningAction:
     def test_cunning_action_dash(self):
         runner, state, actor, target = self._setup()
         original_movement = actor.movement_remaining
-        action = {"type": "bonus_action", "subtype": "cunning_action",
-                  "choice": "dash", "target_id": None}
-        runner._apply_bonus_action(runner.run, state, actor, action, 1, 0)
+        CunningAction(choice="dash").execute(_make_ctx(runner, state, actor))
         assert actor.movement_remaining == original_movement + actor.speed
 
     def test_cunning_action_disengage(self):
         runner, state, actor, target = self._setup()
-        action = {"type": "bonus_action", "subtype": "cunning_action",
-                  "choice": "disengage", "target_id": None}
-        runner._apply_bonus_action(runner.run, state, actor, action, 1, 0)
+        CunningAction(choice="disengage").execute(_make_ctx(runner, state, actor))
         assert actor.disengaged
 
     def test_cunning_action_hide(self):
         runner, state, actor, target = self._setup()
         runner.roller.roll = MagicMock(return_value=20)  # guaranteed stealth success
-        action = {"type": "bonus_action", "subtype": "cunning_action",
-                  "choice": "hide", "target_id": None}
-        runner._apply_bonus_action(runner.run, state, actor, action, 1, 0)
+        CunningAction(choice="hide").execute(_make_ctx(runner, state, actor))
         assert "hidden" in actor.conditions
 
 
@@ -217,11 +215,10 @@ class TestUncannyDodge:
 
     def test_uncanny_dodge_halves_damage(self):
         runner, state, attacker, target = self._setup()
-        action = {"type": "attack", "target_id": target.id,
-                  "attack": {"source": "weapon", "weapon": attacker.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": attacker.raw.equipment[0]}
         runner.roller.roll = MagicMock(return_value=10)  # hits, damage rolls follow
         runner.roller.roll_dice = MagicMock(return_value=[8])  # 8 weapon dmg
-        runner._apply_attack(runner.run, state, attacker, action, 1, 0)
+        AttackAction(target_id=target.id, attack_info=attack_info).execute(_make_ctx(runner, state, attacker))
         # Damage = max(1, 8 + str_mod=2) = 10, halved by Uncanny Dodge = 5
         str_mod = (attacker.raw.strength - 10) // 2  # (14-10)//2 = 2
         full_damage = max(1, 8 + str_mod)
@@ -230,29 +227,26 @@ class TestUncannyDodge:
 
     def test_uncanny_dodge_marks_reaction_used(self):
         runner, state, attacker, target = self._setup()
-        action = {"type": "attack", "target_id": target.id,
-                  "attack": {"source": "weapon", "weapon": attacker.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": attacker.raw.equipment[0]}
         runner.roller.roll = MagicMock(return_value=10)
         runner.roller.roll_dice = MagicMock(return_value=[6])
-        runner._apply_attack(runner.run, state, attacker, action, 1, 0)
+        AttackAction(target_id=target.id, attack_info=attack_info).execute(_make_ctx(runner, state, attacker))
         assert target.reaction_used
 
     def test_uncanny_dodge_logs_reaction(self):
         runner, state, attacker, target = self._setup()
-        action = {"type": "attack", "target_id": target.id,
-                  "attack": {"source": "weapon", "weapon": attacker.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": attacker.raw.equipment[0]}
         runner.roller.roll = MagicMock(return_value=10)
         runner.roller.roll_dice = MagicMock(return_value=[6])
-        runner._apply_attack(runner.run, state, attacker, action, 1, 0)
+        AttackAction(target_id=target.id, attack_info=attack_info).execute(_make_ctx(runner, state, attacker))
         assert "reaction" in _events(runner)
 
     def test_uncanny_dodge_logs_after_attack(self):
         runner, state, attacker, target = self._setup()
-        action = {"type": "attack", "target_id": target.id,
-                  "attack": {"source": "weapon", "weapon": attacker.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": attacker.raw.equipment[0]}
         runner.roller.roll = MagicMock(return_value=10)
         runner.roller.roll_dice = MagicMock(return_value=[6])
-        runner._apply_attack(runner.run, state, attacker, action, 1, 0)
+        AttackAction(target_id=target.id, attack_info=attack_info).execute(_make_ctx(runner, state, attacker))
         ev_types = _events(runner)
         assert ev_types.index("attack") < ev_types.index("reaction")
 
@@ -344,11 +338,10 @@ class TestDivineSmite:
 
     def test_divine_smite_adds_radiant_damage(self):
         runner, state, actor, target = self._setup()
-        action = {"type": "attack", "target_id": target.id,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
         runner.roller.roll = MagicMock(return_value=10)  # hits
         runner.roller.roll_dice = MagicMock(side_effect=[[6], [4, 3]])  # weapon 6, smite [4,3]=7
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=target.id, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         # Total damage: 6 + str_mod + smite
         # smite used L1 slot: 2d8 = 7
         str_mod = (18 - 10) // 2  # +4
@@ -358,30 +351,27 @@ class TestDivineSmite:
 
     def test_divine_smite_consumes_spell_slot(self):
         runner, state, actor, target = self._setup()
-        action = {"type": "attack", "target_id": target.id,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
         runner.roller.roll = MagicMock(return_value=10)
         runner.roller.roll_dice = MagicMock(side_effect=[[4], [3, 3]])
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=target.id, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         assert actor.spell_slots["1"]["current"] == 1  # consumed one L1 slot
 
     def test_divine_smite_logs_event(self):
         runner, state, actor, target = self._setup()
-        action = {"type": "attack", "target_id": target.id,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
         runner.roller.roll = MagicMock(return_value=10)
         runner.roller.roll_dice = MagicMock(side_effect=[[4], [2, 3]])
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=target.id, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         assert "divine_smite" in _events(runner)
 
     def test_divine_smite_not_used_without_slots(self):
         runner, state, actor, target = self._setup()
         actor.spell_slots = {"1": {"max": 3, "current": 0}}
-        action = {"type": "attack", "target_id": target.id,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
         runner.roller.roll = MagicMock(return_value=10)
         runner.roller.roll_dice = MagicMock(return_value=[4])
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=target.id, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         assert "divine_smite" not in _events(runner)
 
 
@@ -453,30 +443,27 @@ class TestDeflectAttack:
 
     def test_deflect_reduces_damage(self):
         runner, state, attacker, monk = self._setup()
-        action = {"type": "attack", "target_id": monk.id,
-                  "attack": {"source": "weapon", "weapon": attacker.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": attacker.raw.equipment[0]}
         # attack roll 10 (hits AC 1), damage 8, deflect 1d10=5+DEX+lvl=5+3+5=13 → damage=max(0,8-13)=0
         runner.roller.roll = MagicMock(side_effect=[10, 5])  # attack roll 10, deflect 1d10=5
         runner.roller.roll_dice = MagicMock(return_value=[8])  # weapon damage 8
-        runner._apply_attack(runner.run, state, attacker, action, 1, 0)
+        AttackAction(target_id=monk.id, attack_info=attack_info).execute(_make_ctx(runner, state, attacker))
         assert monk.reaction_used
 
     def test_deflect_marks_reaction_used(self):
         runner, state, attacker, monk = self._setup()
-        action = {"type": "attack", "target_id": monk.id,
-                  "attack": {"source": "weapon", "weapon": attacker.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": attacker.raw.equipment[0]}
         runner.roller.roll = MagicMock(side_effect=[10, 3])
         runner.roller.roll_dice = MagicMock(return_value=[6])
-        runner._apply_attack(runner.run, state, attacker, action, 1, 0)
+        AttackAction(target_id=monk.id, attack_info=attack_info).execute(_make_ctx(runner, state, attacker))
         assert monk.reaction_used
 
     def test_deflect_logs_reaction_event(self):
         runner, state, attacker, monk = self._setup()
-        action = {"type": "attack", "target_id": monk.id,
-                  "attack": {"source": "weapon", "weapon": attacker.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": attacker.raw.equipment[0]}
         runner.roller.roll = MagicMock(side_effect=[10, 3])
         runner.roller.roll_dice = MagicMock(return_value=[6])
-        runner._apply_attack(runner.run, state, attacker, action, 1, 0)
+        AttackAction(target_id=monk.id, attack_info=attack_info).execute(_make_ctx(runner, state, attacker))
         assert "reaction" in _events(runner)
 
 
@@ -498,13 +485,13 @@ class TestChannelDivinity:
     def test_turn_undead_applies_turned_on_fail(self):
         runner, state, cleric, undead = self._setup_turn_undead()
         runner.roller.roll = MagicMock(return_value=1)  # guaranteed fail
-        runner._apply_turn_undead(runner.run, state, cleric, 1, 0)
+        TurnUndeadAction(feature={}).execute(_make_ctx(runner, state, cleric))
         assert "turned" in undead.conditions
 
     def test_turn_undead_no_condition_on_save(self):
         runner, state, cleric, undead = self._setup_turn_undead()
         runner.roller.roll = MagicMock(return_value=20)  # guaranteed pass
-        runner._apply_turn_undead(runner.run, state, cleric, 1, 0)
+        TurnUndeadAction(feature={}).execute(_make_ctx(runner, state, cleric))
         assert "turned" not in undead.conditions
 
     def test_preserve_life_heals_low_hp_allies(self):
@@ -516,6 +503,112 @@ class TestChannelDivinity:
         state = CombatState(grid=grid, creatures=[cleric, ally])
         runner = _make_runner(seed=1)
 
-        runner._apply_preserve_life(runner.run, state, cleric, 1, 0)
+        PreserveLifeAction(feature={}).execute(_make_ctx(runner, state, cleric))
         # Pool = 5 * 5 = 25 HP. Ally needs max(0, 20-10)=10 to reach half HP (20)
         assert ally.current_hp == 20  # healed up to half max
+
+
+# ---------------------------------------------------------------------------
+# Group 4 — UseFeatureAction contract
+# ---------------------------------------------------------------------------
+
+class TestUseFeatureAction:
+    """Verify resource-pool semantics live in UseFeatureAction, not just the AI."""
+
+    def _make_feature(self, feature_name: str, uses_per_rest: int = 1):
+        """Return a minimal ActionSurgeAction-like feature for pool testing."""
+        from engine.actions.feature import ActionSurgeAction
+        feat = ActionSurgeAction(feature={"name": feature_name, "uses_per_rest": uses_per_rest})
+        # Override uses_per_rest to the requested value via direct assignment
+        feat.uses_per_rest = uses_per_rest
+        return feat
+
+    def _setup(self):
+        grid = GridMap(width=10, height=10, blocked=set(), difficult=set())
+        raw = make_creature_raw(
+            strength=16, proficiency_bonus=2,
+            equipment=[{"name": "Sword", "type": "weapon", "equipped": True,
+                        "damage_dice": "1d8", "damage_type": "slashing"}],
+            class_features=[
+                {"name": "Action Surge", "action_type": "active",
+                 "uses_per_rest": 1, "grants": "extra_action"},
+            ],
+        )
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        run = MagicMock()
+        run.id = 1
+        run.seed = 1
+        run.difficulty = 2
+        runner = CombatRunner(db=MagicMock(), run=run)
+        runner.db.add = MagicMock()
+        state = CombatState(grid=grid, creatures=[actor])
+        return runner, state, actor
+
+    def test_execute_increments_class_feature_uses(self):
+        runner, state, actor = self._setup()
+        feat = self._make_feature("Action Surge")
+        assert actor.class_feature_uses is None or actor.class_feature_uses.get("Action Surge", 0) == 0
+        ctx = _make_ctx(runner, state, actor)
+        feat.execute(ctx)
+        assert actor.class_feature_uses.get("Action Surge", 0) == 1
+
+    def test_execute_noop_when_pool_exhausted(self):
+        runner, state, actor = self._setup()
+        actor.class_feature_uses = {"Action Surge": 1}
+        feat = self._make_feature("Action Surge", uses_per_rest=1)
+        # action_used should not change (action surge resets it, but we start with True)
+        actor.action_used = True
+        feat.execute(_make_ctx(runner, state, actor))
+        assert actor.action_used  # still True — execute was a no-op
+
+    def test_action_surge_resets_action_budget(self):
+        runner, state, actor = self._setup()
+        from engine.actions.feature import ActionSurgeAction
+        actor.action_used = True
+        actor.attacks_this_action = 2
+        feature = {"name": "Action Surge", "uses_per_rest": 1}
+        ActionSurgeAction(feature=feature).execute(_make_ctx(runner, state, actor))
+        assert not actor.action_used
+        assert actor.attacks_this_action == 0
+
+    def test_action_surge_combo_attack_surge_attack(self):
+        """Fighter attack → Action Surge → second attack: all three resolve."""
+        grid = GridMap(width=10, height=10, blocked=set(), difficult=set())
+        raw = make_creature_raw(
+            strength=16, proficiency_bonus=2,
+            equipment=[{"name": "Sword", "type": "weapon", "equipped": True,
+                        "damage_dice": "1d8", "damage_type": "slashing"}],
+            class_features=[
+                {"name": "Action Surge", "action_type": "active", "uses_per_rest": 1,
+                 "grants": "extra_action"},
+            ],
+        )
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        target = make_creature_state(2, team="monsters", position=(1, 0), max_hp=200, current_hp=200)
+        target.ac = 1  # always hit
+        run = MagicMock()
+        run.id = 1
+        run.seed = 42
+        run.difficulty = 2
+        runner = CombatRunner(db=MagicMock(), run=run)
+        runner.db.add = MagicMock()
+        state = CombatState(grid=grid, creatures=[actor, target])
+        from engine.actions.feature import ActionSurgeAction
+
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
+        ctx = _make_ctx(runner, state, actor)
+        # First attack — sets action_used
+        AttackAction(target_id=2, attack_info=attack_info).execute(ctx)
+        assert actor.action_used
+        hp_after_first = target.current_hp
+        assert hp_after_first < 200  # first attack landed
+
+        # Action Surge — resets action budget
+        surge_feature = {"name": "Action Surge", "uses_per_rest": 1}
+        ActionSurgeAction(feature=surge_feature).execute(ctx)
+        assert not actor.action_used
+
+        # Second attack — possible after surge
+        hp_before_second = target.current_hp
+        AttackAction(target_id=2, attack_info=attack_info).execute(ctx)
+        assert target.current_hp < hp_before_second  # second attack also landed

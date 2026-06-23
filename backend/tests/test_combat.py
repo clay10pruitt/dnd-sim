@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 
 from engine.combat import CombatRunner, CombatState, _cell_label, _resolve_attack_mode
 from engine.grid import GridMap
-from tests.conftest import make_creature_state
+from tests.conftest import execute_attack, execute_spell, make_creature_state
 
 
 def _make_runner(seed: int = 42) -> CombatRunner:
@@ -104,7 +104,7 @@ class TestApplySpell:
             "spell": {"name": "Cure Wounds", "level": 1, "healing_dice": "1d8+4"},
             "target_id": 2,
         }
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert target.current_hp > 10
         assert target.current_hp <= 40
         assert caster.spell_slots["1"]["current"] == 0
@@ -119,7 +119,7 @@ class TestApplySpell:
             "spell": {"name": "Cure Wounds", "level": 1, "healing_dice": "1d8+4"},
             "target_id": 2,
         }
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
         assert target.current_hp == 40
 
 
@@ -142,6 +142,6 @@ class TestDodge:
             "attack": {"source": "unarmed"},
             "target_id": 2,
         }
-        runner._apply_attack(runner.run, state, attacker, action, 1, 0)
+        execute_attack(runner, state, attacker, action, 1, 0)
         event = runner.db.add.call_args[0][0]
         assert "disadvantage" in event.description

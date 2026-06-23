@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 from engine.combat import CombatRunner, CombatState, CreatureState
 from engine.grid import GridMap
 from seed import SPELL_CATALOGUE
-from tests.conftest import make_creature_raw, make_creature_state
+from tests.conftest import execute_spell, make_creature_raw, make_creature_state
 
 PERSISTENT_AOE_EFFECT_TYPES = {
     "aoe_damage_on_enter_or_start",
@@ -163,13 +163,16 @@ def cast_spell(
     seed: int = 1,
 ) -> None:
     runner.roller = make_runner(seed).roller
-    action = {
-        "type": "cast_spell",
-        "spell_id": spell.id,
-        "target_id": target_id,
-        "is_bonus_action": is_bonus_action,
-    }
-    runner._apply_spell(runner.run, state, caster, action, round_num=1, turn_pos=0)
+    execute_spell(
+        runner, state, caster,
+        {
+            "type": "cast_spell",
+            "spell_id": spell.id,
+            "target_id": target_id,
+            "is_bonus_action": is_bonus_action,
+        },
+        round_num=1, turn_pos=0,
+    )
 
 
 def adjacent_target_position(

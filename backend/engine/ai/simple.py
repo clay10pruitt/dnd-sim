@@ -11,25 +11,32 @@ from engine.ai.base import BaseAI
 from engine.spell_targeting import can_cast_spell_at
 
 if TYPE_CHECKING:
+    from engine.actions.base import Action
     from engine.combat import CombatState, CreatureState
 
 
 class SimpleAI(BaseAI):
     def decide_turn(
         self,
-        actor: CreatureState,
-        state: CombatState,
-    ) -> list[dict[str, Any]]:
-        actions: list[dict[str, Any]] = []
+        actor: "CreatureState",
+        state: "CombatState",
+    ) -> "list[Action]":
+        from engine.actions import action_from_dict
+        from engine.actions.attack import AttackAction
+        from engine.actions.bonus import GenericBonusAction, OffHandAttackAction
+        from engine.actions.move import MoveAction
+        from engine.actions.standard import SkipAction
+        from engine.combat_helpers import _attack_viable, _extra_attack_count, _pick_twf_offhand
 
         if not state.living_enemies_of(actor):
-            return [{"type": "skip"}]
+            return [SkipAction()]
 
         target = self._refresh_target(actor, state)
         if target is None:
-            return [{"type": "skip"}]
+            return [SkipAction()]
 
         grid = state.grid
+        actions: list[Any] = []
 
         spell_action = self._try_damage_spell(actor, target, state)
         if spell_action:
@@ -41,55 +48,42 @@ class SimpleAI(BaseAI):
             return self._maybe_prepend_disengage_ba(actions, actor, state)
 
         # Move toward target if not already adjacent
-        move = None
+        move: MoveAction | None = None
         if not grid.adjacent(actor.position, target.position):
             move = self._choose_move(actor, target, state)
             if move:
                 actions.append(move)
 
         # Attack only if viable from the post-move position
-        from engine.combat import _attack_viable, _extra_attack_count
-        attack_pos = tuple(move["destination"]) if move else actor.position
+        attack_pos = move.destination if move else actor.position
         is_adjacent = grid.adjacent(attack_pos, target.position)
         attack = _choose_attack(actor, adjacent=is_adjacent)
         if attack and _attack_viable(attack, attack_pos, target.position, grid):
             n_attacks = _extra_attack_count(actor) + 1
             for _ in range(n_attacks):
-                actions.append({
-                    "type": "attack",
-                    "target_id": target.id,
-                    "attack": attack,
-                })
+                actions.append(AttackAction(target_id=target.id, attack_info=attack))
 
         # TWF off-hand attack before generic bonus actions
-        from engine.combat import _pick_twf_offhand
         offhand = _pick_twf_offhand(actor)
         if offhand and is_adjacent:
-            actions.append({
-                "type": "bonus_action",
-                "subtype": "off_hand_attack",
-                "target_id": target.id,
-                "weapon": offhand,
-            })
+            actions.append(OffHandAttackAction(target_id=target.id, weapon=offhand))
         else:
             # Use a bonus action if available (skip disengage-only BAs — handled by prepend)
             ba = _choose_bonus_action(actor, skip_disengage=True)
             if ba:
-                actions.append({
-                    "type": "bonus_action",
-                    "action": ba,
-                    "target_id": target.id,
-                })
+                actions.append(GenericBonusAction(action=ba, target_id=target.id))
 
         return self._maybe_prepend_disengage_ba(actions, actor, state)
 
     def _try_damage_spell(
         self,
-        actor: CreatureState,
-        target: CreatureState,
-        state: CombatState,
-    ) -> dict[str, Any] | None:
+        actor: "CreatureState",
+        target: "CreatureState",
+        state: "CombatState",
+    ) -> "Any | None":
         """Cast the highest-level damage spell with clear line of sight."""
+        from engine.actions.spell import CastSpellAction
+
         if actor.action_used:
             return None
         spell_list = actor.raw.spell_list or []
@@ -109,14 +103,14 @@ class SimpleAI(BaseAI):
             return None
 
         best_id, best_sp = max(candidates, key=lambda item: item[1].level)
-        action: dict[str, Any] = {
+        action_dict: dict[str, Any] = {
             "type": "cast_spell",
             "spell_id": best_id,
             "target_id": target.id,
         }
-        if not can_cast_spell_at(state, actor, best_sp, target.id, action):
+        if not can_cast_spell_at(state, actor, best_sp, target.id, action_dict):
             return None
-        return action
+        return CastSpellAction(spell_id=best_id, target_id=target.id)
 
 
 def _choose_attack(actor: CreatureState, adjacent: bool = True) -> dict[str, Any] | None:

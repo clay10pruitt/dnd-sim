@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from engine.combat import CombatRunner, CombatState
 from engine.grid import GridMap
 from seed import SPELL_CATALOGUE
+from tests.conftest import execute_move, execute_spell
 from tests.spell_test_helpers import catalogue_to_spell, make_caster, make_runner, make_target
 
 
@@ -38,7 +39,7 @@ def _cast_wall(
         "aoe_origin": list(origin),
         "aoe_direction": list(direction),
     }
-    runner._apply_spell(runner.run, state, caster, action, round_num=1, turn_pos=0)
+    execute_spell(runner, state, caster, action, round_num=1, turn_pos=0)
 
 
 class TestWallOfFireZones:
@@ -109,8 +110,8 @@ class TestWallOfFireZones:
         victim.movement_remaining = float(victim.speed)
         victim.zone_damage_this_turn = set()
         before = victim.current_hp
-        runner._apply_move(
-            runner.run, state, victim,
+        execute_move(
+            runner, state, victim,
             {"destination": [5, 0], "cost": 2.0},
             round_num=2, turn_pos=0,
         )
@@ -118,14 +119,14 @@ class TestWallOfFireZones:
         assert after_first < before
 
         victim.movement_remaining = float(victim.speed)
-        runner._apply_move(
-            runner.run, state, victim,
+        execute_move(
+            runner, state, victim,
             {"destination": [3, 5], "cost": 2.0},
             round_num=2, turn_pos=0,
         )
         victim.movement_remaining = float(victim.speed)
-        runner._apply_move(
-            runner.run, state, victim,
+        execute_move(
+            runner, state, victim,
             {"destination": [5, 0], "cost": 2.0},
             round_num=2, turn_pos=0,
         )
@@ -183,7 +184,7 @@ class TestSavingThrowEvents:
         from engine.dice import SeededRoller
         runner.roller = SeededRoller(1)
         action = {"type": "cast_spell", "spell_id": spell.id, "target_id": 2}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
 
         cast_events = [e for e in _logged_events(runner) if e.event_type == "spell_cast"]
         save_events = [e for e in _logged_events(runner) if e.event_type == "saving_throw"]
@@ -214,7 +215,7 @@ class TestSavingThrowEvents:
         from engine.dice import SeededRoller
         runner.roller = SeededRoller(4)
         action = {"type": "cast_spell", "spell_id": spell.id, "target_id": target.id}
-        runner._apply_spell(runner.run, state, caster, action, 1, 0)
+        execute_spell(runner, state, caster, action, 1, 0)
 
         save_events = [e for e in _logged_events(runner) if e.event_type == "saving_throw"]
         assert len(save_events) == 1

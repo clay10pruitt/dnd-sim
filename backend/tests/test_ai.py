@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+from engine.actions.move import MoveAction
+from engine.actions.spell import CastSpellAction
 from engine.ai.simple import SimpleAI, _action_available, _choose_attack
 from engine.ai.tactical import TacticalAI, _is_flanking_cell
 from engine.combat import CombatState
@@ -127,7 +129,8 @@ class TestTacticalAI:
         ai = TacticalAI()
         result = ai._try_damage_spell(actor, target, state)
         assert result is not None
-        assert result[0]["spell_id"] == 3  # Fireball is highest level
+        assert isinstance(result[0], CastSpellAction)
+        assert result[0].spell_id == 3  # Fireball is highest level
 
     def test_try_heal_targets_most_wounded_ally(self):
         cure_spell = SimpleNamespace(
@@ -150,7 +153,8 @@ class TestTacticalAI:
         ai = TacticalAI()
         heal = ai._try_heal(actor, [ally_ok, ally_bad], state)
         assert heal is not None
-        assert heal["target_id"] == ally_bad.id
+        assert isinstance(heal, CastSpellAction)
+        assert heal.target_id == ally_bad.id
 
     def test_multiattack_count_from_trait(self):
         raw = make_creature_raw(traits=[
@@ -210,10 +214,10 @@ class TestLOSPlanning:
             spells={1: ray, 3: fireball},
         )
         actions = TacticalAI().decide_turn(actor, state)
-        casts = [a for a in actions if a.get("type") == "cast_spell"]
+        casts = [a for a in actions if isinstance(a, CastSpellAction)]
         assert casts
-        assert casts[0]["spell_id"] == 3
-        assert all("blocked" not in str(a) for a in actions)
+        assert casts[0].spell_id == 3
+        assert all(not getattr(a, "blocked", False) for a in actions)
 
     def test_tactical_sets_intent_when_los_requires_multiple_turns(self):
         ray = SimpleNamespace(
@@ -234,8 +238,8 @@ class TestLOSPlanning:
             spells={1: ray},
         )
         actions = TacticalAI().decide_turn(actor, state)
-        assert not any(a.get("type") == "cast_spell" for a in actions)
-        assert any(a.get("type") == "move" for a in actions)
+        assert not any(isinstance(a, CastSpellAction) for a in actions)
+        assert any(isinstance(a, MoveAction) for a in actions)
         assert actor.ai_intent is not None
         assert actor.ai_intent["spell_id"] == 1
 
@@ -258,8 +262,8 @@ class TestLOSPlanning:
             spells={1: ray},
         )
         actions = TacticalAI().decide_turn(actor, state)
-        assert actions[0]["type"] == "move"
-        assert any(a.get("type") == "cast_spell" for a in actions)
+        assert isinstance(actions[0], MoveAction)
+        assert any(isinstance(a, CastSpellAction) for a in actions)
 
     def test_simple_skips_blocked_spell(self):
         ray = SimpleNamespace(
