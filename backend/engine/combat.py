@@ -1245,8 +1245,18 @@ class CombatRunner:
             run, round_num, turn_pos, info["target_id"], name,
             "concentration_break",
             f"{name}'s concentration is broken! (CON save {con_roll} vs DC {dc}).",
-            {"dc": dc, "roll": con_roll},
+            {"dc": dc, "roll": con_roll, "conditions_removed": ["concentrating"]},
         )
+
+    @staticmethod
+    def _add_concentrating_condition(actor: CreatureState) -> None:
+        if "concentrating" not in actor.conditions:
+            actor.conditions.append("concentrating")
+
+    @staticmethod
+    def _remove_concentrating_condition(actor: CreatureState) -> None:
+        if "concentrating" in actor.conditions:
+            actor.conditions.remove("concentrating")
 
     def _break_concentration(
         self,
@@ -1259,6 +1269,7 @@ class CombatRunner:
         """End the actor's concentration and remove sourced conditions/effects."""
         actor.is_concentrating = False
         actor.concentrating_spell_id = None
+        self._remove_concentrating_condition(actor)
 
         # Remove concentration-based effects from all creatures
         for creature in state.creatures:

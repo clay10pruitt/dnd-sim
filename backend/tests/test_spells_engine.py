@@ -580,12 +580,17 @@ class TestConcentration:
         execute_spell(runner, state, caster, {"type": "cast_spell", "spell_id": 10, "target_id": 2}, round_num=1, turn_pos=0)
         assert caster.is_concentrating is True
         assert caster.concentrating_spell_id == 10
+        assert "concentrating" in caster.conditions
+        events = [c.args[0] for c in runner.db.add.call_args_list]
+        spell_events = [e for e in events if e.event_type == "spell_cast"]
+        assert spell_events[0].details.get("conditions_added") == ["concentrating"]
 
     def test_break_concentration_clears_conditions(self):
         sp = _spell(id=10, name="Hold Person", concentration=True, duration_rounds=-1)
         caster = make_creature_state(1, team="heroes")
         caster.is_concentrating = True
         caster.concentrating_spell_id = 10
+        caster.conditions.append("concentrating")
         target = make_creature_state(2, team="monsters")
         target.conditions.append("paralyzed")
         target.active_effects.append({
@@ -600,7 +605,20 @@ class TestConcentration:
         runner = _make_runner()
         runner._break_concentration(state, caster)
         assert not caster.is_concentrating
+        assert "concentrating" not in caster.conditions
         assert "paralyzed" not in target.conditions
+
+    def test_concentration_break_removes_concentrating_condition(self):
+        runner = _make_runner()
+        runner._log_concentration_break(
+            runner.run,
+            round_num=1,
+            turn_pos=0,
+            info={"target_id": 1, "target_name": "Wizard", "dc": 10, "roll": 5},
+        )
+        events = [c.args[0] for c in runner.db.add.call_args_list]
+        conc = next(e for e in events if e.event_type == "concentration_break")
+        assert conc.details.get("conditions_removed") == ["concentrating"]
 
     def test_concentration_break_logged_after_spell_cast(self):
         sp = _spell(

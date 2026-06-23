@@ -75,13 +75,18 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
     }
     if target_obj and (damage_dice or healing_dice):
         spell_details["target_hp"] = target_obj.current_hp
+    if spell_dict.get("concentration"):
+        if actor.is_concentrating:
+            runner._break_concentration(state, actor, ctx.run, ctx.round_num, ctx.turn_pos)
+        actor.is_concentrating = True
+        runner._add_concentrating_condition(actor)
+        spell_details["conditions_added"] = ["concentrating"]
     ctx.log("spell_cast", desc, spell_details)
 
     if is_bonus:
         actor.bonus_action_used = True
     else:
         actor.action_used = True
-    actor.is_concentrating = spell_dict.get("concentration", False)
 
     if damage_dice and target_obj and target_obj.is_dead:
         ctx.log(
@@ -212,6 +217,7 @@ class CastSpellAction(Action):
                 runner._break_concentration(state, actor, run, round_num, turn_pos)
             actor.is_concentrating = True
             actor.concentrating_spell_id = spell_id
+            runner._add_concentrating_condition(actor)
 
         # 3. Gather targets — pass gather_dict without computed direction so that
         # _gather_spell_targets can apply the all-directions sweep for self-origin AoEs.
@@ -360,6 +366,8 @@ class CastSpellAction(Action):
         )
         if slot_delta:
             details["resource_delta"] = {"spell_slots": slot_delta}
+        if spell.concentration:
+            details["conditions_added"] = ["concentrating"]
         ctx.log("spell_cast", desc, details)
 
         if spell.save_ability:

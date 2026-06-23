@@ -554,6 +554,7 @@ class HuntersMarkAction(BonusAction):
 
         actor.is_concentrating = True
         actor.concentrating_spell_id = None
+        ctx.runner._add_concentrating_condition(actor)
         target.active_effects.append({
             "type": "hunters_mark",
             "source_actor_id": actor.id,
@@ -571,5 +572,9 @@ class HuntersMarkAction(BonusAction):
         ctx.log(
             "bonus_action",
             f"{actor.name} casts Hunter's Mark on {target.name}.",
-            {"bonus_action": "Hunter's Mark", "target_id": target.id},
+            {
+                "bonus_action": "Hunter's Mark",
+                "target_id": target.id,
+                "conditions_added": ["concentrating"],
+            },
         )
