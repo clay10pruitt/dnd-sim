@@ -469,11 +469,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     displayRound != null && displayTurn != null ? `${displayRound}:${displayTurn}` : null;
 
   useEffect(() => {
-    if (run?.seed != null) setSeed(String(run.seed));
-    if (run?.difficulty != null) setDifficulty(run.difficulty);
-  }, [run?.id, run?.seed, run?.difficulty]);
-
-  useEffect(() => {
     movementCursorRef.current = 0;
     movementCompleteKeyRef.current = null;
     attackAnimCompleteKeyRef.current = null;

@@ -62,7 +62,7 @@ def _attack_viable(
     return False
 
 
-def _extra_attack_count(actor: "CreatureState") -> int:
+def _extra_attack_count(actor: CreatureState) -> int:
     """Return the number of EXTRA attacks per Attack action (0 = 1 total, 1 = 2 total, …).
 
     PCs:      read ``extra_attacks`` from the highest "Extra Attack" passive class feature.
@@ -86,7 +86,7 @@ def _extra_attack_count(actor: "CreatureState") -> int:
     return 0
 
 
-def _pick_twf_offhand(actor: "CreatureState") -> dict | None:
+def _pick_twf_offhand(actor: CreatureState) -> dict | None:
     """Return the off-hand light melee weapon if Two-Weapon Fighting is possible."""
     if actor.creature_type != "pc":
         return None
@@ -103,7 +103,7 @@ def _pick_twf_offhand(actor: "CreatureState") -> dict | None:
     return weapons[1] if len(weapons) >= 2 else None
 
 
-def _apply_unarmored_defense(cs: "CreatureState") -> None:
+def _apply_unarmored_defense(cs: CreatureState) -> None:
     """Apply Monk Unarmored Defense passive AC override if applicable."""
     if cs.creature_type != "pc":
         return

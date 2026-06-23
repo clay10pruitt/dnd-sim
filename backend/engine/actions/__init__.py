@@ -4,10 +4,8 @@ engine.actions — polymorphic Action class hierarchy.
 Each concrete class carries its own data and implements execute(ctx).
 Import from here to avoid knowing internal module layout.
 """
-from engine.actions.base import Action, ActionContext  # noqa: F401 (re-export)
-from engine.actions.move import MoveAction
 from engine.actions.attack import AttackAction
-from engine.actions.spell import CastSpellAction
+from engine.actions.base import Action, ActionContext  # noqa: F401 (re-export)
 from engine.actions.bonus import (
     BonusAction,
     CunningAction,
@@ -23,6 +21,8 @@ from engine.actions.feature import (
     TurnUndeadAction,
     UseFeatureAction,
 )
+from engine.actions.move import MoveAction
+from engine.actions.spell import CastSpellAction
 from engine.actions.standard import (
     DashAction,
     DisengageAction,
@@ -33,6 +33,7 @@ from engine.actions.standard import (
     ShoveAction,
     SkipAction,
 )
+
 
 def action_from_dict(d: dict) -> "Action":
     """Convert a legacy action dict (as returned by the old AI layer) to an Action object.

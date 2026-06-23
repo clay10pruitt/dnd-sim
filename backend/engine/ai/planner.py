@@ -1,7 +1,7 @@
 """LOS-aware action planning for tactical combat AI."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from engine.ai.simple import _choose_attack
@@ -25,7 +25,7 @@ DELAY_PENALTY = 3.0
 
 @dataclass
 class ActionPlan:
-    actions: "list[Action]"
+    actions: list[Action]
     score: float
     intent: dict | None = None
 
@@ -229,13 +229,13 @@ class ActionPlanner:
 
     def _build_cast_action(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
+        actor: CreatureState,
+        state: CombatState,
         spell_id: int,
         spell: Any,
         target_id: int | None,
-        target: "CreatureState | None",
-    ) -> "Any":
+        target: CreatureState | None,
+    ) -> Any:
         from engine.actions.spell import CastSpellAction
 
         aoe_origin: tuple[int, int] | None = None
@@ -254,7 +254,7 @@ class ActionPlanner:
         )
 
     @staticmethod
-    def _cast_action_to_dict(cast_action: "Any") -> dict[str, Any]:
+    def _cast_action_to_dict(cast_action: Any) -> dict[str, Any]:
         """Convert a CastSpellAction to the dict format expected by can_cast_spell_at."""
         d: dict[str, Any] = {
             "type": "cast_spell",
@@ -269,11 +269,11 @@ class ActionPlanner:
 
     def _aoe_positioning_move(
         self,
-        actor: "CreatureState",
+        actor: CreatureState,
         spell: Any,
-        target: "CreatureState",
-        state: "CombatState",
-    ) -> "Any | None":
+        target: CreatureState,
+        state: CombatState,
+    ) -> Any | None:
         if not (
             spell.aoe_type
             and is_damage_spell(spell)
@@ -285,10 +285,10 @@ class ActionPlanner:
 
     def _move_to(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
+        actor: CreatureState,
+        state: CombatState,
         destination: tuple[int, int],
-    ) -> "Any | None":
+    ) -> Any | None:
         from engine.actions.move import MoveAction
 
         grid = state.grid
@@ -300,10 +300,10 @@ class ActionPlanner:
 
     def _step_toward(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
+        actor: CreatureState,
+        state: CombatState,
         goal: tuple[int, int],
-    ) -> "Any | None":
+    ) -> Any | None:
         grid = state.grid
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         path = grid.find_path(actor.position, goal, occupied=occupied)

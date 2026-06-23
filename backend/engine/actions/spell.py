@@ -1,17 +1,16 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from engine.actions.base import Action, ActionContext
 from engine.spell_targeting import (
     cells_for_spell,
+    has_spell_los,
     spell_direction_from_action,
     spell_origin_from_action,
     visible_aoe_cells,
-    has_spell_los,
     within_spell_range,
-    AOE_DIRECTIONS,
 )
 
 if TYPE_CHECKING:
@@ -391,7 +390,7 @@ class CastSpellAction(Action):
             actor.action_used = True
 
     @classmethod
-    def from_dict(cls, d: dict) -> "CastSpellAction":
+    def from_dict(cls, d: dict) -> CastSpellAction:
         aoe_origin = d.get("aoe_origin")
         aoe_direction = d.get("aoe_direction")
         return cls(

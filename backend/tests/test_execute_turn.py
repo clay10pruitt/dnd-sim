@@ -40,7 +40,6 @@ from engine.combat import CombatRunner, CombatState
 from engine.grid import GridMap
 from tests.conftest import make_creature_raw, make_creature_state
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

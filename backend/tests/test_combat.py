@@ -1,7 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from engine.combat import CombatRunner, CombatState, _cell_label, _resolve_attack_mode
+from engine.combat import CombatRunner, CombatState
+from engine.combat_helpers import _cell_label, _resolve_attack_mode
 from engine.grid import GridMap
 from tests.conftest import execute_attack, execute_spell, make_creature_state
 

@@ -17,23 +17,14 @@ from sqlalchemy.orm import Session
 
 from engine.combat_helpers import (
     _apply_unarmored_defense,
-    _attack_viable,
-    _cell_label,
-    _extra_attack_count,
-    _pick_twf_offhand,
-    _resolve_attack_mode,
 )
 from engine.dice import SeededRoller, format_damage_breakdown
 from engine.grid import GridMap
 from engine.spell_targeting import (
     AOE_DIRECTIONS,
-    cells_for_spell,
     gather_aoe_creature_targets,
-    has_spell_los,
     spell_direction_from_action,
     spell_origin_from_action,
-    visible_aoe_cells,
-    within_spell_range,
 )
 from models.creature import Creature
 from models.encounter import CombatEvent, CombatRun, Encounter, EncounterCreature

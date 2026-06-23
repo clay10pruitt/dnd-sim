@@ -276,7 +276,7 @@ class AttackAction(Action):
             actor.action_used = True
 
     @classmethod
-    def from_dict(cls, d: dict) -> "AttackAction":
+    def from_dict(cls, d: dict) -> AttackAction:
         return cls(
             target_id=d["target_id"],
             attack_info=d.get("attack", {}),

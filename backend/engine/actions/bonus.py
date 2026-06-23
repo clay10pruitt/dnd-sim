@@ -30,7 +30,7 @@ class BonusAction(Action):
     def _apply(self, ctx: ActionContext) -> None: ...
 
     @classmethod
-    def from_dict(cls, d: dict) -> "BonusAction":
+    def from_dict(cls, d: dict) -> BonusAction:
         """Factory — dispatch on subtype string."""
         subtype = d.get("subtype", "")
         if subtype == "off_hand_attack":

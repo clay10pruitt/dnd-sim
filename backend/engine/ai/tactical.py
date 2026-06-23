@@ -64,9 +64,9 @@ class TacticalAI(BaseAI):
 
     def decide_turn(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
-    ) -> "list[Any]":
+        actor: CreatureState,
+        state: CombatState,
+    ) -> list[Any]:
         from engine.actions.attack import AttackAction
         from engine.actions.bonus import GenericBonusAction, OffHandAttackAction
         from engine.actions.standard import SkipAction
@@ -193,12 +193,12 @@ class TacticalAI(BaseAI):
 
     def _apply_plan(
         self,
-        actor: "CreatureState",
-        target: "CreatureState",
-        state: "CombatState",
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
         plan: Any,
         survivability: float,
-    ) -> "list[Any]":
+    ) -> list[Any]:
         from engine.actions.spell import CastSpellAction
 
         actions = list(plan.actions)
@@ -215,10 +215,10 @@ class TacticalAI(BaseAI):
 
     def _try_heal(
         self,
-        actor: "CreatureState",
-        allies: "list[CreatureState]",
-        state: "CombatState",
-    ) -> "Any | None":
+        actor: CreatureState,
+        allies: list[CreatureState],
+        state: CombatState,
+    ) -> Any | None:
         """Cast a healing spell on the most wounded ally (below 50% HP)."""
         spell_ids = self._usable_spell_ids(actor, state)
         if not spell_ids:
@@ -262,10 +262,10 @@ class TacticalAI(BaseAI):
 
     def _try_control_spell(
         self,
-        actor: "CreatureState",
-        enemies: "list[CreatureState]",
-        state: "CombatState",
-    ) -> "list[Any] | None":
+        actor: CreatureState,
+        enemies: list[CreatureState],
+        state: CombatState,
+    ) -> list[Any] | None:
         """Cast an AoE control spell when 2+ enemies would be caught in the AoE."""
         if len(enemies) < 2:
             return None
@@ -296,10 +296,10 @@ class TacticalAI(BaseAI):
 
     def _try_damage_spell(
         self,
-        actor: "CreatureState",
-        target: "CreatureState",
-        state: "CombatState",
-    ) -> "list[Any] | None":
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+    ) -> list[Any] | None:
         """Cast the highest-level available damage spell at the threat target.
 
         Prefers AoE spells when 2+ enemies would be caught.
@@ -369,10 +369,10 @@ class TacticalAI(BaseAI):
 
     def _try_bonus_action_spell(
         self,
-        actor: "CreatureState",
-        target: "CreatureState",
-        state: "CombatState",
-    ) -> "Any | None":
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+    ) -> Any | None:
         """Try to use a bonus-action spell (Healing Word, Spiritual Weapon, Misty Step)."""
         if actor.bonus_action_used:
             return None
@@ -462,11 +462,11 @@ class TacticalAI(BaseAI):
 
     def _try_aoe_positioning_move(
         self,
-        actor: "CreatureState",
+        actor: CreatureState,
         spell: Any,
-        target: "CreatureState",
-        state: "CombatState",
-    ) -> "Any | None":
+        target: CreatureState,
+        state: CombatState,
+    ) -> Any | None:
         """Move before a self-origin damage AoE when standing still would clip allies."""
         if find_best_aoe_placement(state, actor, spell, [target], avoid_allies=True):
             return None
@@ -498,8 +498,8 @@ class TacticalAI(BaseAI):
 
     def _try_class_feature(
         self,
-        actor: "CreatureState",
-    ) -> "list[Any] | None":
+        actor: CreatureState,
+    ) -> list[Any] | None:
         """Use a triggered class feature such as Action Surge."""
         from engine.actions.feature import ActionSurgeAction
 
@@ -514,10 +514,10 @@ class TacticalAI(BaseAI):
 
     def _try_cunning_action(
         self,
-        actor: "CreatureState",
-        target: "CreatureState",
-        state: "CombatState",
-    ) -> "Any | None":
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+    ) -> Any | None:
         """Rogue Cunning Action: Hide when useful, Dash to close — never waste Disengage."""
         from engine.actions.bonus import CunningAction
 
@@ -611,10 +611,10 @@ class TacticalAI(BaseAI):
 
     def _try_flee(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
-        enemies: "list[CreatureState]",
-    ) -> "list[Any] | None":
+        actor: CreatureState,
+        state: CombatState,
+        enemies: list[CreatureState],
+    ) -> list[Any] | None:
         from engine.actions.move import MoveAction
         from engine.actions.standard import DisengageAction
 

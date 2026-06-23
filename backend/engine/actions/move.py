@@ -62,7 +62,7 @@ class MoveAction(Action):
         runner._check_zone_enter_on_move(run, state, actor, old_pos, dest, round_num, turn_pos)
 
     @classmethod
-    def from_dict(cls, d: dict) -> "MoveAction":
+    def from_dict(cls, d: dict) -> MoveAction:
         return cls(
             destination=tuple(d["destination"]),
             cost=d.get("cost", 1.0),

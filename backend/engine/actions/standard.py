@@ -8,7 +8,7 @@ that still passes raw action dicts.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from engine.actions.base import Action, ActionContext
 from engine.combat_helpers import _cell_label
@@ -31,7 +31,7 @@ class DodgeAction(Action):
         actor.conditions.append("dodging")
 
     @classmethod
-    def from_dict(cls, d: dict) -> "DodgeAction":
+    def from_dict(cls, d: dict) -> DodgeAction:
         return cls()
 
 
@@ -53,7 +53,7 @@ class DashAction(Action):
         actor.action_used = True
 
     @classmethod
-    def from_dict(cls, d: dict) -> "DashAction":
+    def from_dict(cls, d: dict) -> DashAction:
         return cls()
 
 
@@ -74,7 +74,7 @@ class DisengageAction(Action):
         actor.action_used = True
 
     @classmethod
-    def from_dict(cls, d: dict) -> "DisengageAction":
+    def from_dict(cls, d: dict) -> DisengageAction:
         return cls()
 
 
@@ -92,9 +92,6 @@ class GrappleAction(Action):
 
         state = ctx.state
         runner = ctx.runner
-        run = ctx.run
-        round_num = ctx.round_num
-        turn_pos = ctx.turn_pos
 
         target = state.get_by_id(self.target_id)
         if target is None or target.is_dead:
@@ -131,7 +128,7 @@ class GrappleAction(Action):
         actor.action_used = True
 
     @classmethod
-    def from_dict(cls, d: dict) -> "GrappleAction":
+    def from_dict(cls, d: dict) -> GrappleAction:
         return cls(target_id=d.get("target_id", 0))
 
 
@@ -149,9 +146,6 @@ class ShoveAction(Action):
 
         state = ctx.state
         runner = ctx.runner
-        run = ctx.run
-        round_num = ctx.round_num
-        turn_pos = ctx.turn_pos
 
         target = state.get_by_id(self.target_id)
         if target is None or target.is_dead:
@@ -213,7 +207,7 @@ class ShoveAction(Action):
         actor.action_used = True
 
     @classmethod
-    def from_dict(cls, d: dict) -> "ShoveAction":
+    def from_dict(cls, d: dict) -> ShoveAction:
         return cls(
             target_id=d.get("target_id", 0),
             shove_type=d.get("shove_type", "prone"),
@@ -264,7 +258,7 @@ class HideAction(Action):
         actor.action_used = True
 
     @classmethod
-    def from_dict(cls, d: dict) -> "HideAction":
+    def from_dict(cls, d: dict) -> HideAction:
         return cls()
 
 
@@ -310,7 +304,7 @@ class SearchAction(Action):
         actor.action_used = True
 
     @classmethod
-    def from_dict(cls, d: dict) -> "SearchAction":
+    def from_dict(cls, d: dict) -> SearchAction:
         return cls()
 
 
@@ -322,5 +316,5 @@ class SkipAction(Action):
         ctx.log("skip", f"{ctx.actor.name} takes no action.", {})
 
     @classmethod
-    def from_dict(cls, d: dict) -> "SkipAction":
+    def from_dict(cls, d: dict) -> SkipAction:
         return cls()

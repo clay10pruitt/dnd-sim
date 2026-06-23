@@ -43,7 +43,7 @@ class UseFeatureAction(Action):
     def _apply(self, ctx: ActionContext) -> None: ...
 
     @classmethod
-    def from_dict(cls, d: dict) -> "UseFeatureAction":
+    def from_dict(cls, d: dict) -> UseFeatureAction:
         """Factory — dispatch on grants value."""
         feature = d.get("feature", {})
         grants = d.get("grants")

@@ -30,9 +30,9 @@ class BaseAI(ABC):
     @abstractmethod
     def decide_turn(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
-    ) -> "list[Action]":
+        actor: CreatureState,
+        state: CombatState,
+    ) -> list[Action]:
         """
         Given the current actor and full combat state, return an ordered list
         of Action objects to execute this turn.
@@ -183,7 +183,7 @@ class BaseAI(ABC):
         return False
 
     @staticmethod
-    def _try_disengage_ba(actor: "CreatureState") -> "Any":
+    def _try_disengage_ba(actor: CreatureState) -> Any:
         """Return a bonus-action disengage Action if the creature has Nimble Escape or Cunning Action."""
         from engine.actions.bonus import CunningAction, DisengageBAAction
         from engine.ai.simple import _action_available
@@ -200,10 +200,10 @@ class BaseAI(ABC):
 
     def _maybe_prepend_disengage_ba(
         self,
-        actions: "list[Any]",
-        actor: "CreatureState",
-        state: "CombatState",
-    ) -> "list[Any]":
+        actions: list[Any],
+        actor: CreatureState,
+        state: CombatState,
+    ) -> list[Any]:
         """Prepend a disengage BA before the first move that would provoke opportunity attacks."""
         from engine.actions.move import MoveAction
 

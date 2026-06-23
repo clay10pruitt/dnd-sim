@@ -18,10 +18,9 @@ if TYPE_CHECKING:
 class SimpleAI(BaseAI):
     def decide_turn(
         self,
-        actor: "CreatureState",
-        state: "CombatState",
-    ) -> "list[Action]":
-        from engine.actions import action_from_dict
+        actor: CreatureState,
+        state: CombatState,
+    ) -> list[Action]:
         from engine.actions.attack import AttackAction
         from engine.actions.bonus import GenericBonusAction, OffHandAttackAction
         from engine.actions.move import MoveAction
@@ -77,10 +76,10 @@ class SimpleAI(BaseAI):
 
     def _try_damage_spell(
         self,
-        actor: "CreatureState",
-        target: "CreatureState",
-        state: "CombatState",
-    ) -> "Any | None":
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+    ) -> Any | None:
         """Cast the highest-level damage spell with clear line of sight."""
         from engine.actions.spell import CastSpellAction
 

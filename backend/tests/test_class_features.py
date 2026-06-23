@@ -517,7 +517,6 @@ class TestUseFeatureAction:
 
     def _make_feature(self, feature_name: str, uses_per_rest: int = 1):
         """Return a minimal ActionSurgeAction-like feature for pool testing."""
-        from engine.actions.feature import ActionSurgeAction
         feat = ActionSurgeAction(feature={"name": feature_name, "uses_per_rest": uses_per_rest})
         # Override uses_per_rest to the requested value via direct assignment
         feat.uses_per_rest = uses_per_rest
@@ -563,7 +562,6 @@ class TestUseFeatureAction:
 
     def test_action_surge_resets_action_budget(self):
         runner, state, actor = self._setup()
-        from engine.actions.feature import ActionSurgeAction
         actor.action_used = True
         actor.attacks_this_action = 2
         feature = {"name": "Action Surge", "uses_per_rest": 1}
@@ -593,7 +591,6 @@ class TestUseFeatureAction:
         runner = CombatRunner(db=MagicMock(), run=run)
         runner.db.add = MagicMock()
         state = CombatState(grid=grid, creatures=[actor, target])
-        from engine.actions.feature import ActionSurgeAction
 
         attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
         ctx = _make_ctx(runner, state, actor)

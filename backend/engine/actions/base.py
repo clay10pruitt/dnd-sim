@@ -23,12 +23,12 @@ class ActionContext:
     to the runner for shared services (dice roller, logging, damage helpers).
     """
 
-    run: "CombatRun"
-    state: "CombatState"
-    actor: "CreatureState"
+    run: CombatRun
+    state: CombatState
+    actor: CreatureState
     round_num: int
     turn_pos: int
-    runner: "CombatRunner"
+    runner: CombatRunner
 
     def log(
         self,
@@ -68,7 +68,7 @@ class Action(ABC):
         ...
 
     @classmethod
-    def from_dict(cls, d: dict) -> "Action":
+    def from_dict(cls, d: dict) -> Action:
         """
         Backward-compat factory.  Each concrete subclass overrides this to
         reconstruct itself from the old dict representation used by tests and

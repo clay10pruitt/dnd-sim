@@ -31,9 +31,8 @@ from engine.actions.standard import (
 from engine.combat import (
     CombatRunner,
     CombatState,
-    _extra_attack_count,
-    _pick_twf_offhand,
 )
+from engine.combat_helpers import _extra_attack_count, _pick_twf_offhand
 from engine.grid import GridMap
 from tests.conftest import make_creature_raw, make_creature_state
 
@@ -748,7 +747,6 @@ class TestBonusActionGuard:
         assert actor.bonus_action_used
 
     def test_second_bonus_action_is_noop(self):
-        from engine.actions.bonus import CunningAction
         runner, state, actor, target = self._setup()
         offhand = _pick_twf_offhand(actor)
         # First bonus action fires
