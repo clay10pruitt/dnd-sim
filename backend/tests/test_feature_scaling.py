@@ -73,6 +73,9 @@ def test_channel_divinity_uses(level, uses):
     assert ChannelDivinity.max_uses(level) == uses
 
 
-@pytest.mark.parametrize("level,count", [(1, 1), (5, 3), (9, 5), (13, 7)])
+@pytest.mark.parametrize(
+    "level,count",
+    [(1, 1), (2, 1), (3, 2), (4, 2), (5, 3), (7, 4), (9, 5), (11, 6), (13, 7), (20, 10)],
+)
 def test_sneak_attack_count(level, count):
     assert SneakAttack.dice_count(level) == count

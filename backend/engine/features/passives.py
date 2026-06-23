@@ -30,13 +30,8 @@ class BarbarianExtraAttack:
 class SneakAttack:
     @staticmethod
     def dice_count(level: int) -> int:
-        if level >= 13:
-            return 7
-        if level >= 9:
-            return 5
-        if level >= 5:
-            return 3
-        return 1
+        """PHB 2024: 1d6 at level 1, +1d6 every two rogue levels (10d6 at 20)."""
+        return max(1, (level + 1) // 2)
 
     @staticmethod
     def dice_string(level: int) -> str:

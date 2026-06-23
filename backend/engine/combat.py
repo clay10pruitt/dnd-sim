@@ -666,7 +666,7 @@ class CombatRunner:
             if has_disadvantage and not has_advantage:
                 return 0
 
-            return int(f.get("sneak_dice", SneakAttack.dice_count(pc_level(actor))))
+            return SneakAttack.dice_count(pc_level(actor))
         return 0  # no Sneak Attack feature found
 
     # ------------------------------------------------------------------
