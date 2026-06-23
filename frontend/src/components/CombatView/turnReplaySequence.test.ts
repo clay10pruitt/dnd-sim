@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { CombatEvent } from '../../api/types';
 import {
+  buildCastVisualContext,
   filterVisibleLogEvents,
   formatD20RollLabel,
+  getSaveEventsForCast,
   getTurnEvents,
+  getTurnReplayEffectAction,
   getTurnReplaySkipAction,
   isStealthCheckEvent,
   movementBlockEndIndex,
@@ -16,6 +19,7 @@ function evt(
   round: number,
   turn: number | null,
   type: string,
+  details: Record<string, unknown> = {},
 ): CombatEvent {
   return {
     id,
@@ -23,7 +27,7 @@ function evt(
     turn_order: turn,
     event_type: type,
     description: '',
-    details: {},
+    details,
   } as CombatEvent;
 }
 
@@ -80,6 +84,32 @@ describe('movementBlockEndIndex', () => {
   });
 });
 
+describe('getTurnReplayEffectAction', () => {
+  it('syncs without restart while replay is in progress for the same turn', () => {
+    expect(
+      getTurnReplayEffectAction('1:3', false, { turnKey: '1:3', inProgress: true }),
+    ).toBe('sync_only');
+  });
+
+  it('starts replay for a new turn', () => {
+    expect(
+      getTurnReplayEffectAction('1:4', false, { turnKey: '1:3', inProgress: false }),
+    ).toBe('start');
+  });
+
+  it('redraws idle when settled without restarting', () => {
+    expect(
+      getTurnReplayEffectAction('1:3', true, { turnKey: '1:3', inProgress: false }),
+    ).toBe('redraw_idle');
+  });
+
+  it('starts replay when settled flag is stale for another turn key', () => {
+    expect(
+      getTurnReplayEffectAction('1:4', true, { turnKey: '1:3', inProgress: false }),
+    ).toBe('start');
+  });
+});
+
 describe('getTurnReplaySkipAction', () => {
   it('redraws idle once settled instead of restarting', () => {
     expect(getTurnReplaySkipAction('1:5', true)).toBe('redraw_idle');
@@ -88,6 +118,42 @@ describe('getTurnReplaySkipAction', () => {
   it('restarts while the turn is still animating', () => {
     expect(getTurnReplaySkipAction('1:5', false)).toBe('restart');
     expect(getTurnReplaySkipAction(null, false)).toBe('restart');
+  });
+});
+
+describe('getSaveEventsForCast', () => {
+  it('returns saves until the next animated action', () => {
+    const turnEvents = [
+      evt(1, 1, 1, 'spell_cast', { spell_kind: 'save' }),
+      evt(2, 1, 1, 'saving_throw'),
+      evt(3, 1, 1, 'saving_throw'),
+      evt(4, 1, 1, 'spell_cast', { spell_kind: 'teleport' }),
+      evt(5, 1, 1, 'move'),
+    ];
+    expect(getSaveEventsForCast(turnEvents, 0).map((e) => e.id)).toEqual([2, 3]);
+    expect(getSaveEventsForCast(turnEvents, 3).map((e) => e.id)).toEqual([]);
+  });
+});
+
+describe('buildCastVisualContext', () => {
+  it('scopes save events to the active spell cast', () => {
+    const turnEvents = [
+      evt(10, 1, 1, 'spell_cast', {
+        spell_kind: 'save',
+        affected_cells: [[1, 1]],
+        damage_type: 'fire',
+      }),
+      evt(11, 1, 1, 'saving_throw'),
+      evt(12, 1, 1, 'saving_throw'),
+      evt(13, 1, 1, 'spell_cast', { spell_kind: 'teleport' }),
+    ];
+    const fireball = buildCastVisualContext(turnEvents[0], turnEvents, 500, 3000);
+    const mistyStep = buildCastVisualContext(turnEvents[3], turnEvents, 500, 3000);
+
+    expect(fireball?.saveEvents.map((e) => e.id)).toEqual([11, 12]);
+    expect(fireball?.aoeAffectedCells).toEqual([[1, 1]]);
+    expect(mistyStep?.saveEvents).toEqual([]);
+    expect(mistyStep?.spellKind).toBe('teleport');
   });
 });
 

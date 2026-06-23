@@ -95,13 +95,138 @@ export function filterVisibleLogEvents(
   });
 }
 
-/** Whether a canvas turn-replay effect re-run should redraw without restarting. */
+export type TurnReplayControllerState = {
+  turnKey: string | null;
+  inProgress: boolean;
+};
+
+export type TurnReplayEffectAction = 'start' | 'redraw_idle' | 'sync_only';
+
+/** Decide whether the canvas effect should start, sync, or idle-redraw turn replay. */
+export function getTurnReplayEffectAction(
+  animTurnKey: string | null,
+  turnReplaySettled: boolean,
+  controller: TurnReplayControllerState,
+): TurnReplayEffectAction {
+  if (animTurnKey == null) return 'sync_only';
+  if (controller.inProgress && controller.turnKey === animTurnKey) return 'sync_only';
+  if (turnReplaySettled && controller.turnKey === animTurnKey) return 'redraw_idle';
+  return 'start';
+}
+
+/** @deprecated use getTurnReplayEffectAction */
 export function getTurnReplaySkipAction(
   animTurnKey: string | null,
   turnReplaySettled: boolean,
 ): 'restart' | 'redraw_idle' {
   if (animTurnKey != null && turnReplaySettled) return 'redraw_idle';
   return 'restart';
+}
+
+export type SpellTargetResult = {
+  target_id: number;
+  save_roll?: number;
+  dc?: number;
+  saved?: boolean;
+  damage?: number;
+  healing?: number;
+  target_dead?: boolean;
+};
+
+export type CastVisualContext = {
+  isSpell: boolean;
+  spellKind: string;
+  aoeAffectedCells: [number, number][];
+  aoeOrigin?: [number, number];
+  spellDamageType: string;
+  saveEvents: CombatEvent[];
+  saveSequenceMs: number;
+  spellTargetResults: SpellTargetResult[];
+  saveRoll: number | null;
+  saveDc: number | null;
+  saveSucceeded: boolean;
+  saveAbility: string;
+  combatTargetId: number | null;
+  combatDamage: number;
+  combatHealing: number;
+};
+
+/** Saving throws logged immediately after a spell cast, before the next animated action. */
+export function getSaveEventsForCast(turnEvents: CombatEvent[], castIndex: number): CombatEvent[] {
+  const saves: CombatEvent[] = [];
+  for (let i = castIndex + 1; i < turnEvents.length; i++) {
+    const e = turnEvents[i];
+    if (e.event_type === 'saving_throw') {
+      saves.push(e);
+    } else if (needsAttackAnimation(e) || isMovementPhaseEvent(e)) {
+      break;
+    }
+  }
+  return saves;
+}
+
+export function buildCastVisualContext(
+  evt: CombatEvent,
+  turnEvents: CombatEvent[],
+  labelStaggerMs: number,
+  labelLingerMs: number,
+): CastVisualContext | null {
+  if (evt.event_type !== 'spell_cast') return null;
+
+  const castIndex = turnEvents.findIndex((e) => e.id === evt.id);
+  const saveEvents = castIndex >= 0 ? getSaveEventsForCast(turnEvents, castIndex) : [];
+  const saveSequenceMs =
+    saveEvents.length > 1
+      ? labelStaggerMs * (saveEvents.length - 1) + labelLingerMs
+      : labelLingerMs;
+
+  const spellKind = (evt.details?.spell_kind as string | undefined) ?? '';
+  const combatTargetId = (evt.details?.target_id as number | undefined) ?? null;
+  const saveRoll = (evt.details?.save_roll as number | undefined) ?? null;
+  const saveDc = (evt.details?.dc as number | undefined) ?? null;
+  const saveSucceeded = (evt.details?.saved as boolean | undefined) ?? false;
+  const saveAbility = (evt.details?.save_ability as string | undefined) ?? '';
+  const combatDamage = (evt.details?.damage as number | undefined) ?? 0;
+  const combatHealing = (evt.details?.healing as number | undefined) ?? 0;
+
+  const rawResults = evt.details?.results;
+  let spellTargetResults: SpellTargetResult[] = Array.isArray(rawResults)
+    ? (rawResults as SpellTargetResult[])
+    : combatTargetId != null && (saveRoll != null || combatDamage > 0 || combatHealing > 0)
+      ? [
+          {
+            target_id: combatTargetId,
+            save_roll: saveRoll ?? undefined,
+            dc: saveDc ?? undefined,
+            saved: saveSucceeded,
+            damage: combatDamage || undefined,
+            healing: combatHealing || undefined,
+            target_dead: (evt.details?.target_dead as boolean | undefined) ?? false,
+          },
+        ]
+      : [];
+
+  const aoeAffectedCells: [number, number][] = Array.isArray(evt.details?.affected_cells)
+    ? (evt.details!.affected_cells as [number, number][])
+    : [];
+
+  return {
+    isSpell: true,
+    spellKind,
+    aoeAffectedCells,
+    aoeOrigin: evt.details?.aoe_origin as [number, number] | undefined,
+    spellDamageType: (evt.details?.damage_type as string | undefined) ?? '',
+    saveEvents,
+    saveSequenceMs,
+    spellTargetResults,
+    saveRoll,
+    saveDc,
+    saveSucceeded,
+    saveAbility,
+    combatTargetId,
+    combatDamage,
+    combatHealing,
+  };
 }
 
 /** Whether a current-turn event should apply to replay state during sequential playback. */

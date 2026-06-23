@@ -20,10 +20,12 @@ import { resolvePreparedSpells } from './preparedSpells';
 import { InitiativeEntry } from './InitiativeEntry';
 import { getDisplayLevel } from '../../utils/displayLevel';
 import {
+  buildCastVisualContext,
+  type CastVisualContext,
   filterVisibleLogEvents,
   formatD20RollLabel,
   getTurnEvents,
-  getTurnReplaySkipAction,
+  getTurnReplayEffectAction,
   isMovementPhaseEvent,
   isStealthCheckEvent,
   movementBlockEndIndex,
@@ -133,7 +135,7 @@ type AnimPhase =
       damageAmount: number;
     }
   | { kind: 'pausing'; t: number }
-  | { kind: 'attacking'; t: number; overlay?: CombatOverlay; attackEventId?: number };
+  | { kind: 'attacking'; t: number; overlay?: CombatOverlay; attackEventId?: number; castVisual?: CastVisualContext | null };
 
 type CombatOverlay = {
   actorId: number;
@@ -436,6 +438,10 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const attackAnimCompleteKeyRef = useRef<string | null>(null);
   /** Placement IDs whose opportunity-attack damage has been animated this turn. */
   const lastAnimTurnKeyRef = useRef<string | null>(null);
+  const replayControllerRef = useRef<{ turnKey: string | null; inProgress: boolean }>({
+    turnKey: null,
+    inProgress: false,
+  });
   /** `${round}:${turn}` when the initiative animation finished. */
   const initiativeAnimCompleteKeyRef = useRef<string | null>(null);
   /** Initiative/card replay includes current-turn events only after turn animation settles. */
@@ -529,6 +535,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     attackAnimCompleteKeyRef.current = null;
     initiativeAnimCompleteKeyRef.current = null;
     lastAnimTurnKeyRef.current = null;
+    replayControllerRef.current = { turnKey: null, inProgress: false };
     revealedUpToEventIdRef.current = -1;
     setRevealedUpToEventId(-1);
     setTurnReplaySettled(false);
@@ -541,6 +548,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       attackAnimCompleteKeyRef.current = null;
       initiativeAnimCompleteKeyRef.current = null;
       lastAnimTurnKeyRef.current = animTurnKey;
+      replayControllerRef.current = { turnKey: null, inProgress: false };
       revealedUpToEventIdRef.current = -1;
       setRevealedUpToEventId(-1);
       setTurnReplaySettled(false);
@@ -760,8 +768,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     const creatureByPlacementId = creatureByPlacementIdRef.current;
     const creaturePlacements = creaturePlacementsRef.current;
 
-    cancelAnimationFrame(rafRef.current);
-
     canvas.width = mapData.width * cellSizeRef.current + GUTTER;
     canvas.height = mapData.height * cellSizeRef.current + GUTTER;
     const ctx = canvas.getContext('2d')!;
@@ -907,96 +913,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       }
     }
 
-    // First attack or spell event this turn (for lunge animation + floating labels)
-    const attackEventsThisTurn = (run?.events ?? []).filter(
-      (e) =>
-        e.round_number === displayRound &&
-        e.turn_order === displayTurn &&
-        e.event_type === 'attack' &&
-        e.actor_id === activePlacementId,
-    );
-    const attackEventThisTurn = attackEventsThisTurn[0];
-    const spellEventThisTurn = (run?.events ?? []).find(
-      (e) =>
-        e.round_number === displayRound &&
-        e.turn_order === displayTurn &&
-        e.event_type === 'spell_cast' &&
-        e.actor_id === activePlacementId &&
-        !e.details?.blocked,
-    );
-    const saveEventsThisTurn = (run?.events ?? []).filter(
-      (e) =>
-        e.round_number === displayRound &&
-        e.turn_order === displayTurn &&
-        e.event_type === 'saving_throw',
-    );
-    const saveSequenceMs =
-      saveEventsThisTurn.length > 1
-        ? LABEL_STAGGER_MS * (saveEventsThisTurn.length - 1) + LABEL_LINGER_MS
-        : LABEL_LINGER_MS;
-    const combatEventThisTurn = attackEventThisTurn ?? spellEventThisTurn;
-    const mainOverlay: CombatOverlay | null = combatEventThisTurn
-      ? overlayFromEvent(combatEventThisTurn)
-      : null;
-    const isSpellCombat = combatEventThisTurn?.event_type === 'spell_cast';
-
-    const combatActorId: number | null = combatEventThisTurn?.actor_id ?? null;
-    const combatTargetId: number | null =
-      (combatEventThisTurn?.details?.target_id as number | undefined) ?? null;
-    const spellKind: string =
-      (spellEventThisTurn?.details?.spell_kind as string | undefined) ?? '';
-    const combatDamage: number =
-      (combatEventThisTurn?.details?.damage as number | undefined) ?? 0;
-    const combatHealing: number =
-      (combatEventThisTurn?.details?.healing as number | undefined) ?? 0;
-    const combatTargetDead: boolean =
-      (combatEventThisTurn?.details?.target_dead as boolean | undefined) ?? false;
-    const saveRoll: number | null =
-      (combatEventThisTurn?.details?.save_roll as number | undefined) ?? null;
-    const saveDc: number | null =
-      (combatEventThisTurn?.details?.dc as number | undefined) ?? null;
-    const saveSucceeded: boolean =
-      (combatEventThisTurn?.details?.saved as boolean | undefined) ?? false;
-    const saveAbility: string =
-      (combatEventThisTurn?.details?.save_ability as string | undefined) ?? '';
-
-    type SpellTargetResult = {
-      target_id: number;
-      save_roll?: number;
-      dc?: number;
-      saved?: boolean;
-      damage?: number;
-      healing?: number;
-      target_dead?: boolean;
-    };
-    const rawResults = spellEventThisTurn?.details?.results;
-    const spellTargetResults: SpellTargetResult[] = Array.isArray(rawResults)
-      ? (rawResults as SpellTargetResult[])
-      : combatTargetId != null &&
-          (saveRoll != null || combatDamage > 0 || combatHealing > 0)
-        ? [
-            {
-              target_id: combatTargetId,
-              save_roll: saveRoll ?? undefined,
-              dc: saveDc ?? undefined,
-              saved: saveSucceeded,
-              damage: combatDamage || undefined,
-              healing: combatHealing || undefined,
-              target_dead: combatTargetDead,
-            },
-          ]
-        : [];
-
-    const aoeAffectedCells: [number, number][] = Array.isArray(
-      spellEventThisTurn?.details?.affected_cells,
-    )
-      ? (spellEventThisTurn!.details!.affected_cells as [number, number][])
-      : [];
-    const aoeOrigin = spellEventThisTurn?.details?.aoe_origin as
-      | [number, number]
-      | undefined;
-    const spellDamageType =
-      (spellEventThisTurn?.details?.damage_type as string | undefined) ?? '';
+    const turnEvents = getTurnEvents(run?.events ?? [], displayRound, displayTurn);
 
     // IDs killed on this specific turn — death visual deferred until animation hits
     const deferredDeadIds = collectDeferredDeathIds(
@@ -1127,18 +1044,22 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       }
 
       // Spell AoE overlay (during cast animation + label linger)
+      const activeCastVisual =
+        phase.kind === 'attacking' ? phase.castVisual ?? null : null;
+      const activeOverlay =
+        phase.kind === 'attacking' ? phase.overlay ?? null : null;
       const showAoe =
-        isSpellCombat &&
-        aoeAffectedCells.length > 0 &&
+        activeCastVisual != null &&
+        activeCastVisual.aoeAffectedCells.length > 0 &&
         (phase.kind === 'attacking' ||
           (phase.kind === 'idle' && attackOverlayStartMsRef.current != null));
-      if (showAoe) {
+      if (showAoe && activeCastVisual) {
         const aoeAlpha =
           phase.kind === 'attacking'
             ? Math.min(0.42, 0.12 + phase.t * 0.5)
             : 0.35;
-        const aoeColor = aoeColorForDamageType(spellDamageType, aoeAlpha);
-        for (const [gx, gy] of aoeAffectedCells) {
+        const aoeColor = aoeColorForDamageType(activeCastVisual.spellDamageType, aoeAlpha);
+        for (const [gx, gy] of activeCastVisual.aoeAffectedCells) {
           ctx.fillStyle = aoeColor;
           ctx.fillRect(
             GUTTER + gx * cellSize,
@@ -1147,6 +1068,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             cellSize,
           );
         }
+        const aoeOrigin = activeCastVisual.aoeOrigin;
+        const combatActorId = activeOverlay?.actorId ?? null;
         if (aoeOrigin && combatActorId != null) {
           const casterPos = positions.get(combatActorId);
           if (casterPos && (casterPos[0] !== aoeOrigin[0] || casterPos[1] !== aoeOrigin[1])) {
@@ -1174,8 +1097,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       let moverHoldPixelPos: [number, number] | null = null;
 
       const pathEndIdx = animPath.length - 1;
-      const activeOverlay =
-        phase.kind === 'attacking' ? phase.overlay ?? mainOverlay : null;
 
       if (animPath.length >= 2) {
         const pixels = animPath.map(([gx, gy]): [number, number] => [
@@ -1373,7 +1294,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         let isDead: boolean;
         if (isDeferred) {
           const deathOverlay =
-            phase.kind === 'attacking' ? phase.overlay ?? mainOverlay : null;
+            phase.kind === 'attacking' ? phase.overlay ?? null : null;
           isDead =
             (phase.kind === 'attacking' &&
               deathOverlay?.targetDead === true &&
@@ -1480,15 +1401,15 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           !turnReplaySettled &&
           phase.kind === 'attacking' &&
           phase.attackEventId != null &&
-          isSpellCombat &&
-          spellKind === 'save' &&
-          (saveEventsThisTurn.length === 0 ||
-            saveEventsThisTurn.some((e) => e.actor_id === cid))
+          activeCastVisual &&
+          activeCastVisual.spellKind === 'save' &&
+          (activeCastVisual.saveEvents.length === 0 ||
+            activeCastVisual.saveEvents.some((e) => e.actor_id === cid))
         ) {
-          const saveIdx = saveEventsThisTurn.findIndex((e) => e.actor_id === cid);
+          const saveIdx = activeCastVisual.saveEvents.findIndex((e) => e.actor_id === cid);
           const saveDmg =
             saveIdx >= 0
-              ? ((saveEventsThisTurn[saveIdx].details?.damage as number | undefined) ?? 0)
+              ? ((activeCastVisual.saveEvents[saveIdx].details?.damage as number | undefined) ?? 0)
               : 0;
           if (saveDmg > 0) {
             const turnStartCurrent = turnStartCreatureStats.get(cid)?.current ?? progressCurrent;
@@ -1501,8 +1422,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             );
             const preSave = turnStartCurrent - damageBefore;
             const staggerFrac =
-              saveIdx > 0 && saveEventsThisTurn.length > 1
-                ? (saveIdx / (saveEventsThisTurn.length - 1)) *
+              saveIdx > 0 && activeCastVisual.saveEvents.length > 1
+                ? (saveIdx / (activeCastVisual.saveEvents.length - 1)) *
                   (LABEL_STAGGER_MS / ATTACK_DURATION_MS)
                 : 0;
             const remaining = Math.max(0.001, 1 - staggerFrac);
@@ -1573,8 +1494,22 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
       const drawCombatOverlays = (elapsedSec: number, animPhase: AnimPhase) => {
         const ov =
-          animPhase.kind === 'attacking' ? animPhase.overlay ?? mainOverlay : null;
+          animPhase.kind === 'attacking' ? animPhase.overlay ?? null : null;
         if (!ov) return;
+        const castVisual =
+          animPhase.kind === 'attacking' ? animPhase.castVisual ?? null : null;
+        const spellKind = castVisual?.spellKind ?? '';
+        const saveEventsThisTurn = castVisual?.saveEvents ?? [];
+        const saveSequenceMs = castVisual?.saveSequenceMs ?? LABEL_LINGER_MS;
+        const spellTargetResults = castVisual?.spellTargetResults ?? [];
+        const saveAbility = castVisual?.saveAbility ?? '';
+        const saveRoll = castVisual?.saveRoll ?? null;
+        const saveDc = castVisual?.saveDc ?? null;
+        const saveSucceeded = castVisual?.saveSucceeded ?? false;
+        const combatTargetId = castVisual?.combatTargetId ?? ov.targetId;
+        const combatDamage = castVisual?.combatDamage ?? ov.damage;
+        const combatHealing = castVisual?.combatHealing ?? ov.healing;
+        const isSpellCombat = castVisual?.isSpell ?? ov.isSpell;
         const actorId = ov.actorId;
         const targetId = ov.targetId;
         // Use the path endpoint as attacker position after movement so labels
@@ -1825,7 +1760,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         drawQueuedFloatingLabels(ctx, specs, elapsedSec);
       };
 
-      if (attackOverlayStartMsRef.current != null && (combatEventThisTurn || activeOverlay)) {
+      if (attackOverlayStartMsRef.current != null && activeOverlay) {
         const overlayElapsed = (performance.now() - attackOverlayStartMsRef.current) / 1000;
         if (overlayElapsed < LABEL_LINGER_MS / 1000) {
           drawCombatOverlays(overlayElapsed, phase);
@@ -1875,16 +1810,29 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     // Animation sequencing: move → pause → attack, or initiative on Init round
     // -------------------------------------------------------------------------
 
+    const replayAction = getTurnReplayEffectAction(
+      animTurnKey,
+      turnReplaySettled,
+      replayControllerRef.current,
+    );
+
+    if (replayAction === 'sync_only') {
+      renderFrame(phaseRef.current);
+      return;
+    }
+
+    if (replayAction === 'redraw_idle') {
+      cancelAnimationFrame(rafRef.current);
+      renderFrame({ kind: 'idle' });
+      return () => cancelAnimationFrame(rafRef.current);
+    }
+
+    cancelAnimationFrame(rafRef.current);
+    replayControllerRef.current = { turnKey: animTurnKey, inProgress: true };
     attackOverlayStartMsRef.current = null;
 
     const hasInitiative = displayRound === 0 && initiativeEvents.length > 0;
     const pathEndIdx = animPath.length - 1;
-
-    const replaySkip = getTurnReplaySkipAction(animTurnKey, turnReplaySettled);
-    if (replaySkip === 'redraw_idle') {
-      renderFrame({ kind: 'idle' });
-      return () => cancelAnimationFrame(rafRef.current);
-    }
 
     const segmentDuration = (fromIdx: number, toIdx: number) => {
       const span = Math.max(1, toIdx - fromIdx);
@@ -1894,24 +1842,31 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
     const runAttackPhase = (
       startMs: number,
+      evt: CombatEvent,
       overlay?: CombatOverlay,
       attackEventId?: number,
       onDone?: () => void,
     ) => {
+      const castVisual = buildCastVisualContext(
+        evt,
+        turnEvents,
+        LABEL_STAGGER_MS,
+        LABEL_LINGER_MS,
+      );
       attackOverlayStartMsRef.current = startMs;
       const overlayLingerMs =
-        overlay?.isSpell && spellKind === 'save' && saveEventsThisTurn.length > 0
-          ? saveSequenceMs
+        castVisual && castVisual.spellKind === 'save' && castVisual.saveEvents.length > 0
+          ? castVisual.saveSequenceMs
           : LABEL_LINGER_MS;
       const lingerEndMs = startMs + overlayLingerMs;
       const loop = (now: number) => {
         const t = Math.min((now - startMs) / ATTACK_DURATION_MS, 1);
-        renderFrame({ kind: 'attacking', t, overlay, attackEventId });
+        renderFrame({ kind: 'attacking', t, overlay, attackEventId, castVisual });
         if (t < 1) {
           rafRef.current = requestAnimationFrame(loop);
         } else {
           const lingerLoop = (lingerNow: number) => {
-            renderFrame({ kind: 'attacking', t: 1, overlay, attackEventId });
+            renderFrame({ kind: 'attacking', t: 1, overlay, attackEventId, castVisual });
             if (lingerNow < lingerEndMs) {
               rafRef.current = requestAnimationFrame(lingerLoop);
             } else {
@@ -1919,6 +1874,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
               if (onDone) {
                 onDone();
               } else {
+                replayControllerRef.current = { turnKey: animTurnKey, inProgress: false };
                 attackAnimCompleteKeyRef.current = animTurnKey;
                 markTurnSettled();
                 renderFrame({ kind: 'idle' });
@@ -1931,14 +1887,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       rafRef.current = requestAnimationFrame(loop);
     };
 
-    const turnEvents = getTurnEvents(run?.events ?? [], displayRound, displayTurn);
-
     const revealEvent = (evt: CombatEvent) => {
       revealedUpToEventIdRef.current = Math.max(revealedUpToEventIdRef.current, evt.id);
       setRevealedUpToEventId(revealedUpToEventIdRef.current);
     };
 
     const finishTurn = () => {
+      replayControllerRef.current = { turnKey: animTurnKey, inProgress: false };
       attackAnimCompleteKeyRef.current = animTurnKey;
       markTurnSettled();
       renderFrame({ kind: 'idle' });
@@ -2092,6 +2047,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       if (needsAttackAnimation(evt)) {
         runAttackPhase(
           performance.now(),
+          evt,
           overlayFromEvent(evt),
           evt.id,
           () => processTurnFrom(index + 1),
@@ -2165,6 +2121,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         if (t < 1) {
           rafRef.current = requestAnimationFrame(loop);
         } else {
+          replayControllerRef.current = { turnKey: animTurnKey, inProgress: false };
           initiativeAnimCompleteKeyRef.current = animTurnKey;
           markTurnSettled();
           renderFrame({ kind: 'idle' });
@@ -2181,12 +2138,17 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     } else if (turnEvents.length > 0) {
       processTurnFrom(0);
     } else {
+      replayControllerRef.current = { turnKey: animTurnKey, inProgress: false };
       markTurnSettled();
       renderFrame({ kind: 'idle' });
     }
 
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [mapData, animTurnKey, runId, runEventCount, turnReplaySettled]);
+    return () => {
+      if (!replayControllerRef.current.inProgress) {
+        cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, [mapData, animTurnKey, runId, runEventCount]);
 
   // ---------------------------------------------------------------------------
   // Render
