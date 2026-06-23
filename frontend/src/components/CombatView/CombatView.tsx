@@ -2,7 +2,15 @@ import { useRef, useEffect, useState, useMemo } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createRun, getRun, getMap, getCreatures } from '../../api/client';
 import type { Encounter, Creature, CombatEvent } from '../../api/types';
-import { replayCreatureStats, hpBarColor } from './replayCreatureStats';
+import { replayCreatureStats } from './replayCreatureStats';
+import {
+  formatEventDescription,
+  getResourceRows,
+  replayCreatureState,
+  replayPositions,
+} from './replayCreatureState';
+import { CreatureCard } from './CreatureCard';
+import { InitiativeEntry } from './InitiativeEntry';
 import { getDisplayLevel } from '../../utils/displayLevel';
 
 const GUTTER = 20; // px reserved along the top and left for grid labels
@@ -401,6 +409,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const [viewRound, setViewRound] = useState<number | null>(null);
   const [viewTurn, setViewTurn] = useState<number | null>(null);
   const [zoomPercent, setZoomPercent] = useState(100);
+  const [focusedPlacementId, setFocusedPlacementId] = useState<number | null>(null);
 
   const cellSize = Math.round((BASE_CELL_SIZE * zoomPercent) / 100);
 
@@ -517,6 +526,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const creatureStats = useMemo(
     () => replayCreatureStats(run, displayRound, displayTurn),
     [run, displayRound, displayTurn],
+  );
+
+  const replayStateByPlacement = useMemo(
+    () => replayCreatureState(run, displayRound, displayTurn),
+    [run, displayRound, displayTurn],
+  );
+
+  const placementPositions = useMemo(
+    () => replayPositions(run, displayRound, displayTurn, encounter.creature_placements),
+    [run, displayRound, displayTurn, encounter.creature_placements],
   );
 
   const creatureByPlacementId = useMemo(() => {
@@ -2083,59 +2102,27 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                     );
                     const isActive =
                       displayRound > 0 && e.actor_id === activePlacementId;
-                    const stats = e.actor_id != null ? creatureStats.get(e.actor_id) : undefined;
                     const templateCreature =
                       e.actor_id != null ? creatureByPlacementId.get(e.actor_id) : undefined;
                     const displayLevel = templateCreature
                       ? getDisplayLevel(templateCreature)
                       : null;
-                    const hpRatio =
-                      stats && stats.max > 0
-                        ? Math.max(0, stats.current / stats.max)
-                        : 0;
+                    const actorId = e.actor_id;
+                    if (actorId == null) return null;
                     return (
-                      <div
+                      <InitiativeEntry
                         key={e.id}
-                        className={`px-2 py-1.5 rounded ${
-                          isDead
-                            ? 'opacity-30 line-through'
-                            : isActive
-                              ? 'bg-amber-900/50 ring-2 ring-amber-400 font-semibold'
-                              : 'bg-gray-700'
-                        }`}
-                      >
-                        <div className="flex justify-between text-xs gap-2">
-                          <span className="truncate">
-                            {e.actor_name}
-                            {displayLevel != null && (
-                              <span className="ml-1.5 text-gray-400 font-normal">
-                                Lv {displayLevel}
-                              </span>
-                            )}
-                          </span>
-                          <span className="text-amber-300 font-mono shrink-0">
-                            {e.details?.total as number}
-                          </span>
-                        </div>
-                        {stats && (
-                          <div className="mt-1 flex items-center gap-2">
-                            <div className="flex-1 min-w-0">
-                              <div className="h-1 bg-gray-600 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full ${hpBarColor(hpRatio)}`}
-                                  style={{ width: `${hpRatio * 100}%` }}
-                                />
-                              </div>
-                            </div>
-                            <span className="text-[10px] text-gray-400 whitespace-nowrap">
-                              {stats.current}/{stats.max}
-                            </span>
-                            <span className="text-[10px] text-gray-400 whitespace-nowrap">
-                              AC {stats.ac}
-                            </span>
-                          </div>
-                        )}
-                      </div>
+                        placementId={actorId}
+                        name={e.actor_name ?? 'Unknown'}
+                        initiativeTotal={e.details?.total as number}
+                        displayLevel={displayLevel}
+                        isActive={isActive}
+                        isDead={isDead}
+                        creature={templateCreature}
+                        replayState={replayStateByPlacement.get(actorId)}
+                        expanded={focusedPlacementId === actorId}
+                        onHover={setFocusedPlacementId}
+                      />
                     );
                   })}
               </div>
@@ -2149,9 +2136,9 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   className={`leading-relaxed ${EVENT_COLORS[evt.event_type] ?? 'text-gray-300'}`}
                 >
                   {evt.event_type === 'round_start' && evt.round_number > 0 ? (
-                    <div className="border-t border-gray-700 pt-1 mt-1">{`${EVENT_EMOJIS[evt.event_type] ?? ''} ${evt.description}`}</div>
+                    <div className="border-t border-gray-700 pt-1 mt-1">{`${EVENT_EMOJIS[evt.event_type] ?? ''} ${formatEventDescription(evt)}`}</div>
                   ) : (
-                    `${EVENT_EMOJIS[evt.event_type] ?? ''} ${evt.description}`
+                    `${EVENT_EMOJIS[evt.event_type] ?? ''} ${formatEventDescription(evt)}`
                   )}
                 </div>
               ))}
@@ -2247,8 +2234,46 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   </span>
                 </div>
               )}
-              <div className="overflow-auto border border-gray-700 rounded">
-                <canvas ref={canvasRef} />
+              <div className="flex gap-3 min-h-0 flex-1">
+              <div className="overflow-auto border border-gray-700 rounded flex-1 min-w-0">
+                <canvas
+                  ref={canvasRef}
+                  onMouseMove={(ev) => {
+                    if (!mapData || !run) return;
+                    const canvas = canvasRef.current;
+                    if (!canvas) return;
+                    const rect = canvas.getBoundingClientRect();
+                    const cellSize = (BASE_CELL_SIZE * zoomPercent) / 100;
+                    const gx = Math.floor((ev.clientX - rect.left - GUTTER) / cellSize);
+                    const gy = Math.floor((ev.clientY - rect.top - GUTTER) / cellSize);
+                    let hit: number | null = null;
+                    for (const [id, pos] of placementPositions) {
+                      if (pos[0] === gx && pos[1] === gy) {
+                        hit = id;
+                        break;
+                      }
+                    }
+                    setFocusedPlacementId(hit);
+                  }}
+                  onMouseLeave={() => setFocusedPlacementId(null)}
+                />
+              </div>
+              {focusedPlacementId != null && (() => {
+                const template = creatureByPlacementId.get(focusedPlacementId);
+                const rs = replayStateByPlacement.get(focusedPlacementId);
+                const initEvt = run.events.find(
+                  (e) => e.event_type === 'initiative' && e.actor_id === focusedPlacementId,
+                );
+                if (!template || !rs) return null;
+                return (
+                  <CreatureCard
+                    creature={template}
+                    placementName={initEvt?.actor_name ?? template.name}
+                    replayState={rs}
+                    resourceRows={getResourceRows(template, rs)}
+                  />
+                );
+              })()}
               </div>
 
               
