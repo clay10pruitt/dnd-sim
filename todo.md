@@ -11,7 +11,7 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 - **AI — deferred tactical trade-offs** — future suboptimal-action AI
 - **Excluded class features** — resource-pool features not on the roadmap
 
-**Last action-economy / combat-view update:** PR #28 on branch `cursor/combat-ai-oa-and-combat-view-fixes` (Jun 2026). See **Completed (reference)** below.
+**Last action-economy / combat-view update:** PR #30 on branch `cursor/resource-actions-ui` (Jun 2026). Class feature AI, combat replay timing, creature card UX, spell slot replay, Class Roster Test expansion. See **Completed (reference)** and **Frontend replay** below.
 
 **Action class hierarchy refactor (in progress, Jun 2026):** `backend/engine/actions/` package — `Action` ABC + `ActionContext`, seven action modules (`move`, `attack`, `spell`, `bonus`, `feature`, `standard`). `_execute_turn` is now a clean dispatch-free loop; AI returns `list[Action]`. Tests updated: `test_action_economy.py` and `test_class_features.py` construct Action objects directly; `test_execute_turn.py` added (42 new integration tests). **1110 passed, 12 xfailed** on `cursor/action-class-hierarchy`.
 
@@ -141,7 +141,7 @@ Engine dispatch: `_execute_turn` in `backend/engine/combat.py` (now a clean `for
 | **Shove** | Yes | Tactical | Prone or 5 ft push |
 | **Hide** | Yes | Tactical / Cunning Action | Stealth vs passive Perception → `hidden` |
 | **Search** | Yes | No | Perception vs hidden enemies |
-| **Use feature** | Yes | Partial | Resource-pool features + Channel Divinity (see Resource-pool actions below) |
+| **Use feature** | Yes | Yes (Simple + Tactical) | `engine/ai/class_features.py` dispatches resource-pool features; Channel Divinity, Action Surge, etc. |
 | **Skip** | Yes | Fallback | — |
 
 ### Bonus actions — implemented
@@ -163,6 +163,7 @@ Engine dispatch: `_execute_turn` in `backend/engine/combat.py` (now a clean `for
 | Feature | Class | Pool type |
 |---------|-------|-----------|
 | Second Wind | Fighter | `class_feature_uses` |
+| Action Surge | Fighter | `class_feature_uses` |
 | Indomitable | Fighter | `class_feature_uses` |
 | Rage | Barbarian | `class_feature_uses` + transformation |
 | Bardic Inspiration | Bard | `inspiration_pool` |
@@ -176,7 +177,11 @@ Engine dispatch: `_execute_turn` in `backend/engine/combat.py` (now a clean `for
 
 Scaling: feature-owned on action/passive classes in [`backend/engine/features/`](backend/engine/features/). Roll modifiers: [`backend/engine/roll_modifiers.py`](backend/engine/roll_modifiers.py). Tests: `test_feature_scaling.py`, `test_resource_features.py`, `test_seed_class_scaling.py`.
 
-**Class Roster Test** encounter: 11 PC class templates (level 9) vs 11 pirates.
+Scaling: feature-owned on action/passive classes in [`backend/engine/features/`](backend/engine/features/). Roll modifiers: [`backend/engine/roll_modifiers.py`](backend/engine/roll_modifiers.py). Tests: `test_feature_scaling.py`, `test_resource_features.py`, `test_seed_class_scaling.py`, `test_ai.py` (class-feature AI).
+
+**AI class features (Jun 2026):** [`backend/engine/ai/class_features.py`](backend/engine/ai/class_features.py) — `feature_to_action()` + phased `suggest_class_features()` for Simple (use ASAP) and Tactical (smarter gates). Action Surge queued **after** first Extra Attack batch; rogues Hide before first attack when Sneak Attack needs advantage. Future: per-creature **Creature Strategies** (see AI — deferred).
+
+**Class Roster Test** encounter: 11 PC class templates (level 9) vs 11 pirates + **4 pirate captains** (26 placements, scattered on Open Field).
 
 ### Resource-pool PR — not implemented
 
@@ -219,11 +224,21 @@ Scaling: feature-owned on action/passive classes in [`backend/engine/features/`]
 
 Move + attack/save animations; **zoom** (50–200%, redraw-only via `cellSizeRef`); **queued floating labels** (stack above prior popups); **opportunity attacks** interrupt movement (attacker lunge → mover damage while finishing path). `replayCreatureStats.ts` replays HP from `attack`, `spell_cast`, `bonus_action`, `opportunity_attack`, `saving_throw`. Move events log `walk_path` (OA steps) + `path` (smooth display); OA events log `mover_from` / `mover_to`. Bonus actions and most `use_feature` actions are **log-only** on canvas.
 
-- [x] **Deferred death on map token** — canvas uses turn-start snapshot (positions, HP, death) until animations settle; deaths on the current turn defer via `collectDeferredDeathIds`; multi-attack turns chain attack animations so the killing blow triggers opacity at hit frame (~70%). Verify: Tier II seed 22, R1 turn 5 — Orin stays alive until Pirate Captain's third pistol shot animates.
+- [x] **Deferred death on map token** — turn-start snapshot until animations settle; `collectDeferredDeathIds`; chained multi-attack anims; opacity at hit frame (~70%). Verify: Tier II seed 22, R1 turn 5.
+- [x] **Turn-start HP for initiative/card** — sidebar HP/death matches turn entry until `turnReplaySettled` (not end-of-turn scrub).
+- [x] **Post-move token position** — active mover holds at path destination after movement anim until turn settles (no snap-back to start cell).
+- [x] **Attack label linger** — floating roll/damage labels stay visible ~3s (linger phase keeps `attacking` overlay).
+- [x] **Spell slot replay** — `spell_cast` events include `resource_delta.spell_slots`; creature card shows remaining/max charges.
+- [x] **Spirit Guardians log order** — `spell_cast` logged before `zone_created` for persistent AoE.
+- [x] **Initiative sidebar scroll** — capped at 45% height with own scrollbar (Class Roster Test scale).
+- [x] **Creature card on initiative hover** — resources/prepared spells on card only, not inline on initiative chips.
+- [x] **Prepared spells on PC card** — `spell_list` resolved via spell catalogue API.
+
+- [ ] **Animation pipeline audit** — other state changes (zones, conditions on tokens) may still apply before their trigger anim; extend turn-start / deferred pattern as needed.
 
 ### Not implemented — resource-pool / subsystem actions
 
-See **Excluded class features** table (Rage, Second Wind, Bardic Inspiration, Wild Shape, Monk Focus Points, Lay on Hands, Metamagic, etc.) and **P3 monster/spell actions** below. These require separate use counters or engines beyond the current action/reaction loop.
+Engine supports many resource-pool features (table above); **AI** now chooses them via `class_features.py`. Still missing or partial: **Metamagic** (Sorcerer), **Mystic Arcanum** (Warlock), **Wild Shape**, and other entries in **Excluded class features** below. Monster spell actions: **P3** backlog.
 
 ### Out of scope — Feats & Fighting Styles
 
@@ -412,6 +427,8 @@ Target switching expansion is **done** via threat scoring (PR #11).
 - [x] **Persistent AoE map overlay** — `zone_created`/`zone_removed` replay in CombatView
 - [x] **Queued floating combat labels** — stack above prior popups at same anchor; snap down when earlier expires (PR #28)
 - [x] **Combat zoom** — percentage steps 50–200%; zoom redraws canvas without restarting turn animations (PR #28)
+- [x] **Creature card docked beside map** — shrink-wrap map row; card adjacent to grid (not viewport edge)
+- [x] **Class feature charge display** — creature card shows **remaining/max** (not consumed/max)
 - [ ] **Weapon attack floating labels** — verify/polish full `NdS + mod = total` on floating labels (spells improved; weapons may lag)
 - [ ] **Bonus-action / feature canvas animations** — move + attack/save + OA animated; Cunning Action Hide, Channel Divinity, Grapple, etc. mostly log-only
 - [ ] **Run history UI** — `getRunsForEncounter` exists; `initialRunId` unused; no resume/replay from encounter list
@@ -475,7 +492,8 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - DB pinned to `backend/dnd_sim.db`
 - **Project backlog doc** (`todo.md`) + **Cursor agent rules** (`.cursor/rules/dnd-sim.mdc`) — PR #25
 - **Spell architecture overhaul (PR #27):** 75-spell catalogue + DB model, engine rewrite, AoE/LOS targeting, persistent zones (Wall of Fire), per-target save events, ActionPlanner, damage breakdown logs, map zone overlay
-- **Action economy + combat AI/view (PR #28, open):** full action/bonus/reaction loop (Extra Attack, OA, Grapple/Shove/Hide, TWF, Shield, Uncanny Dodge, Sneak Attack, Channel Divinity, etc.); Tactical AI reach/OA/disengage fixes; point-origin AoE self-damage; OA mid-movement replay; reaction log ordering; CombatView zoom/HP/label queue. **1049 passed, 12 xfailed** at time of PR.
+- **Action economy + combat AI/view (PR #28):** full action/bonus/reaction loop (Extra Attack, OA, Grapple/Shove/Hide, TWF, Shield, Uncanny Dodge, Sneak Attack, Channel Divinity, etc.); Tactical AI reach/OA/disengage fixes; point-origin AoE self-damage; OA mid-movement replay; reaction log ordering; CombatView zoom/HP/label queue. **1049 passed, 12 xfailed** at time of PR.
+- **Resource actions UI + class feature AI (PR #30, branch `cursor/resource-actions-ui`):** feature-owned scaling + `feature_limits` snapshot; `engine/ai/class_features.py` wired to Simple/Tactical AI; Action Surge between attack batches; Sneak Attack setup (Hide before attack); spell `resource_delta` for slot replay; Spirit Guardians log order; creature card (prepared spells, remaining charges, initiative hover); combat replay timing (deferred death, turn-start HP, post-move position, label linger); initiative sidebar scroll; Class Roster Test +4 pirate captains. Vitest replay-helper tests in `replayCreatureStats.test.ts`.
 - **Action class hierarchy refactor (branch `cursor/action-class-hierarchy`):** `backend/engine/actions/` package with `Action` ABC + `ActionContext`; `_execute_turn` is now a dispatch-free `for action in ai.decide_turn(): action.execute(ctx)` loop; all four AI files return `list[Action]`; `combat_helpers.py` extracted for shared utilities; 9 unused `_apply_*` wrappers removed from `combat.py`; `test_execute_turn.py` added with 42 new integration + round-trip tests. **1110 passed, 12 xfailed**.
 
 ### UI polish (formerly in handoff backlog)
@@ -485,6 +503,7 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - Initiative roll floating labels
 - Staggered spell save labels + persistent AoE zone overlay (PR #27)
 - Queued floating labels + zoom controls (PR #28)
+- Combat replay polish (PR #30): deferred death, turn-start HP sync, post-move token hold, 3s attack labels, initiative scroll, creature card hover + prepared spells
 
 ---
 
