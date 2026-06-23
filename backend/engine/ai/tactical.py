@@ -29,7 +29,13 @@ from typing import TYPE_CHECKING, Any
 
 from engine.ai.base import BaseAI
 from engine.ai.planner import ActionPlanner
-from engine.ai.simple import _action_available, _choose_attack, _choose_bonus_action
+from engine.ai.simple import (
+    _action_available,
+    _choose_attack,
+    _choose_bonus_action,
+    _try_rage,
+    _try_resource_self_heal,
+)
 from engine.ai.threat import compute_threat_score
 from engine.spell_targeting import (
     can_cast_spell_at,
@@ -85,6 +91,17 @@ class TacticalAI(BaseAI):
             flee = self._try_flee(actor, state, enemies)
             if flee:
                 return flee
+
+        # --- Resource self-heal (Second Wind, Lay on Hands) ---
+        resource_heal = _try_resource_self_heal(actor, state)
+        if resource_heal:
+            return [resource_heal]
+
+        # --- Rage (Barbarian) before engaging ---
+        rage_action = _try_rage(actor)
+        if rage_action and not actor.bonus_action_used:
+            if not any(state.grid.adjacent(actor.position, e.position) for e in enemies):
+                return [rage_action]
 
         # --- Healing spell (highest priority after flee) ---
         healing = self._try_heal(actor, allies, state)

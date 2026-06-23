@@ -141,7 +141,7 @@ Engine dispatch: `_execute_turn` in `backend/engine/combat.py` (now a clean `for
 | **Shove** | Yes | Tactical | Prone or 5 ft push |
 | **Hide** | Yes | Tactical / Cunning Action | Stealth vs passive Perception → `hidden` |
 | **Search** | Yes | No | Perception vs hidden enemies |
-| **Use feature** | Partial | Partial | Channel Divinity only (see below) |
+| **Use feature** | Yes | Partial | Resource-pool features + Channel Divinity (see Resource-pool actions below) |
 | **Skip** | Yes | Fallback | — |
 
 ### Bonus actions — implemented
@@ -153,6 +153,38 @@ Engine dispatch: `_execute_turn` in `backend/engine/combat.py` (now a clean `for
 | **Nimble Escape** (Goblin) | Disengage as BA (Hide via Cunning Action path for PCs only) |
 | **Martial Arts** (Monk) | Unarmed strike BA |
 | **Healing Word** etc. | `is_bonus_action` spells |
+| **Second Wind** (Fighter) | Heal `1d10 + level`; uses scale L4/L10/L16 |
+| **Lay on Hands** (Paladin) | Spend HP pool |
+| **Ki features** (Monk) | Flurry, Step of Wind, Patient Defense |
+| **Hunter's Mark** (Ranger) | BA concentration mark |
+
+### Resource-pool actions — implemented (Jun 2026)
+
+| Feature | Class | Pool type |
+|---------|-------|-----------|
+| Second Wind | Fighter | `class_feature_uses` |
+| Indomitable | Fighter | `class_feature_uses` |
+| Rage | Barbarian | `class_feature_uses` + transformation |
+| Bardic Inspiration | Bard | `inspiration_pool` |
+| Lay on Hands | Paladin | `hp_pools` |
+| Sacred Weapon | Paladin | Channel Divinity + transformation |
+| Hunter's Mark | Ranger | concentration `active_effects` |
+| Monk ki suite | Monk | `point_pools["Ki"]` |
+| Stroke of Luck | Rogue | `class_feature_uses` |
+| Innate Sorcery | Sorcerer | transformation |
+| Magical Cunning | Warlock | `class_feature_uses` |
+
+Scaling: [`backend/engine/class_scaling.py`](backend/engine/class_scaling.py). Roll modifiers: [`backend/engine/roll_modifiers.py`](backend/engine/roll_modifiers.py). Tests: `test_class_scaling.py`, `test_resource_features.py`, `test_seed_class_scaling.py`.
+
+**Class Roster Test** encounter: 11 PC class templates (level 9) vs 11 pirates.
+
+### Resource-pool PR — not implemented
+
+**Future backlog:** Metamagic (Sorcerer), Mystic Arcanum (Warlock).
+
+**Not planned:** Tactical Mind (Fighter) — shares Second Wind charges.
+
+---
 
 ### Reactions — implemented
 
@@ -458,17 +490,13 @@ Per initial prompt: containerization planned but deferred during prototyping.
 
 ## Excluded class features (full 5e Action Economy — Jun 2026)
 
-These features were **intentionally deferred** — they need separate resource pools or subsystems, not just another action type in `_execute_turn`. **No Barbarian PC is seeded** today; Rage is the canonical example of this gap.
+Many resource-pool features **landed in Jun 2026** (see Resource-pool actions above). Remaining exclusions:
 
 | Class | Feature | Level | Excluded because |
 |-------|---------|-------|-----------------|
-| Fighter | Second Wind | 1 | Healing pool (uses_per_rest HP recover) — separate from spell slots |
-| Fighter | Indomitable | 9 | Saving throw re-roll pool |
-| Fighter | Tactical Mind | 2 (2024) | Expend Superiority Dice (Maneuver pool not implemented) |
-| Barbarian | Rage | 1 | Rage charges pool + complex duration / damage resistance / end conditions |
+| Fighter | Tactical Mind | 2 (2024) | Shares Second Wind charges — **not planned** |
 | Barbarian | Danger Sense | 2 | Requires active perception / surprise system |
 | Barbarian | Frenzy | 3 (Berserker) | Exhaustion subsystem dependency |
-| Bard | Bardic Inspiration | 1 | Separate die-count pool; must target allies |
 | Bard | Jack of All Trades | 2 | Requires skill-check proficiency tracking |
 | Bard | Countercharm | 6 | Charm/frighten immunity duration system |
 | Bard | Song of Rest | 2 | Short-rest mechanic |
@@ -476,30 +504,18 @@ These features were **intentionally deferred** — they need separate resource p
 | Druid | Wild Shape | 2 | Full stat-block swap — out of scope |
 | Druid | Beast Spells | 18 | Depends on Wild Shape |
 | Druid | Timeless Body | 18 | Passive age benefit — no combat relevance |
-| Monk | Flurry of Blows | 2 | Focus Points pool |
-| Monk | Step of the Wind | 2 | Focus Points pool |
-| Monk | Patient Defense | 2 | Focus Points pool |
-| Monk | Stunning Strike | 5 | Focus Points pool |
-| Monk | Wholeness of Body | 6 (Open Hand) | Focus Points / ki-based healing pool |
-| Monk | Empty Body | 18 | Focus Points pool + invisibility subsystem |
-| Paladin | Lay on Hands | 1 | Separate HP pool (5 × level) |
 | Paladin | Aura of Protection | 6 | Party-wide saving throw modifier system needed |
 | Paladin | Aura of Courage | 10 | Passive fear immunity — needs fear subsystem |
-| Paladin | Channel Divinity variants | 3 | Subclass-specific (Sacred Weapon, Turn the Unholy) |
 | Ranger | Favored Enemy | 1 | Utility / out-of-combat tracking |
-| Ranger | Hunter's Mark | 1 | In spell catalogue; needs BA management tracking |
 | Ranger | Roving | 6 | Exploration speed bonus |
 | Ranger | Evasion | 7 | Implemented for Rogues; Rangers also get this — add to ranger seed at L7 in future |
 | Rogue | Reliable Talent | 11 | Skill-check minimum floor system |
 | Rogue | Blindsense | 14 | Senses / blindsight system |
 | Rogue | Elusive | 18 | Can never be targeted with advantage — complex edge cases |
-| Rogue | Stroke of Luck | 20 | Per-rest automatic success — resource pool |
-| Sorcerer | Innate Sorcery | 1 | Limited uses pool |
 | Sorcerer | Font of Magic | 2 | Sorcery Points pool |
 | Sorcerer | Metamagic | 3 | Sorcery Points pool |
 | Sorcerer | Sorcerous Restoration | 20 | Short-rest spell slot recovery |
 | Warlock | Eldritch Invocations | 3 | Separate selection system |
-| Warlock | Magical Cunning | 2 | Spell slot recovery pool |
 | Warlock | Mystic Arcanum | 11 | Extra-slot system (non-standard slots) |
 | Wizard | Arcane Recovery | 2 | Spell slot recovery on short rest |
 | Wizard | Memorize Spell | 5 | Complex in-combat spell swap |

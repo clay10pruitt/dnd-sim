@@ -180,3 +180,30 @@ def _action_available(action: dict[str, Any], actor: CreatureState) -> bool:
         return actor.class_feature_uses[fname] < uses_per_rest
     current_uses = action.get("current_uses", 0)
     return current_uses < uses_per_rest
+
+
+def _try_resource_self_heal(actor: CreatureState, state: CombatState) -> Any | None:
+    """Second Wind or Lay on Hands when below 50% HP."""
+    if actor.current_hp >= actor.max_hp // 2:
+        return None
+    for f in actor.raw.class_features or []:
+        if f.get("name") == "Second Wind" and _action_available(f, actor):
+            from engine.actions.bonus import SecondWindAction
+            return SecondWindAction()
+    pool = actor.hp_pools.get("Lay on Hands", 0)
+    if pool > 0:
+        need = actor.max_hp - actor.current_hp
+        amount = min(10, pool, need)
+        if amount > 0:
+            from engine.actions.bonus import LayOnHandsAction
+            return LayOnHandsAction(target_id=actor.id, amount=amount)
+    return None
+
+
+def _try_rage(actor: CreatureState) -> Any | None:
+    for f in actor.raw.class_features or []:
+        if f.get("name") == "Rage" and _action_available(f, actor):
+            if not any(t.get("name") == "Rage" for t in actor.active_transformations):
+                from engine.actions.feature import RageAction
+                return RageAction(feature=f)
+    return None

@@ -965,6 +965,14 @@ SPELL_CATALOGUE: list[dict] = [
 _SNEAK_ATTACK_DICE = {1: "1d6", 5: "3d6", 9: "5d6", 13: "7d6"}
 _SNEAK_ATTACK_COUNT = {1: 1, 5: 3, 9: 5, 13: 7}
 
+from engine.class_scaling import (  # noqa: E402
+    extra_attacks,
+    indomitable_uses,
+    second_wind_uses,
+    sneak_attack_count,
+)
+from seed_classes import build_class_roster  # noqa: E402
+
 _WIZARD_SPELLS: dict[int, list[str]] = {
     1: [
         "Fire Bolt", "Ray of Frost", "Chill Touch", "Shocking Grasp",
@@ -1064,15 +1072,15 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
     w = _WIZARD_STATS[level]
     r = _ROGUE_STATS[level]
     c = _CLERIC_STATS[level]
-    sneak = _SNEAK_ATTACK_DICE[level]
-    sneak_count = _SNEAK_ATTACK_COUNT[level]
+    sneak = sneak_attack_count(level)
+    sneak_count = sneak
 
     fighter_features: list[dict] = []
     if level >= 1:
         fighter_features.append({
             "name": "Second Wind",
             "description": f"Regain 1d10+{level} HP as a bonus action once per short rest.",
-            "action_type": "bonus_action", "uses_per_rest": 1, "current_uses": 0,
+            "action_type": "bonus_action", "uses_per_rest": second_wind_uses(level), "current_uses": 0,
         })
     if level >= 5:
         fighter_features.append({
@@ -1081,16 +1089,21 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
             "action_type": "action", "uses_per_rest": 1, "current_uses": 0,
         })
     if level >= 5:
-        extra_attack_count = 1
-        if level >= 11:
-            extra_attack_count = 2
-        if level >= 20:
-            extra_attack_count = 3
+        ea = extra_attacks(level, "Fighter")
         fighter_features.append({
             "name": "Extra Attack",
-            "description": f"Make {extra_attack_count + 1} attacks when you take the Attack action.",
+            "description": f"Make {ea + 1} attacks when you take the Attack action.",
             "action_type": "passive",
-            "extra_attacks": extra_attack_count,
+            "extra_attacks": ea,
+        })
+    if indomitable_uses(level) > 0:
+        fighter_features.append({
+            "name": "Indomitable",
+            "description": "Reroll a failed saving throw.",
+            "action_type": "action",
+            "uses_per_rest": indomitable_uses(level),
+            "current_uses": 0,
+            "grants": "indomitable",
         })
     if level >= 1:
         fighter_features.append({
@@ -1195,7 +1208,7 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
         class_features=[
             {
                 "name": "Sneak Attack",
-                "description": f"Deal {sneak} extra damage once per turn when you have advantage or an ally is adjacent to target.",
+                "description": f"Deal {sneak}d6 extra damage once per turn when you have advantage or an ally is adjacent to target.",
                 "action_type": "passive",
                 "sneak_dice": sneak_count,
             },
@@ -1638,6 +1651,15 @@ def _enemy_roster(builder: str, monsters: dict[str, Creature]) -> list[tuple[Cre
     raise ValueError(f"Unknown roster builder: {builder}")
 
 
+def _class_roster_roster(
+    roster: dict[str, Creature],
+    monsters: dict[str, Creature],
+) -> list[tuple[Creature, str]]:
+    heroes = [(roster[k], "players") for k in roster]
+    pirates = [(monsters["pirate"], "monsters")] * len(heroes)
+    return heroes + pirates
+
+
 def _party_roster(party: dict[str, Creature]) -> list[tuple[Creature, str]]:
     return [
         (party["fighter"], "players"),
@@ -1799,10 +1821,33 @@ def _seed(db):
                 blocked, cfg["scatter_seed"],
             )
 
+    # Class Roster Test — 11 distinct PC templates vs 11 pirates
+    roster_level = 9
+    class_roster = build_class_roster(roster_level, spell_id, parties[roster_level])
+    extra_keys = ["barbarian", "bard", "monk", "paladin", "ranger", "sorcerer", "warlock"]
+    db.add_all([class_roster[k] for k in extra_keys])
+    db.flush()
+
+    open_field = maps["Open Field"]
+    roster_encounter = Encounter(
+        name="Class Roster Test",
+        description="All eleven PC class templates (level 9) vs pirates on open ground.",
+        map_id=open_field.id,
+    )
+    db.add(roster_encounter)
+    db.flush()
+    _scatter_placements(
+        db, roster_encounter.id,
+        _class_roster_roster(class_roster, monsters),
+        open_field.width, open_field.height,
+        blocked_by_name["Open Field"], 501,
+    )
+
     print("  Created: 4 tiered parties (levels 1, 5, 9, 13)")
     print(f"  Created: {len(monsters)} monster templates")
+    print("  Created: 7 additional class PC templates (Barbarian–Warlock)")
     print("  Created: Maps — Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern")
-    print("  Created: Encounters — Tier I, Tier II, Tier III, Tier IV")
+    print("  Created: Encounters — Tier I–IV, Class Roster Test")
 
 
 if __name__ == "__main__":
