@@ -87,6 +87,51 @@ describe('replayCreatureStats', () => {
     });
     expect(stats.get(13)?.current).toBe(30);
   });
+
+  it('partial replay after OA leaves the OA attacker unchanged', () => {
+    const oaRun = {
+      initial_state: {
+        creatures: [
+          { id: 13, current_hp: 44, max_hp: 44, ac: 16 },
+          { id: 20, current_hp: 30, max_hp: 30, ac: 14 },
+        ],
+      },
+      events: [
+        evt(10, 1, 5, 'opportunity_attack', {
+          target_id: 13,
+          target_hp: 39,
+          hit: true,
+          damage: 5,
+        }, 20),
+        evt(11, 1, 5, 'attack', {
+          target_id: 20,
+          target_hp: 20,
+          hit: true,
+          damage: 10,
+        }, 13),
+        evt(12, 1, 5, 'attack', {
+          target_id: 20,
+          target_hp: 10,
+          hit: true,
+          damage: 10,
+        }, 13),
+      ],
+    } as unknown as CombatRun;
+
+    const afterOa = replayCreatureStats(oaRun, 1, 5, {
+      includeCurrentTurn: false,
+      currentTurnUpToEventId: 10,
+    });
+    expect(afterOa.get(13)?.current).toBe(39);
+    expect(afterOa.get(20)?.current).toBe(30);
+
+    const afterFirstAttack = replayCreatureStats(oaRun, 1, 5, {
+      includeCurrentTurn: false,
+      currentTurnUpToEventId: 11,
+    });
+    expect(afterFirstAttack.get(13)?.current).toBe(39);
+    expect(afterFirstAttack.get(20)?.current).toBe(20);
+  });
 });
 
 describe('collectDeferredDeathIds', () => {
@@ -120,6 +165,17 @@ describe('sumTurnDamageBeforeEvent', () => {
     ];
     expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 12)).toBe(18);
     expect(sumTurnDamageBeforeEvent(events, 1, 5, 14, 12)).toBe(0);
+  });
+
+  it('counts OA damage only against the OA victim, not the attacker', () => {
+    const events = [
+      evt(10, 1, 5, 'opportunity_attack', { target_id: 13, hit: true, damage: 5 }, 20),
+      evt(11, 1, 5, 'attack', { target_id: 20, hit: true, damage: 10 }, 13),
+      evt(12, 1, 5, 'attack', { target_id: 20, hit: true, damage: 10 }, 13),
+    ];
+    expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 11)).toBe(5);
+    expect(sumTurnDamageBeforeEvent(events, 1, 5, 20, 11)).toBe(0);
+    expect(sumTurnDamageBeforeEvent(events, 1, 5, 20, 12)).toBe(10);
   });
 });
 

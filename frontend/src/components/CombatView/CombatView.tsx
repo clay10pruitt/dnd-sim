@@ -140,6 +140,8 @@ type CombatOverlay = {
   crit: boolean;
   fumble: boolean;
   attackBonus: number;
+  skillCheck: string | null;
+  skillModifier: number;
   total: number;
   damage: number;
   healing: number;
@@ -196,8 +198,18 @@ function resolveTurnOwnerId(
 }
 
 function overlayFromEvent(evt: CombatEvent): CombatOverlay {
+  const skillCheck = isStealthCheckEvent(evt)
+    ? ((evt.details?.skill as string | undefined) ?? 'stealth')
+    : null;
   const roll = (evt.details?.roll as number | undefined) ?? 0;
-  const total = (evt.details?.total as number | undefined) ?? 0;
+  const stealthTotal = evt.details?.stealth_roll as number | undefined;
+  const total =
+    (evt.details?.total as number | undefined) ??
+    stealthTotal ??
+    0;
+  const skillModifier =
+    (evt.details?.skill_modifier as number | undefined) ??
+    (skillCheck != null && roll > 0 ? total - roll : 0);
   const isSpell = evt.event_type === 'spell_cast';
   const attackMode = (evt.details?.attack_mode as string | undefined) ?? 'melee';
   const spellKind = (evt.details?.spell_kind as string | undefined) ?? '';
@@ -208,7 +220,11 @@ function overlayFromEvent(evt: CombatEvent): CombatOverlay {
     hit: evt.details?.hit === true,
     crit: (evt.details?.crit as boolean | undefined) ?? false,
     fumble: (evt.details?.fumble as boolean | undefined) ?? false,
-    attackBonus: (evt.details?.attack_bonus as number | undefined) ?? total - roll,
+    attackBonus: skillCheck
+      ? skillModifier
+      : (evt.details?.attack_bonus as number | undefined) ?? total - roll,
+    skillCheck,
+    skillModifier,
     total,
     damage: (evt.details?.damage as number | undefined) ?? 0,
     healing: (evt.details?.healing as number | undefined) ?? 0,
@@ -417,7 +433,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   /** `${round}:${turn}` when attack animation + label linger finished. */
   const attackAnimCompleteKeyRef = useRef<string | null>(null);
   /** Placement IDs whose opportunity-attack damage has been animated this turn. */
-  const oaDamageRevealedRef = useRef<Set<number>>(new Set());
   const lastAnimTurnKeyRef = useRef<string | null>(null);
   /** `${round}:${turn}` when the initiative animation finished. */
   const initiativeAnimCompleteKeyRef = useRef<string | null>(null);
@@ -511,7 +526,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     movementCompleteKeyRef.current = null;
     attackAnimCompleteKeyRef.current = null;
     initiativeAnimCompleteKeyRef.current = null;
-    oaDamageRevealedRef.current = new Set();
     lastAnimTurnKeyRef.current = null;
     revealedUpToEventIdRef.current = -1;
     setRevealedUpToEventId(-1);
@@ -524,7 +538,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       movementCompleteKeyRef.current = null;
       attackAnimCompleteKeyRef.current = null;
       initiativeAnimCompleteKeyRef.current = null;
-      oaDamageRevealedRef.current = new Set();
       lastAnimTurnKeyRef.current = animTurnKey;
       revealedUpToEventIdRef.current = -1;
       setRevealedUpToEventId(-1);
@@ -584,13 +597,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     [run, displayRound, displayTurn],
   );
 
-  const displayHpStats = useMemo(
-    () =>
-      replayCreatureStats(run, displayRound, displayTurn, {
-        includeCurrentTurn: turnReplaySettled,
-      }),
-    [run, displayRound, displayTurn, turnReplaySettled],
+  const replayProgressCreatureStats = useMemo(
+    () => replayCreatureStats(run, displayRound, displayTurn, replayProgressOptions),
+    [run, displayRound, displayTurn, replayProgressOptions],
   );
+
+  const displayHpStats = replayProgressCreatureStats;
 
   const replayStateByPlacement = useMemo(
     () => replayCreatureState(run, displayRound, displayTurn, replayProgressOptions),
@@ -631,6 +643,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   creatureStatsRef.current = creatureStats;
   const turnStartCreatureStatsRef = useRef(turnStartCreatureStats);
   turnStartCreatureStatsRef.current = turnStartCreatureStats;
+  const replayProgressCreatureStatsRef = useRef(replayProgressCreatureStats);
+  replayProgressCreatureStatsRef.current = replayProgressCreatureStats;
   const creatureByPlacementIdRef = useRef(creatureByPlacementId);
   creatureByPlacementIdRef.current = creatureByPlacementId;
   const creaturePlacementsRef = useRef(encounter.creature_placements);
@@ -740,6 +754,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     const turnReplaySettled = turnReplaySettledRef.current;
     const creatureStats = creatureStatsRef.current;
     const turnStartCreatureStats = turnStartCreatureStatsRef.current;
+    const replayProgressCreatureStats = replayProgressCreatureStatsRef.current;
     const creatureByPlacementId = creatureByPlacementIdRef.current;
     const creaturePlacements = creaturePlacementsRef.current;
 
@@ -786,7 +801,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       }
     }
 
-    const hpSourceStats = turnReplaySettled ? creatureStats : turnStartCreatureStats;
+    const hpSourceStats = turnReplaySettled ? creatureStats : replayProgressCreatureStats;
     for (const [id, stats] of hpSourceStats) {
       hp.set(id, { current: stats.current, max: stats.max });
       acMap.set(id, stats.ac);
@@ -989,42 +1004,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       displayTurn,
     );
 
-    // Per-target damage/heal pending this turn (stats are post-event; defer visually)
-    const pendingDamage = new Map<number, number>();
-    const pendingHeal = new Map<number, number>();
-    if (combatTargetId != null && combatHit && combatDamage > 0) {
-      pendingDamage.set(combatTargetId, combatDamage);
-    }
-    if (combatTargetId != null && combatHealing > 0) {
-      pendingHeal.set(combatTargetId, combatHealing);
-    }
-    for (const r of spellTargetResults) {
-      if (r.damage && r.damage > 0) pendingDamage.set(r.target_id, r.damage);
-      if (r.healing && r.healing > 0) pendingHeal.set(r.target_id, r.healing);
-    }
-    for (const oa of oaEventsThisTurn) {
-      const targetId = oa.details?.target_id as number | undefined;
-      const dmg = (oa.details?.damage as number | undefined) ?? 0;
-      if (oa.details?.hit === true && targetId != null && dmg > 0) {
-        pendingDamage.set(targetId, (pendingDamage.get(targetId) ?? 0) + dmg);
-      }
-    }
-    for (const saveEvt of saveEventsThisTurn) {
-      const actorId = saveEvt.actor_id;
-      const dmg = (saveEvt.details?.damage as number | undefined) ?? 0;
-      if (actorId != null && dmg > 0) {
-        pendingDamage.set(actorId, (pendingDamage.get(actorId) ?? 0) + dmg);
-      }
-    }
-    const oaDamageByTarget = new Map<number, number>();
-    for (const oa of oaEventsThisTurn) {
-      const targetId = oa.details?.target_id as number | undefined;
-      const dmg = (oa.details?.damage as number | undefined) ?? 0;
-      if (oa.details?.hit === true && targetId != null && dmg > 0) {
-        oaDamageByTarget.set(targetId, (oaDamageByTarget.get(targetId) ?? 0) + dmg);
-      }
-    }
-
     // Initiative events for Init round animation (event order = roll order)
     const initiativeEvents = (run?.events ?? []).filter(
       (e) => e.round_number === 0 && e.event_type === 'initiative' && e.actor_id != null,
@@ -1053,6 +1032,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     const renderFrame = (phase: AnimPhase) => {
       phaseRef.current = phase;
       const cellSize = cellSizeRef.current;
+      const frameProgressStats = turnReplaySettled
+        ? creatureStats
+        : replayCreatureStats(run ?? undefined, displayRound, displayTurn, {
+            includeCurrentTurn: false,
+            currentTurnUpToEventId: revealedUpToEventIdRef.current,
+          });
       // Background + gutter
       ctx.fillStyle = '#111827';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1455,32 +1440,23 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         const displayName = placementName[cid] ?? creature?.name ?? '??';
         drawCreatureLabel(ctx, displayName, cx, cy, r, cellSize);
 
-        // HP bar — show pre-damage HP until attack anim, then drain smoothly
-        let hpData = hp.get(cid);
-        const damageAmt = pendingDamage.get(cid);
-        const healAmt = pendingHeal.get(cid);
-        const oaDmg = oaDamageByTarget.get(cid) ?? 0;
-        const mainDamageAmt =
-          damageAmt != null ? Math.max(0, damageAmt - oaDmg) : undefined;
-        const endHp = creatureStats.get(cid);
-        const postCurrent = endHp?.current ?? hpData?.current ?? 0;
+        // HP bar — replay progress baseline; drain only on the active damage target
+        const hpBase = hp.get(cid);
+        const progressCurrent = frameProgressStats.get(cid)?.current ?? hpBase?.current ?? 0;
+        let hpCurrent = progressCurrent;
+        const hpMax = hpBase?.max ?? 1;
 
         if (
           !turnReplaySettled &&
-          hpData &&
           phase.kind === 'moving-hit' &&
           cid === phase.damageTargetId &&
           phase.damageAmount > 0
         ) {
-          const turnStartCurrent = turnStartCreatureStats.get(cid)?.current ?? postCurrent;
+          const turnStartCurrent = turnStartCreatureStats.get(cid)?.current ?? progressCurrent;
           const t = damageDrainFraction(phase.t);
-          hpData = {
-            ...hpData,
-            current: Math.round(turnStartCurrent - phase.damageAmount * t),
-          };
+          hpCurrent = Math.round(turnStartCurrent - phase.damageAmount * t);
         } else if (
           !turnReplaySettled &&
-          hpData &&
           phase.kind === 'attacking' &&
           activeOverlay &&
           activeOverlay.targetId === cid &&
@@ -1488,7 +1464,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           activeOverlay.damage > 0 &&
           phase.attackEventId != null
         ) {
-          const turnStartCurrent = turnStartCreatureStats.get(cid)?.current ?? postCurrent;
+          const turnStartCurrent = turnStartCreatureStats.get(cid)?.current ?? progressCurrent;
           const damageBefore = sumTurnDamageBeforeEvent(
             run?.events ?? [],
             displayRound,
@@ -1498,108 +1474,54 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           );
           const preAttack = turnStartCurrent - damageBefore;
           const t = damageDrainFraction(phase.t);
-          hpData = {
-            ...hpData,
-            current: Math.round(preAttack - activeOverlay.damage * t),
-          };
+          hpCurrent = Math.round(preAttack - activeOverlay.damage * t);
         } else if (
           !turnReplaySettled &&
-          hpData &&
           phase.kind === 'attacking' &&
           phase.attackEventId != null &&
           isSpellCombat &&
           spellKind === 'save' &&
-          damageAmt &&
-          damageAmt > 0 &&
           (saveEventsThisTurn.length === 0 ||
             saveEventsThisTurn.some((e) => e.actor_id === cid))
         ) {
           const saveIdx = saveEventsThisTurn.findIndex((e) => e.actor_id === cid);
           const saveDmg =
             saveIdx >= 0
-              ? ((saveEventsThisTurn[saveIdx].details?.damage as number | undefined) ?? damageAmt)
-              : damageAmt;
-          const turnStartCurrent = turnStartCreatureStats.get(cid)?.current ?? postCurrent;
-          const damageBefore = sumTurnDamageBeforeEvent(
-            run?.events ?? [],
-            displayRound,
-            displayTurn,
-            cid,
-            phase.attackEventId,
-          );
-          const preSave = turnStartCurrent - damageBefore;
-          const staggerFrac =
-            saveIdx > 0 && saveEventsThisTurn.length > 1
-              ? (saveIdx / (saveEventsThisTurn.length - 1)) *
-                (LABEL_STAGGER_MS / ATTACK_DURATION_MS)
+              ? ((saveEventsThisTurn[saveIdx].details?.damage as number | undefined) ?? 0)
               : 0;
-          const remaining = Math.max(0.001, 1 - staggerFrac);
-          const t = damageDrainFraction(Math.min(1, (phase.t - staggerFrac) / remaining));
-          hpData = {
-            ...hpData,
-            current: Math.round(preSave - saveDmg * t),
-          };
-        } else if (!turnReplaySettled && hpData && damageAmt && (hasCombatAction || oaDmg > 0)) {
-          const preCurrent = Math.min(hpData.max, postCurrent + damageAmt);
-          const mainPre = Math.min(hpData.max, postCurrent + (mainDamageAmt ?? 0));
-          if (phase.kind === 'attacking' && activeOverlay && !activeOverlay.isSpell) {
-            const animDmg = activeOverlay.moverHoldCell ? activeOverlay.damage : (mainDamageAmt ?? damageAmt);
-            const startHp = activeOverlay.moverHoldCell
-              ? Math.min(hpData.max, postCurrent + oaDmg)
-              : preCurrent;
-            const t = damageDrainFraction(phase.t);
-            hpData = {
-              ...hpData,
-              current: Math.round(startHp - animDmg * t),
-            };
-          } else if (phase.kind === 'attacking' && hasCombatAction) {
-            const t = damageDrainFraction(phase.t);
-            hpData = {
-              ...hpData,
-              current: Math.round(mainPre - (mainDamageAmt ?? damageAmt) * t),
-            };
-          } else if (
-            attackAnimCompleteKeyRef.current === animTurnKey &&
-            (oaDmg === 0 || oaDamageRevealedRef.current.has(cid))
-          ) {
-            hpData = { ...hpData, current: postCurrent };
-          } else if (
-            oaDmg > 0 &&
-            !oaDamageRevealedRef.current.has(cid) &&
-            phase.kind !== 'moving-hit'
-          ) {
-            hpData = { ...hpData, current: Math.min(hpData.max, postCurrent + oaDmg) };
-          } else if (
-            mainDamageAmt &&
-            mainDamageAmt > 0 &&
-            combatTargetId === cid &&
-            attackAnimCompleteKeyRef.current !== animTurnKey
-          ) {
-            hpData = { ...hpData, current: preCurrent };
-          } else if (oaDamageRevealedRef.current.has(cid)) {
-            hpData = {
-              ...hpData,
-              current: Math.min(hpData.max, postCurrent + (mainDamageAmt ?? 0)),
-            };
-          } else {
-            hpData = { ...hpData, current: preCurrent };
+          if (saveDmg > 0) {
+            const turnStartCurrent = turnStartCreatureStats.get(cid)?.current ?? progressCurrent;
+            const damageBefore = sumTurnDamageBeforeEvent(
+              run?.events ?? [],
+              displayRound,
+              displayTurn,
+              cid,
+              phase.attackEventId,
+            );
+            const preSave = turnStartCurrent - damageBefore;
+            const staggerFrac =
+              saveIdx > 0 && saveEventsThisTurn.length > 1
+                ? (saveIdx / (saveEventsThisTurn.length - 1)) *
+                  (LABEL_STAGGER_MS / ATTACK_DURATION_MS)
+                : 0;
+            const remaining = Math.max(0.001, 1 - staggerFrac);
+            const t = damageDrainFraction(Math.min(1, (phase.t - staggerFrac) / remaining));
+            hpCurrent = Math.round(preSave - saveDmg * t);
           }
-        } else if (!turnReplaySettled && hpData && healAmt && hasCombatAction) {
-          const preCurrent = Math.max(0, postCurrent - healAmt);
-          if (phase.kind === 'attacking') {
-            const t = damageDrainFraction(phase.t);
-            hpData = {
-              ...hpData,
-              current: Math.round(preCurrent + healAmt * t),
-            };
-          } else if (attackAnimCompleteKeyRef.current === animTurnKey) {
-            hpData = { ...hpData, current: postCurrent };
-          } else {
-            hpData = { ...hpData, current: preCurrent };
-          }
+        } else if (
+          !turnReplaySettled &&
+          phase.kind === 'attacking' &&
+          activeOverlay &&
+          activeOverlay.targetId === cid &&
+          activeOverlay.healing > 0 &&
+          phase.attackEventId != null
+        ) {
+          const turnStartCurrent = turnStartCreatureStats.get(cid)?.current ?? progressCurrent;
+          const t = damageDrainFraction(phase.t);
+          hpCurrent = Math.round(turnStartCurrent + activeOverlay.healing * t);
         }
-        if (hpData && !isDead) {
-          const ratio = Math.max(0, hpData.current / hpData.max);
+        if (hpBase && !isDead) {
+          const ratio = Math.max(0, hpCurrent / hpMax);
           const barW = cellSize - 6;
           const barX = cx - barW / 2;
           const barH = 4;
@@ -1621,7 +1543,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           ctx.textBaseline = 'top';
           ctx.textAlign = 'left';
           const textY = barY + barH + 1;
-          ctx.fillText(`${hpData.current}/${hpData.max}`, barX, textY);
+          ctx.fillText(`${hpCurrent}/${hpMax}`, barX, textY);
           const acVal = acMap.get(cid);
           if (acVal != null) {
             ctx.textAlign = 'right';
@@ -1721,12 +1643,17 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         };
 
         // Attack-roll label above caster (weapon attacks + opportunity attacks)
-        if (attackerPos && elapsedSec > 0 && !ov.isSpell) {
+        if (attackerPos && elapsedSec > 0 && ov.skillCheck) {
           const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
           const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const bonusStr = ov.attackBonus >= 0 ? `+ ${ov.attackBonus}` : `- ${Math.abs(ov.attackBonus)}`;
-          const rollLabel = `1d20 ${bonusStr} = ${ov.total}`;
+          const rollLabel = formatD20RollLabel(ov.skillModifier, ov.total);
+          pushLabel(actorId, aCx, aCy, tokenR, 0, rollLabel, '#86efac', Math.max(9, cellSize * 0.2), false);
+        } else if (attackerPos && elapsedSec > 0 && !ov.isSpell) {
+          const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
+          const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
+          const tokenR = cellSize / 2 - 3;
+          const rollLabel = formatD20RollLabel(ov.attackBonus, ov.total);
           const labelColor = ov.crit ? '#fbbf24' : ov.fumble ? '#ef4444' : '#e5e7eb';
           pushLabel(actorId, aCx, aCy, tokenR, 0, rollLabel, labelColor, Math.max(9, cellSize * 0.2), ov.crit || ov.fumble);
         }
@@ -1734,8 +1661,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
           const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
-          const bonusStr = ov.attackBonus >= 0 ? `+ ${ov.attackBonus}` : `- ${Math.abs(ov.attackBonus)}`;
-          const rollLabel = `1d20 ${bonusStr} = ${ov.total}`;
+          const rollLabel = formatD20RollLabel(ov.attackBonus, ov.total);
           const labelColor = ov.crit ? '#fbbf24' : ov.fumble ? '#ef4444' : '#c4b5fd';
           pushLabel(actorId, aCx, aCy, tokenR, 0, rollLabel, labelColor, Math.max(9, cellSize * 0.2), ov.crit || ov.fumble);
         }
@@ -1927,14 +1853,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const cy = GUTTER + pos[1] * cellSize + cellSize / 2;
           const r = cellSize / 2 - 3;
           const baseY = cy - r - 14;
-          const bonusStr = dexMod >= 0 ? `+ ${dexMod}` : `- ${Math.abs(dexMod)}`;
           initSpecs.push({
             anchorKey: labelAnchorKey(actorId, cx, baseY),
             cx,
             baseY,
             startSec,
             lingerSec: DEFAULT_LABEL_LINGER_SEC,
-            text: `1d20 ${bonusStr} = ${total}`,
+            text: formatD20RollLabel(dexMod, total),
             color: '#93c5fd',
             fontSize: Math.max(9, cellSize * 0.2),
             bold: false,
@@ -1951,7 +1876,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
     attackOverlayStartMsRef.current = null;
 
-    const hasCombatAction = combatEventThisTurn != null;
     const hasInitiative = displayRound === 0 && initiativeEvents.length > 0;
     const pathEndIdx = animPath.length - 1;
 
@@ -2087,23 +2011,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       const oa = oaEventsThisTurn[oaIndex];
       const moverFrom = oa.details?.mover_from as [number, number] | undefined;
       const fromIdx = moverFrom ? findPathIndex(animPath, moverFrom) : cursor;
-      const targetId = oa.details?.target_id as number | undefined;
-      const dmg = (oa.details?.damage as number | undefined) ?? 0;
-      const hit = oa.details?.hit === true;
 
       const afterApproach = () => {
         runOaAttackPhase(oa, () => {
-          const hitDamage =
-            hit && targetId != null && dmg > 0
-              ? { damageTargetId: targetId, damageAmount: dmg }
-              : undefined;
           const nextOa = oaEventsThisTurn[oaIndex + 1];
           const nextFromIdx = nextOa?.details?.mover_from
             ? findPathIndex(animPath, nextOa.details.mover_from as [number, number])
             : pathEndIdx;
           const segEnd = Math.max(fromIdx, nextFromIdx);
 
-          runMoveSegment(fromIdx, segEnd, hitDamage, () => {
+          runMoveSegment(fromIdx, segEnd, undefined, () => {
             runMovementWithOAs(segEnd, oaIndex + 1, onDone);
           });
         });
@@ -2216,9 +2133,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           rafRef.current = requestAnimationFrame(loop);
         } else {
           movementCursorRef.current = segEnd;
-          if (hitDamage) {
-            oaDamageRevealedRef.current.add(hitDamage.damageTargetId);
-          }
           if (onDone) {
             onDone();
           } else {

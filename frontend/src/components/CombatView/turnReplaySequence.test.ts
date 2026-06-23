@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { CombatEvent } from '../../api/types';
 import {
   filterVisibleLogEvents,
+  formatD20RollLabel,
   getTurnEvents,
   getTurnReplaySkipAction,
+  isStealthCheckEvent,
   movementBlockEndIndex,
   needsAttackAnimation,
   needsBriefPause,
@@ -65,6 +67,17 @@ describe('movementBlockEndIndex', () => {
     ];
     expect(movementBlockEndIndex(turnEvents, 0)).toBe(2);
   });
+
+  it('keeps post-move attacks outside the movement block', () => {
+    const turnEvents = [
+      evt(1, 1, 1, 'opportunity_attack'),
+      evt(2, 1, 1, 'move'),
+      evt(3, 1, 1, 'attack'),
+      evt(4, 1, 1, 'attack'),
+    ];
+    expect(movementBlockEndIndex(turnEvents, 0)).toBe(2);
+    expect(getTurnEvents(turnEvents, 1, 1).map((e) => e.id)).toEqual([1, 2, 3, 4]);
+  });
 });
 
 describe('getTurnReplaySkipAction', () => {
@@ -84,5 +97,29 @@ describe('event animation classification', () => {
     expect(needsAttackAnimation(evt(2, 1, 1, 'use_feature'))).toBe(false);
     expect(needsBriefPause(evt(2, 1, 1, 'use_feature'))).toBe(true);
     expect(needsBriefPause(evt(3, 1, 1, 'death'))).toBe(false);
+  });
+
+  it('animates stealth hide but not non-roll bonus actions', () => {
+    const hideEvt = {
+      ...evt(4, 1, 1, 'bonus_action'),
+      details: { skill: 'stealth', roll: 12, skill_modifier: 7, total: 19 },
+    } as CombatEvent;
+    const dashEvt = {
+      ...evt(5, 1, 1, 'bonus_action'),
+      details: { bonus_action: 'Cunning Action: Dash' },
+    } as CombatEvent;
+
+    expect(isStealthCheckEvent(hideEvt)).toBe(true);
+    expect(needsAttackAnimation(hideEvt)).toBe(true);
+    expect(needsAttackAnimation(dashEvt)).toBe(false);
+    expect(needsAttackAnimation(evt(6, 1, 1, 'hide'))).toBe(true);
+  });
+});
+
+describe('formatD20RollLabel', () => {
+  it('formats positive and negative modifiers like attack labels', () => {
+    expect(formatD20RollLabel(7, 19)).toBe('1d20 + 7 = 19');
+    expect(formatD20RollLabel(-1, 14)).toBe('1d20 - 1 = 14');
+    expect(formatD20RollLabel(0, 12)).toBe('1d20 + 0 = 12');
   });
 });
