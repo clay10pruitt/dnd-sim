@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { CombatEvent } from '../../api/types';
+import type { CombatEvent, CombatRun } from '../../api/types';
 import {
   collectDeferredDeathIds,
+  replayCreatureStats,
   shouldApplyReplayEvent,
   sumTurnDamageBeforeEvent,
 } from './replayCreatureStats';
@@ -33,6 +34,39 @@ describe('shouldApplyReplayEvent', () => {
   it('includes prior turns and excludes future turns', () => {
     expect(shouldApplyReplayEvent(evt(1, 1, 4, 'attack'), 1, 5, false)).toBe(true);
     expect(shouldApplyReplayEvent(evt(2, 1, 6, 'attack'), 1, 5, false)).toBe(false);
+  });
+});
+
+describe('replayCreatureStats', () => {
+  const run = {
+    initial_state: {
+      creatures: [{ id: 13, current_hp: 44, max_hp: 44, ac: 16 }],
+    },
+    events: [
+      evt(10, 1, 5, 'attack', {
+        target_id: 13,
+        target_hp: 30,
+        hit: true,
+        damage: 14,
+      }),
+      evt(11, 1, 5, 'attack', {
+        target_id: 13,
+        target_hp: 0,
+        hit: true,
+        damage: 30,
+        target_dead: true,
+      }),
+    ],
+  } as unknown as CombatRun;
+
+  it('turn-start snapshot omits current-turn damage', () => {
+    const stats = replayCreatureStats(run, 1, 5, { includeCurrentTurn: false });
+    expect(stats.get(13)?.current).toBe(44);
+  });
+
+  it('full replay applies all damage on the current turn', () => {
+    const stats = replayCreatureStats(run, 1, 5, { includeCurrentTurn: true });
+    expect(stats.get(13)?.current).toBe(0);
   });
 });
 

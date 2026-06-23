@@ -18,6 +18,14 @@ import { CreatureCard } from './CreatureCard';
 import { resolvePreparedSpells } from './preparedSpells';
 import { InitiativeEntry } from './InitiativeEntry';
 import { getDisplayLevel } from '../../utils/displayLevel';
+import {
+  filterVisibleLogEvents,
+  getTurnEvents,
+  isMovementPhaseEvent,
+  movementBlockEndIndex,
+  needsAttackAnimation,
+  needsBriefPause,
+} from './turnReplaySequence';
 
 const GUTTER = 20; // px reserved along the top and left for grid labels
 const BASE_CELL_SIZE = 56;
@@ -216,6 +224,7 @@ const LABEL_LINGER_MS = 3000;
 const LABEL_STAGGER_MS = 500;
 const MOVE_DURATION_MS = 600;
 const PAUSE_DURATION_MS = 500;
+const EVENT_PAUSE_MS = 400;
 const ATTACK_DURATION_MS = 400;
 const INITIATIVE_DURATION_MS = LABEL_STAGGER_MS + LABEL_LINGER_MS;
 
@@ -412,6 +421,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const initiativeAnimCompleteKeyRef = useRef<string | null>(null);
   /** Initiative/card replay includes current-turn events only after turn animation settles. */
   const [turnReplaySettled, setTurnReplaySettled] = useState(false);
+  const [revealedUpToEventId, setRevealedUpToEventId] = useState(-1);
+  const revealedUpToEventIdRef = useRef(-1);
   const markTurnReplaySettledRef = useRef<(settled: boolean) => void>(() => {});
   markTurnReplaySettledRef.current = setTurnReplaySettled;
 
@@ -552,6 +563,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     () =>
       replayCreatureStats(run, displayRound, displayTurn, { includeCurrentTurn: false }),
     [run, displayRound, displayTurn],
+  );
+
+  const displayHpStats = useMemo(
+    () => (turnReplaySettled ? creatureStats : turnStartCreatureStats),
+    [turnReplaySettled, creatureStats, turnStartCreatureStats],
   );
 
   const replayStateByPlacement = useMemo(
@@ -719,7 +735,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       }
     }
 
-    for (const [id, stats] of turnStartCreatureStats) {
+    const hpSourceStats = turnReplaySettled ? creatureStats : turnStartCreatureStats;
+    for (const [id, stats] of hpSourceStats) {
       hp.set(id, { current: stats.current, max: stats.max });
       acMap.set(id, stats.ac);
     }
@@ -1385,7 +1402,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         const endHp = creatureStats.get(cid);
         const postCurrent = endHp?.current ?? hpData?.current ?? 0;
 
-        if (hpData && phase.kind === 'moving-hit' && cid === phase.damageTargetId && phase.damageAmount > 0) {
+        if (
+          !turnReplaySettled &&
+          hpData &&
+          phase.kind === 'moving-hit' &&
+          cid === phase.damageTargetId &&
+          phase.damageAmount > 0
+        ) {
           const turnStartCurrent = turnStartCreatureStats.get(cid)?.current ?? postCurrent;
           const t = easeInOut(phase.t);
           hpData = {
@@ -1393,6 +1416,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             current: Math.round(turnStartCurrent - phase.damageAmount * t),
           };
         } else if (
+          !turnReplaySettled &&
           hpData &&
           phase.kind === 'attacking' &&
           activeOverlay &&
@@ -1415,7 +1439,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             ...hpData,
             current: Math.round(preAttack - activeOverlay.damage * t),
           };
-        } else if (hpData && damageAmt && (hasCombatAction || oaDmg > 0)) {
+        } else if (!turnReplaySettled && hpData && damageAmt && (hasCombatAction || oaDmg > 0)) {
           const preCurrent = Math.min(hpData.max, postCurrent + damageAmt);
           const mainPre = Math.min(hpData.max, postCurrent + (mainDamageAmt ?? 0));
           if (phase.kind === 'attacking' && activeOverlay && !activeOverlay.isSpell) {
@@ -1459,7 +1483,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           } else {
             hpData = { ...hpData, current: preCurrent };
           }
-        } else if (hpData && healAmt && hasCombatAction) {
+        } else if (!turnReplaySettled && hpData && healAmt && hasCombatAction) {
           const preCurrent = Math.max(0, postCurrent - healAmt);
           if (phase.kind === 'attacking') {
             const t = easeInOut(phase.t);
@@ -2223,8 +2247,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                   .map((e) => {
                     const actorId = e.actor_id;
                     if (actorId == null) return null;
-                    const replayHp = replayStateByPlacement.get(actorId)?.hp;
+                    const replayHp = displayHpStats.get(actorId);
                     const isDead = replayHp != null && replayHp.current <= 0;
+                    const replayState = replayStateByPlacement.get(actorId);
+                    const displayReplayState =
+                      replayState && replayHp ? { ...replayState, hp: replayHp } : replayState;
                     const isActive =
                       displayRound > 0 && e.actor_id === activePlacementId;
                     const templateCreature = creatureByPlacementId.get(actorId);
@@ -2241,7 +2268,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                         isActive={isActive}
                         isDead={isDead}
                         isFocused={focusedPlacementId === actorId}
-                        replayState={replayStateByPlacement.get(actorId)}
+                        replayState={displayReplayState}
                         onHover={setFocusedPlacementId}
                       />
                     );
@@ -2382,16 +2409,18 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
               {focusedPlacementId != null && (() => {
                 const template = creatureByPlacementId.get(focusedPlacementId);
                 const rs = replayStateByPlacement.get(focusedPlacementId);
+                const cardHp = displayHpStats.get(focusedPlacementId);
                 const initEvt = run.events.find(
                   (e) => e.event_type === 'initiative' && e.actor_id === focusedPlacementId,
                 );
-                if (!template || !rs) return null;
+                if (!template || !rs || !cardHp) return null;
+                const cardState = { ...rs, hp: cardHp };
                 return (
                   <CreatureCard
                     creature={template}
                     placementName={initEvt?.actor_name ?? template.name}
-                    replayState={rs}
-                    resourceRows={getResourceRows(template, rs)}
+                    replayState={cardState}
+                    resourceRows={getResourceRows(template, cardState)}
                     preparedSpells={resolvePreparedSpells(template, spellById)}
                   />
                 );
