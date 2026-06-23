@@ -35,6 +35,13 @@ describe('shouldApplyReplayEvent', () => {
     expect(shouldApplyReplayEvent(evt(1, 1, 4, 'attack'), 1, 5, false)).toBe(true);
     expect(shouldApplyReplayEvent(evt(2, 1, 6, 'attack'), 1, 5, false)).toBe(false);
   });
+
+  it('applies partial current turn when currentTurnUpToEventId is set', () => {
+    const early = evt(10, 1, 5, 'attack');
+    const late = evt(11, 1, 5, 'attack');
+    expect(shouldApplyReplayEvent(early, 1, 5, false, 10)).toBe(true);
+    expect(shouldApplyReplayEvent(late, 1, 5, false, 10)).toBe(false);
+  });
 });
 
 describe('replayCreatureStats', () => {
@@ -67,6 +74,14 @@ describe('replayCreatureStats', () => {
   it('full replay applies all damage on the current turn', () => {
     const stats = replayCreatureStats(run, 1, 5, { includeCurrentTurn: true });
     expect(stats.get(13)?.current).toBe(0);
+  });
+
+  it('partial replay applies only revealed current-turn events', () => {
+    const stats = replayCreatureStats(run, 1, 5, {
+      includeCurrentTurn: false,
+      currentTurnUpToEventId: 10,
+    });
+    expect(stats.get(13)?.current).toBe(30);
   });
 });
 

@@ -9,6 +9,8 @@ export type CreatureStats = {
 export type ReplayOptions = {
   /** When false, omit events on the current turn (turn-start snapshot). Default true. */
   includeCurrentTurn?: boolean;
+  /** During sequential replay, apply only current-turn events with id <= this value. */
+  currentTurnUpToEventId?: number;
 };
 
 /** Whether a replay event should be applied at the given scrub position. */
@@ -17,6 +19,7 @@ export function shouldApplyReplayEvent(
   displayRound: number,
   displayTurn: number | null,
   includeCurrentTurn = true,
+  currentTurnUpToEventId?: number,
 ): boolean {
   if (displayRound !== -1) {
     if (evt.round_number === -1) return false;
@@ -26,8 +29,14 @@ export function shouldApplyReplayEvent(
       evt.turn_order != null &&
       displayTurn != null
     ) {
-      if (!includeCurrentTurn && evt.turn_order === displayTurn) return false;
       if (evt.turn_order > displayTurn) return false;
+      if (evt.turn_order === displayTurn) {
+        if (currentTurnUpToEventId != null) {
+          if (evt.id > currentTurnUpToEventId) return false;
+        } else if (!includeCurrentTurn) {
+          return false;
+        }
+      }
     }
   }
   return true;
@@ -50,9 +59,18 @@ function replayEvents(
   displayRound: number,
   displayTurn: number | null,
   includeCurrentTurn: boolean,
+  currentTurnUpToEventId?: number,
 ): void {
   for (const evt of events) {
-    if (!shouldApplyReplayEvent(evt, displayRound, displayTurn, includeCurrentTurn)) {
+    if (
+      !shouldApplyReplayEvent(
+        evt,
+        displayRound,
+        displayTurn,
+        includeCurrentTurn,
+        currentTurnUpToEventId,
+      )
+    ) {
       if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
         break;
       }
@@ -108,6 +126,7 @@ export function replayCreatureStats(
 ): Map<number, CreatureStats> {
   const stats = new Map<number, CreatureStats>();
   const includeCurrentTurn = options.includeCurrentTurn ?? true;
+  const currentTurnUpToEventId = options.currentTurnUpToEventId;
 
   if (!run) return stats;
 
@@ -122,7 +141,14 @@ export function replayCreatureStats(
     }
   }
 
-  replayEvents(run.events, stats, displayRound, displayTurn, includeCurrentTurn);
+  replayEvents(
+    run.events,
+    stats,
+    displayRound,
+    displayTurn,
+    includeCurrentTurn,
+    currentTurnUpToEventId,
+  );
   return stats;
 }
 

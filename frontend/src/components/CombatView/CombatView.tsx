@@ -511,6 +511,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     initiativeAnimCompleteKeyRef.current = null;
     oaDamageRevealedRef.current = new Set();
     lastAnimTurnKeyRef.current = null;
+    revealedUpToEventIdRef.current = -1;
+    setRevealedUpToEventId(-1);
     setTurnReplaySettled(false);
   }, [runId]);
 
@@ -522,6 +524,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       initiativeAnimCompleteKeyRef.current = null;
       oaDamageRevealedRef.current = new Set();
       lastAnimTurnKeyRef.current = animTurnKey;
+      revealedUpToEventIdRef.current = -1;
+      setRevealedUpToEventId(-1);
       setTurnReplaySettled(false);
     }
   }, [animTurnKey]);
@@ -537,17 +541,30 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     displayRound === -1 || (isLastTurn && isLastRound && !hasEndRound);
   const atStart = isFirstTurn && isFirstRound && displayRound !== -1;
 
-  const visibleEvents =
-    run?.events.filter((e) => {
-      // End round: show all events including combat_end
-      if (displayRound === -1) return true;
-      // Normal rounds: exclude everything with round_number -1 (End events)
-      if (e.round_number === -1) return false;
-      if (e.round_number < displayRound) return true;
-      if (e.round_number > displayRound) return false;
-      if (e.turn_order == null) return true;
-      return displayTurn != null && e.turn_order <= displayTurn;
-    }) ?? [];
+  const visibleEvents = useMemo(
+    () =>
+      run
+        ? filterVisibleLogEvents(
+            run.events,
+            displayRound,
+            displayTurn,
+            turnReplaySettled,
+            revealedUpToEventId,
+          )
+        : [],
+    [run, displayRound, displayTurn, turnReplaySettled, revealedUpToEventId],
+  );
+
+  const replayProgressOptions = useMemo(
+    () =>
+      turnReplaySettled
+        ? { includeCurrentTurn: true as const }
+        : {
+            includeCurrentTurn: false as const,
+            currentTurnUpToEventId: revealedUpToEventId,
+          },
+    [turnReplaySettled, revealedUpToEventId],
+  );
 
   const activePlacementId = useMemo(() => {
     if (!run || displayTurn == null) return null;
@@ -566,24 +583,25 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   );
 
   const displayHpStats = useMemo(
-    () => (turnReplaySettled ? creatureStats : turnStartCreatureStats),
-    [turnReplaySettled, creatureStats, turnStartCreatureStats],
+    () => replayCreatureStats(run, displayRound, displayTurn, replayProgressOptions),
+    [run, displayRound, displayTurn, replayProgressOptions],
   );
 
   const replayStateByPlacement = useMemo(
-    () =>
-      replayCreatureState(run, displayRound, displayTurn, {
-        includeCurrentTurn: turnReplaySettled,
-      }),
-    [run, displayRound, displayTurn, turnReplaySettled],
+    () => replayCreatureState(run, displayRound, displayTurn, replayProgressOptions),
+    [run, displayRound, displayTurn, replayProgressOptions],
   );
 
   const placementPositions = useMemo(
     () =>
-      replayPositions(run, displayRound, displayTurn, encounter.creature_placements, {
-        includeCurrentTurn: turnReplaySettled,
-      }),
-    [run, displayRound, displayTurn, encounter.creature_placements, turnReplaySettled],
+      replayPositions(
+        run,
+        displayRound,
+        displayTurn,
+        encounter.creature_placements,
+        replayProgressOptions,
+      ),
+    [run, displayRound, displayTurn, encounter.creature_placements, replayProgressOptions],
   );
 
   const creatureByPlacementId = useMemo(() => {
@@ -673,7 +691,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     if (logRef.current) {
       logRef.current.scrollTop = logRef.current.scrollHeight;
     }
-  }, [displayRound, viewTurn]);
+  }, [displayRound, viewTurn, revealedUpToEventId, turnReplaySettled]);
 
   // Redraw at new scale without restarting turn animations.
   useEffect(() => {
@@ -747,13 +765,18 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           evt.event_type === 'move' ||
           evt.event_type === 'zone_created' ||
           evt.event_type === 'zone_removed';
-        const includeEvt = isMoveOrZone
-          ? turnReplaySettled
-          : evt.event_type === 'death'
-            ? turnReplaySettled
+        const includeEvt =
+          isMoveOrZone || evt.event_type === 'death'
+            ? shouldApplyReplayEvent(
+                evt,
+                displayRound,
+                displayTurn,
+                turnReplaySettled,
+                turnReplaySettled ? undefined : revealedUpToEventIdRef.current,
+              )
             : false;
 
-        if (!shouldApplyReplayEvent(evt, displayRound, displayTurn, includeEvt)) {
+        if (!includeEvt) {
           if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
             break;
           }
@@ -1915,32 +1938,187 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       rafRef.current = requestAnimationFrame(loop);
     };
 
-    const runAttackSequence = (attackIndex: number) => {
-      if (attackIndex >= attackEventsThisTurn.length) {
-        attackAnimCompleteKeyRef.current = animTurnKey;
-        markTurnSettled();
-        renderFrame({ kind: 'idle' });
-        return;
-      }
-      const evt = attackEventsThisTurn[attackIndex];
-      runAttackPhase(
-        performance.now(),
-        overlayFromEvent(evt),
-        evt.id,
-        () => runAttackSequence(attackIndex + 1),
-      );
+    const turnEvents = getTurnEvents(run?.events ?? [], displayRound, displayTurn);
+
+    const revealEvent = (evt: CombatEvent) => {
+      revealedUpToEventIdRef.current = Math.max(revealedUpToEventIdRef.current, evt.id);
+      setRevealedUpToEventId(revealedUpToEventIdRef.current);
     };
 
-    const startCombatAnimation = () => {
-      if (attackEventsThisTurn.length > 0) {
-        runAttackSequence(0);
-      } else if (combatEventThisTurn) {
+    const finishTurn = () => {
+      attackAnimCompleteKeyRef.current = animTurnKey;
+      markTurnSettled();
+      renderFrame({ kind: 'idle' });
+    };
+
+    const runEventPause = (onDone: () => void) => {
+      const startMs = performance.now();
+      const loop = (now: number) => {
+        const t = Math.min((now - startMs) / EVENT_PAUSE_MS, 1);
+        renderFrame({ kind: 'pausing', t });
+        if (t < 1) {
+          rafRef.current = requestAnimationFrame(loop);
+        } else {
+          onDone();
+        }
+      };
+      rafRef.current = requestAnimationFrame(loop);
+    };
+
+    const runOaAttackPhase = (oaEvt: CombatEvent, onDone: () => void) => {
+      revealEvent(oaEvt);
+      const overlay = overlayFromEvent(oaEvt);
+      const moverFrom = oaEvt.details?.mover_from as [number, number] | undefined;
+      if (moverFrom && animPath.length >= 2) {
+        movementCursorRef.current = findPathIndex(animPath, moverFrom);
+      }
+      const startMs = performance.now();
+      attackOverlayStartMsRef.current = startMs;
+      const lingerEndMs = startMs + LABEL_LINGER_MS;
+      const loop = (now: number) => {
+        const t = Math.min((now - startMs) / ATTACK_DURATION_MS, 1);
+        renderFrame({ kind: 'attacking', t, overlay });
+        if (t < 1) {
+          rafRef.current = requestAnimationFrame(loop);
+        } else {
+          const lingerLoop = (lingerNow: number) => {
+            renderFrame({ kind: 'attacking', t: 1, overlay });
+            if (lingerNow < lingerEndMs) {
+              rafRef.current = requestAnimationFrame(lingerLoop);
+            } else {
+              attackOverlayStartMsRef.current = null;
+              onDone();
+            }
+          };
+          rafRef.current = requestAnimationFrame(lingerLoop);
+        }
+      };
+      rafRef.current = requestAnimationFrame(loop);
+    };
+
+    const runMovementWithOAs = (
+      cursor: number,
+      oaIndex: number,
+      onDone: () => void,
+    ) => {
+      movementCursorRef.current = cursor;
+      if (oaIndex >= oaEventsThisTurn.length) {
+        if (cursor < pathEndIdx) {
+          runMoveSegment(cursor, pathEndIdx, undefined, () => {
+            movementCursorRef.current = pathEndIdx;
+            movementCompleteKeyRef.current = animTurnKey;
+            runPausePhase(onDone);
+          });
+        } else {
+          movementCompleteKeyRef.current = animTurnKey;
+          onDone();
+        }
+        return;
+      }
+
+      const oa = oaEventsThisTurn[oaIndex];
+      const moverFrom = oa.details?.mover_from as [number, number] | undefined;
+      const fromIdx = moverFrom ? findPathIndex(animPath, moverFrom) : cursor;
+      const targetId = oa.details?.target_id as number | undefined;
+      const dmg = (oa.details?.damage as number | undefined) ?? 0;
+      const hit = oa.details?.hit === true;
+
+      const afterApproach = () => {
+        runOaAttackPhase(oa, () => {
+          const hitDamage =
+            hit && targetId != null && dmg > 0
+              ? { damageTargetId: targetId, damageAmount: dmg }
+              : undefined;
+          const nextOa = oaEventsThisTurn[oaIndex + 1];
+          const nextFromIdx = nextOa?.details?.mover_from
+            ? findPathIndex(animPath, nextOa.details.mover_from as [number, number])
+            : pathEndIdx;
+          const segEnd = Math.max(fromIdx, nextFromIdx);
+
+          runMoveSegment(fromIdx, segEnd, hitDamage, () => {
+            runMovementWithOAs(segEnd, oaIndex + 1, onDone);
+          });
+        });
+      };
+
+      if (fromIdx > cursor) {
+        runMoveSegment(cursor, fromIdx, undefined, afterApproach);
+      } else {
+        afterApproach();
+      }
+    };
+
+    const processTurnFrom = (index: number) => {
+      if (index >= turnEvents.length) {
+        finishTurn();
+        return;
+      }
+
+      const evt = turnEvents[index];
+
+      if (isMovementPhaseEvent(evt)) {
+        const blockEnd = movementBlockEndIndex(turnEvents, index);
+        for (let i = index; i < blockEnd; i++) {
+          if (turnEvents[i].event_type === 'move') {
+            revealEvent(turnEvents[i]);
+          }
+        }
+        const afterMovement = () => processTurnFrom(blockEnd);
+
+        if (animPath.length >= 2) {
+          if (oaEventsThisTurn.length > 0) {
+            runMovementWithOAs(0, 0, afterMovement);
+          } else {
+            const startMs = performance.now();
+            const loop = (now: number) => {
+              const t = Math.min((now - startMs) / MOVE_DURATION_MS, 1);
+              renderFrame({ kind: 'moving', t, segStart: 0, segEnd: pathEndIdx });
+              if (t < 1) {
+                rafRef.current = requestAnimationFrame(loop);
+              } else {
+                movementCursorRef.current = pathEndIdx;
+                movementCompleteKeyRef.current = animTurnKey;
+                runPausePhase(afterMovement);
+              }
+            };
+            rafRef.current = requestAnimationFrame(loop);
+          }
+        } else {
+          const processOaOnly = (oaIdx: number) => {
+            if (oaIdx >= blockEnd) {
+              processTurnFrom(blockEnd);
+              return;
+            }
+            const oaEvt = turnEvents[oaIdx];
+            if (oaEvt.event_type === 'opportunity_attack') {
+              runOaAttackPhase(oaEvt, () => processOaOnly(oaIdx + 1));
+            } else {
+              processOaOnly(oaIdx + 1);
+            }
+          };
+          processOaOnly(index);
+        }
+        return;
+      }
+
+      revealEvent(evt);
+
+      if (needsAttackAnimation(evt)) {
         runAttackPhase(
           performance.now(),
-          mainOverlay ?? undefined,
-          combatEventThisTurn.id,
+          overlayFromEvent(evt),
+          evt.id,
+          () => processTurnFrom(index + 1),
         );
+        return;
       }
+
+      if (needsBriefPause(evt)) {
+        runEventPause(() => processTurnFrom(index + 1));
+        return;
+      }
+
+      processTurnFrom(index + 1);
     };
 
     const runMoveSegment = (
@@ -1983,94 +2161,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       rafRef.current = requestAnimationFrame(loop);
     };
 
-    const runOaAttackPhase = (oaEvt: CombatEvent, onDone: () => void) => {
-      const overlay = overlayFromEvent(oaEvt);
-      const moverFrom = oaEvt.details?.mover_from as [number, number] | undefined;
-      if (moverFrom && animPath.length >= 2) {
-        movementCursorRef.current = findPathIndex(animPath, moverFrom);
-      }
-      const startMs = performance.now();
-      attackOverlayStartMsRef.current = startMs;
-      const lingerEndMs = startMs + LABEL_LINGER_MS;
-      const loop = (now: number) => {
-        const t = Math.min((now - startMs) / ATTACK_DURATION_MS, 1);
-        renderFrame({ kind: 'attacking', t, overlay });
-        if (t < 1) {
-          rafRef.current = requestAnimationFrame(loop);
-        } else {
-          const lingerLoop = (lingerNow: number) => {
-            renderFrame({ kind: 'attacking', t: 1, overlay });
-            if (lingerNow < lingerEndMs) {
-              rafRef.current = requestAnimationFrame(lingerLoop);
-            } else {
-              attackOverlayStartMsRef.current = null;
-              onDone();
-            }
-          };
-          rafRef.current = requestAnimationFrame(lingerLoop);
-        }
-      };
-      rafRef.current = requestAnimationFrame(loop);
-    };
-
-    const runMovementWithOAs = (cursor: number, oaIndex: number) => {
-      movementCursorRef.current = cursor;
-      if (oaIndex >= oaEventsThisTurn.length) {
-        if (cursor < pathEndIdx) {
-          runMoveSegment(cursor, pathEndIdx, undefined, () => {
-            movementCursorRef.current = pathEndIdx;
-            if (hasCombatAction) {
-              movementCompleteKeyRef.current = animTurnKey;
-              runPausePhase(startCombatAnimation);
-            } else {
-              movementCompleteKeyRef.current = animTurnKey;
-              markTurnSettled();
-              renderFrame({ kind: 'idle' });
-            }
-          });
-        } else if (hasCombatAction) {
-          movementCompleteKeyRef.current = animTurnKey;
-          runPausePhase(startCombatAnimation);
-        } else {
-          movementCompleteKeyRef.current = animTurnKey;
-          markTurnSettled();
-          renderFrame({ kind: 'idle' });
-        }
-        return;
-      }
-
-      const oa = oaEventsThisTurn[oaIndex];
-      const moverFrom = oa.details?.mover_from as [number, number] | undefined;
-      const fromIdx = moverFrom ? findPathIndex(animPath, moverFrom) : cursor;
-      const targetId = oa.details?.target_id as number | undefined;
-      const dmg = (oa.details?.damage as number | undefined) ?? 0;
-      const hit = oa.details?.hit === true;
-
-      const afterApproach = () => {
-        runOaAttackPhase(oa, () => {
-          const hitDamage =
-            hit && targetId != null && dmg > 0
-              ? { damageTargetId: targetId, damageAmount: dmg }
-              : undefined;
-          const nextOa = oaEventsThisTurn[oaIndex + 1];
-          const nextFromIdx = nextOa?.details?.mover_from
-            ? findPathIndex(animPath, nextOa.details.mover_from as [number, number])
-            : pathEndIdx;
-          const segEnd = Math.max(fromIdx, nextFromIdx);
-
-          runMoveSegment(fromIdx, segEnd, hitDamage, () => {
-            runMovementWithOAs(segEnd, oaIndex + 1);
-          });
-        });
-      };
-
-      if (fromIdx > cursor) {
-        runMoveSegment(cursor, fromIdx, undefined, afterApproach);
-      } else {
-        afterApproach();
-      }
-    };
-
     const runPausePhase = (onDone: () => void) => {
       const startMs = performance.now();
       const loop = (now: number) => {
@@ -2100,34 +2190,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       rafRef.current = requestAnimationFrame(loop);
     };
 
-    if (hasMovement) {
-      if (oaEventsThisTurn.length > 0) {
-        runMovementWithOAs(0, 0);
-      } else {
-        const startMs = performance.now();
-        const loop = (now: number) => {
-          const t = Math.min((now - startMs) / MOVE_DURATION_MS, 1);
-          renderFrame({ kind: 'moving', t, segStart: 0, segEnd: pathEndIdx });
-          if (t < 1) {
-            rafRef.current = requestAnimationFrame(loop);
-          } else {
-            movementCursorRef.current = pathEndIdx;
-            if (hasCombatAction) {
-              movementCompleteKeyRef.current = animTurnKey;
-              runPausePhase(startCombatAnimation);
-            } else {
-              movementCompleteKeyRef.current = animTurnKey;
-              markTurnSettled();
-              renderFrame({ kind: 'idle' });
-            }
-          }
-        };
-        rafRef.current = requestAnimationFrame(loop);
+    if (hasInitiative) {
+      for (const e of initiativeEvents) {
+        revealEvent(e);
       }
-    } else if (hasCombatAction) {
-      startCombatAnimation();
-    } else if (hasInitiative) {
       runInitiativePhase(performance.now());
+    } else if (turnEvents.length > 0) {
+      processTurnFrom(0);
     } else {
       markTurnSettled();
       renderFrame({ kind: 'idle' });

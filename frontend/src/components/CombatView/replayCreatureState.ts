@@ -72,9 +72,18 @@ function replayResourceEvents(
   displayRound: number,
   displayTurn: number | null,
   includeCurrentTurn: boolean,
+  currentTurnUpToEventId?: number,
 ): void {
   for (const evt of events) {
-    if (!shouldApplyReplayEvent(evt, displayRound, displayTurn, includeCurrentTurn)) {
+    if (
+      !shouldApplyReplayEvent(
+        evt,
+        displayRound,
+        displayTurn,
+        includeCurrentTurn,
+        currentTurnUpToEventId,
+      )
+    ) {
       if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
         break;
       }
@@ -112,6 +121,7 @@ export function replayCreatureState(
   options: ReplayOptions = {},
 ): Map<number, ReplayCreatureState> {
   const includeCurrentTurn = options.includeCurrentTurn ?? true;
+  const currentTurnUpToEventId = options.currentTurnUpToEventId;
   const hpStats = replayCreatureStats(run, displayRound, displayTurn, options);
   const states = new Map<number, ReplayCreatureState>();
 
@@ -146,7 +156,14 @@ export function replayCreatureState(
   }
 
   if (run.events) {
-    replayResourceEvents(run.events, states, displayRound, displayTurn, includeCurrentTurn);
+    replayResourceEvents(
+      run.events,
+      states,
+      displayRound,
+      displayTurn,
+      includeCurrentTurn,
+      currentTurnUpToEventId,
+    );
   }
 
   return states;
@@ -214,6 +231,7 @@ export function replayPositions(
   options: ReplayOptions = {},
 ): Map<number, [number, number]> {
   const includeCurrentTurn = options.includeCurrentTurn ?? true;
+  const currentTurnUpToEventId = options.currentTurnUpToEventId;
   const positions = new Map<number, [number, number]>();
   for (const cp of placements) {
     positions.set(cp.id, [cp.start_x, cp.start_y]);
@@ -225,7 +243,15 @@ export function replayPositions(
   }
   if (!run) return positions;
   for (const evt of run.events) {
-    if (!shouldApplyReplayEvent(evt, displayRound, displayTurn, includeCurrentTurn)) {
+    if (
+      !shouldApplyReplayEvent(
+        evt,
+        displayRound,
+        displayTurn,
+        includeCurrentTurn,
+        currentTurnUpToEventId,
+      )
+    ) {
       if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
         break;
       }
