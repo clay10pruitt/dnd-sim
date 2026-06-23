@@ -1,5 +1,10 @@
 import type { CombatEvent, CombatRun, Creature } from '../../api/types';
-import { replayCreatureStats, type CreatureStats } from './replayCreatureStats';
+import {
+  replayCreatureStats,
+  shouldApplyReplayEvent,
+  type CreatureStats,
+  type ReplayOptions,
+} from './replayCreatureStats';
 
 export type ReplayCreatureState = {
   hp: CreatureStats;
@@ -66,19 +71,14 @@ function replayResourceEvents(
   states: Map<number, ReplayCreatureState>,
   displayRound: number,
   displayTurn: number | null,
+  includeCurrentTurn: boolean,
 ): void {
   for (const evt of events) {
-    if (displayRound !== -1) {
-      if (evt.round_number === -1) continue;
-      if (evt.round_number > displayRound) break;
-      if (
-        evt.round_number === displayRound &&
-        evt.turn_order != null &&
-        displayTurn != null &&
-        evt.turn_order > displayTurn
-      ) {
-        continue;
+    if (!shouldApplyReplayEvent(evt, displayRound, displayTurn, includeCurrentTurn)) {
+      if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
+        break;
       }
+      continue;
     }
 
     const actorId = evt.actor_id;
@@ -109,8 +109,10 @@ export function replayCreatureState(
   run: CombatRun | undefined,
   displayRound: number,
   displayTurn: number | null,
+  options: ReplayOptions = {},
 ): Map<number, ReplayCreatureState> {
-  const hpStats = replayCreatureStats(run, displayRound, displayTurn);
+  const includeCurrentTurn = options.includeCurrentTurn ?? true;
+  const hpStats = replayCreatureStats(run, displayRound, displayTurn, options);
   const states = new Map<number, ReplayCreatureState>();
 
   if (!run?.initial_state?.creatures) return states;
@@ -144,7 +146,7 @@ export function replayCreatureState(
   }
 
   if (run.events) {
-    replayResourceEvents(run.events, states, displayRound, displayTurn);
+    replayResourceEvents(run.events, states, displayRound, displayTurn, includeCurrentTurn);
   }
 
   return states;
@@ -209,7 +211,9 @@ export function replayPositions(
   displayRound: number,
   displayTurn: number | null,
   placements: { id: number; start_x: number; start_y: number }[],
+  options: ReplayOptions = {},
 ): Map<number, [number, number]> {
+  const includeCurrentTurn = options.includeCurrentTurn ?? true;
   const positions = new Map<number, [number, number]>();
   for (const cp of placements) {
     positions.set(cp.id, [cp.start_x, cp.start_y]);
@@ -221,17 +225,11 @@ export function replayPositions(
   }
   if (!run) return positions;
   for (const evt of run.events) {
-    if (displayRound !== -1) {
-      if (evt.round_number === -1) continue;
-      if (evt.round_number > displayRound) break;
-      if (
-        evt.round_number === displayRound &&
-        evt.turn_order != null &&
-        displayTurn != null &&
-        evt.turn_order > displayTurn
-      ) {
-        continue;
+    if (!shouldApplyReplayEvent(evt, displayRound, displayTurn, includeCurrentTurn)) {
+      if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
+        break;
       }
+      continue;
     }
     if (evt.event_type === 'move' && evt.actor_id && evt.details?.to) {
       positions.set(evt.actor_id, evt.details.to as [number, number]);

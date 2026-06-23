@@ -6,6 +6,33 @@ export type CreatureStats = {
   ac: number;
 };
 
+export type ReplayOptions = {
+  /** When false, omit events on the current turn (turn-start snapshot). Default true. */
+  includeCurrentTurn?: boolean;
+};
+
+/** Whether a replay event should be applied at the given scrub position. */
+export function shouldApplyReplayEvent(
+  evt: CombatEvent,
+  displayRound: number,
+  displayTurn: number | null,
+  includeCurrentTurn = true,
+): boolean {
+  if (displayRound !== -1) {
+    if (evt.round_number === -1) return false;
+    if (evt.round_number > displayRound) return false;
+    if (
+      evt.round_number === displayRound &&
+      evt.turn_order != null &&
+      displayTurn != null
+    ) {
+      if (!includeCurrentTurn && evt.turn_order === displayTurn) return false;
+      if (evt.turn_order > displayTurn) return false;
+    }
+  }
+  return true;
+}
+
 function applyTargetHp(
   stats: Map<number, CreatureStats>,
   targetId: number,
@@ -22,19 +49,14 @@ function replayEvents(
   stats: Map<number, CreatureStats>,
   displayRound: number,
   displayTurn: number | null,
+  includeCurrentTurn: boolean,
 ): void {
   for (const evt of events) {
-    if (displayRound !== -1) {
-      if (evt.round_number === -1) continue;
-      if (evt.round_number > displayRound) break;
-      if (
-        evt.round_number === displayRound &&
-        evt.turn_order != null &&
-        displayTurn != null &&
-        evt.turn_order > displayTurn
-      ) {
-        continue;
+    if (!shouldApplyReplayEvent(evt, displayRound, displayTurn, includeCurrentTurn)) {
+      if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
+        break;
       }
+      continue;
     }
 
     if (
@@ -82,8 +104,10 @@ export function replayCreatureStats(
   run: CombatRun | undefined,
   displayRound: number,
   displayTurn: number | null,
+  options: ReplayOptions = {},
 ): Map<number, CreatureStats> {
   const stats = new Map<number, CreatureStats>();
+  const includeCurrentTurn = options.includeCurrentTurn ?? true;
 
   if (!run) return stats;
 
@@ -98,7 +122,7 @@ export function replayCreatureStats(
     }
   }
 
-  replayEvents(run.events, stats, displayRound, displayTurn);
+  replayEvents(run.events, stats, displayRound, displayTurn, includeCurrentTurn);
   return stats;
 }
 

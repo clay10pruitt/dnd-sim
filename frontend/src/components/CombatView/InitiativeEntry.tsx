@@ -1,6 +1,4 @@
-import type { Creature } from '../../api/types';
 import type { ReplayCreatureState } from './replayCreatureState';
-import { getResourceRows } from './replayCreatureState';
 import { hpBarColor } from './replayCreatureStats';
 
 type Props = {
@@ -10,9 +8,8 @@ type Props = {
   displayLevel: number | null;
   isActive: boolean;
   isDead: boolean;
-  creature: Creature | undefined;
+  isFocused: boolean;
   replayState: ReplayCreatureState | undefined;
-  expanded: boolean;
   onHover: (id: number | null) => void;
 };
 
@@ -23,14 +20,12 @@ export function InitiativeEntry({
   displayLevel,
   isActive,
   isDead,
-  creature,
+  isFocused,
   replayState,
-  expanded,
   onHover,
 }: Props) {
   const stats = replayState?.hp;
   const hpRatio = stats && stats.max > 0 ? stats.current / stats.max : 1;
-  const resourceRows = getResourceRows(creature, replayState);
 
   return (
     <div
@@ -39,7 +34,7 @@ export function InitiativeEntry({
           ? 'opacity-30 line-through bg-gray-700'
           : isActive
             ? 'bg-amber-900/50 ring-2 ring-amber-400 font-semibold'
-            : expanded
+            : isFocused
               ? 'bg-gray-600 ring-1 ring-gray-500'
               : 'bg-gray-700'
       }`}
@@ -69,16 +64,6 @@ export function InitiativeEntry({
             {stats.current}/{stats.max}
           </span>
           <span className="text-[10px] text-gray-400 whitespace-nowrap">AC {stats.ac}</span>
-        </div>
-      )}
-      {expanded && resourceRows.length > 0 && (
-        <div className="mt-2 pt-2 border-t border-gray-600 space-y-1">
-          {resourceRows.map((r) => (
-            <div key={r.label} className="flex justify-between text-[10px]">
-              <span className="text-gray-400">{r.label}</span>
-              <span className="text-amber-300 font-mono">{r.value}</span>
-            </div>
-          ))}
         </div>
       )}
     </div>
