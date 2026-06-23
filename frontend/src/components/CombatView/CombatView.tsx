@@ -722,7 +722,17 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
     if (run) {
       for (const evt of run.events) {
-        if (!shouldApplyReplayEvent(evt, displayRound, displayTurn, false)) {
+        const isMoveOrZone =
+          evt.event_type === 'move' ||
+          evt.event_type === 'zone_created' ||
+          evt.event_type === 'zone_removed';
+        const includeEvt = isMoveOrZone
+          ? turnReplaySettled
+          : evt.event_type === 'death'
+            ? turnReplaySettled
+            : false;
+
+        if (!shouldApplyReplayEvent(evt, displayRound, displayTurn, includeEvt)) {
           if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
             break;
           }
@@ -1304,16 +1314,17 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         let cy: number;
         if (phase.kind === 'attacking' && cid === activePlacementId && moverHoldPixelPos) {
           [cx, cy] = moverHoldPixelPos;
-        } else if (
-          (phase.kind === 'moving' ||
-            phase.kind === 'moving-hit' ||
-            phase.kind === 'pausing' ||
-            phase.kind === 'idle') &&
-          cid === activePlacementId &&
-          movingPixelPos &&
-          movementCompleteKeyRef.current !== animTurnKey
-        ) {
+        } else if (cid === activePlacementId && movingPixelPos) {
           [cx, cy] = movingPixelPos;
+        } else if (
+          cid === activePlacementId &&
+          animPath.length >= 2 &&
+          movementCompleteKeyRef.current === animTurnKey &&
+          !turnReplaySettled
+        ) {
+          const [endGx, endGy] = animPath[pathEndIdx];
+          cx = GUTTER + endGx * cellSize + cellSize / 2;
+          cy = GUTTER + endGy * cellSize + cellSize / 2;
         } else {
           cx = GUTTER + gx * cellSize + cellSize / 2;
           cy = GUTTER + gy * cellSize + cellSize / 2;
@@ -2072,7 +2083,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     }
 
     return () => cancelAnimationFrame(rafRef.current);
-  }, [mapData, run, displayRound, displayTurn, animTurnKey, encounter.id, creatureByPlacementId, creatureStats, turnStartCreatureStats]);
+  }, [mapData, run, displayRound, displayTurn, animTurnKey, encounter.id, creatureByPlacementId, creatureStats, turnStartCreatureStats, turnReplaySettled]);
 
   // ---------------------------------------------------------------------------
   // Render
