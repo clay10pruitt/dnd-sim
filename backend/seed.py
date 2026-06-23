@@ -1667,7 +1667,8 @@ def _class_roster_roster(
 ) -> list[tuple[Creature, str]]:
     heroes = [(roster[k], "players") for k in roster]
     pirates = [(monsters["pirate"], "monsters")] * len(heroes)
-    return heroes + pirates
+    captains = [(monsters["pirate_captain"], "monsters")] * 4
+    return heroes + pirates + captains
 
 
 def _party_roster(party: dict[str, Creature]) -> list[tuple[Creature, str]]:
@@ -1831,7 +1832,7 @@ def _seed(db):
                 blocked, cfg["scatter_seed"],
             )
 
-    # Class Roster Test — 11 distinct PC templates vs 11 pirates
+    # Class Roster Test — 11 distinct PC templates vs 11 pirates + 4 captains
     roster_level = 9
     class_roster = build_class_roster(roster_level, spell_id, parties[roster_level])
     extra_keys = ["barbarian", "bard", "monk", "paladin", "ranger", "sorcerer", "warlock"]
@@ -1841,7 +1842,7 @@ def _seed(db):
     open_field = maps["Open Field"]
     roster_encounter = Encounter(
         name="Class Roster Test",
-        description="All eleven PC class templates (level 9) vs pirates on open ground.",
+        description="All eleven PC class templates (level 9) vs pirates and four pirate captains on open ground.",
         map_id=open_field.id,
     )
     db.add(roster_encounter)
