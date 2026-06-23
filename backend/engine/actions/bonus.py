@@ -47,6 +47,21 @@ class BonusAction(Action):
             )
         if subtype == "martial_arts_strike":
             return MartialArtsAction(target_id=d.get("target_id"))
+        if subtype == "second_wind":
+            return SecondWindAction()
+        if subtype == "flurry_of_blows":
+            return FlurryOfBlowsAction(target_id=d.get("target_id"))
+        if subtype == "step_of_the_wind":
+            return StepOfTheWindAction()
+        if subtype == "patient_defense":
+            return PatientDefenseAction()
+        if subtype == "hunters_mark":
+            return HuntersMarkAction(target_id=d.get("target_id"))
+        if subtype == "lay_on_hands":
+            return LayOnHandsAction(
+                target_id=d.get("target_id"),
+                amount=d.get("amount", 5),
+            )
         # Generic bonus action
         return GenericBonusAction(
             action=d.get("action", {}),
@@ -358,4 +373,182 @@ class GenericBonusAction(BonusAction):
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,
             "bonus_action", desc, bonus_details,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Resource-pool bonus actions
+# ---------------------------------------------------------------------------
+
+@dataclass
+class SecondWindAction(BonusAction):
+    """Fighter Second Wind: heal 1d10 + level."""
+
+    def _apply(self, ctx: ActionContext) -> None:
+        actor = ctx.actor
+        level = getattr(actor.raw, "level", 1) or 1
+        from engine.class_scaling import second_wind_heal_flat, second_wind_uses
+
+        uses = actor.class_feature_uses if actor.class_feature_uses is not None else {}
+        max_uses = second_wind_uses(level)
+        for f in actor.raw.class_features or []:
+            if f.get("name") == "Second Wind" and f.get("uses_per_rest") is not None:
+                max_uses = int(f["uses_per_rest"])
+                break
+        if uses.get("Second Wind", 0) >= max_uses:
+            return
+
+        uses["Second Wind"] = uses.get("Second Wind", 0) + 1
+        actor.class_feature_uses = uses
+
+        heal_roll = ctx.runner.roller.roll(10)
+        heal = heal_roll + second_wind_heal_flat(level)
+        old_hp = actor.current_hp
+        actor.current_hp = min(actor.max_hp, actor.current_hp + heal)
+        actual = actor.current_hp - old_hp
+
+        ctx.log(
+            "bonus_action",
+            f"{actor.name} uses Second Wind: heals {actual} HP (1d10[{heal_roll}] + {level}).",
+            {
+                "bonus_action": "Second Wind",
+                "heal": actual,
+                "actor_hp": actor.current_hp,
+                "resource_delta": {"class_feature_uses": {"Second Wind": 1}},
+            },
+        )
+
+
+@dataclass
+class LayOnHandsAction(BonusAction):
+    """Paladin Lay on Hands: spend HP pool to heal."""
+
+    target_id: int = 0
+    amount: int = 5
+
+    def _apply(self, ctx: ActionContext) -> None:
+        actor = ctx.actor
+        state = ctx.state
+        pool = actor.hp_pools.get("Lay on Hands", 0)
+        if pool <= 0:
+            return
+
+        target = state.get_by_id(self.target_id) or actor
+        if target.is_dead:
+            return
+
+        spend = min(self.amount, pool, target.max_hp - target.current_hp)
+        if spend <= 0:
+            return
+
+        actor.hp_pools["Lay on Hands"] = pool - spend
+        target.current_hp += spend
+
+        ctx.log(
+            "bonus_action",
+            f"{actor.name} uses Lay on Hands on {target.name}: +{spend} HP.",
+            {
+                "bonus_action": "Lay on Hands",
+                "target_id": target.id,
+                "heal": spend,
+                "target_hp": target.current_hp,
+                "resource_delta": {"hp_pools": {"Lay on Hands": -spend}},
+            },
+        )
+
+
+def _spend_ki(actor, cost: int) -> bool:
+    pool = actor.point_pools.get("Ki", 0)
+    if pool < cost:
+        return False
+    actor.point_pools["Ki"] = pool - cost
+    return True
+
+
+@dataclass
+class FlurryOfBlowsAction(BonusAction):
+    """Monk: spend 1 Ki for two unarmed strikes."""
+
+    target_id: int = 0
+
+    def _apply(self, ctx: ActionContext) -> None:
+        if not _spend_ki(ctx.actor, 1):
+            return
+        MartialArtsAction(target_id=self.target_id)._apply(ctx)
+        MartialArtsAction(target_id=self.target_id)._apply(ctx)
+        ctx.log(
+            "bonus_action",
+            f"{ctx.actor.name} uses Flurry of Blows (1 Ki).",
+            {"bonus_action": "Flurry of Blows", "resource_delta": {"point_pools": {"Ki": -1}}},
+        )
+
+
+@dataclass
+class StepOfTheWindAction(BonusAction):
+    """Monk: spend 1 Ki to Dash as bonus action."""
+
+    def _apply(self, ctx: ActionContext) -> None:
+        actor = ctx.actor
+        if not _spend_ki(actor, 1):
+            return
+        actor.movement_remaining += actor.speed
+        ctx.log(
+            "bonus_action",
+            f"{ctx.actor.name} uses Step of the Wind: +{actor.speed * 5}ft movement (1 Ki).",
+            {"bonus_action": "Step of the Wind", "resource_delta": {"point_pools": {"Ki": -1}}},
+        )
+
+
+@dataclass
+class PatientDefenseAction(BonusAction):
+    """Monk: spend 1 Ki to Dodge as bonus action."""
+
+    def _apply(self, ctx: ActionContext) -> None:
+        from engine.roll_modifiers import sync_condition_roll_modifiers
+
+        actor = ctx.actor
+        if not _spend_ki(actor, 1):
+            return
+        actor.conditions.append("dodging")
+        sync_condition_roll_modifiers(actor, "dodging", True)
+        ctx.log(
+            "bonus_action",
+            f"{actor.name} uses Patient Defense: Dodge (1 Ki).",
+            {"bonus_action": "Patient Defense", "resource_delta": {"point_pools": {"Ki": -1}}},
+        )
+
+
+@dataclass
+class HuntersMarkAction(BonusAction):
+    """Ranger Hunter's Mark: concentration mark on target."""
+
+    target_id: int = 0
+
+    def _apply(self, ctx: ActionContext) -> None:
+        actor = ctx.actor
+        state = ctx.state
+        target = state.get_by_id(self.target_id)
+        if target is None or target.is_dead:
+            return
+
+        actor.is_concentrating = True
+        actor.concentrating_spell_id = None
+        target.active_effects.append({
+            "type": "hunters_mark",
+            "source_actor_id": actor.id,
+            "label": "Hunter's Mark",
+            "duration_rounds": 10,
+            "concentration": True,
+        })
+        target.active_effects.append({
+            "type": "grant_advantage_attacks_against",
+            "source_actor_id": actor.id,
+            "label": "Hunter's Mark",
+            "duration_rounds": 10,
+        })
+
+        ctx.log(
+            "bonus_action",
+            f"{actor.name} casts Hunter's Mark on {target.name}.",
+            {"bonus_action": "Hunter's Mark", "target_id": target.id},
         )
