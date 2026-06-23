@@ -219,6 +219,8 @@ Scaling: feature-owned on action/passive classes in [`backend/engine/features/`]
 
 Move + attack/save animations; **zoom** (50–200%, redraw-only via `cellSizeRef`); **queued floating labels** (stack above prior popups); **opportunity attacks** interrupt movement (attacker lunge → mover damage while finishing path). `replayCreatureStats.ts` replays HP from `attack`, `spell_cast`, `bonus_action`, `opportunity_attack`, `saving_throw`. Move events log `walk_path` (OA steps) + `path` (smooth display); OA events log `mover_from` / `mover_to`. Bonus actions and most `use_feature` actions are **log-only** on canvas.
 
+- [ ] **Deferred death on map token** — creature token still goes dead (greyed out) at the **start** of the killer's turn instead of when the killing attack animation lands. Partial fix (turn-start HP for initiative/card vs end-of-turn scrub) landed Jun 2026; canvas token opacity/death state still wrong in cases like Tier II Orin (seed 22, R1 turn 5). Token should stay alive until the hit that drops them to 0 HP.
+
 ### Not implemented — resource-pool / subsystem actions
 
 See **Excluded class features** table (Rage, Second Wind, Bardic Inspiration, Wild Shape, Monk Focus Points, Lay on Hands, Metamagic, etc.) and **P3 monster/spell actions** below. These require separate use counters or engines beyond the current action/reaction loop.
