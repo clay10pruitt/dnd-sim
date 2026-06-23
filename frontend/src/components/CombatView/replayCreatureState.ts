@@ -14,6 +14,7 @@ export type ReplayCreatureState = {
 type InitialCreature = {
   id: number;
   class_feature_uses?: Record<string, number>;
+  feature_limits?: Record<string, number>;
   hp_pools?: Record<string, number>;
   point_pools?: Record<string, number>;
   spell_slots?: Record<string, { max: number; current: number }>;
@@ -117,9 +118,18 @@ export function replayCreatureState(
   for (const c of run.initial_state.creatures as InitialCreature[]) {
     const hp = hpStats.get(c.id) ?? { current: 0, max: 0, ac: 0 };
     const classFeatureUses: ReplayCreatureState['classFeatureUses'] = {};
+    const limits = c.feature_limits ?? {};
     if (c.class_feature_uses) {
       for (const [name, used] of Object.entries(c.class_feature_uses)) {
-        classFeatureUses[name] = { used, max: null };
+        classFeatureUses[name] = {
+          used,
+          max: limits[name] ?? null,
+        };
+      }
+    }
+    for (const [name, max] of Object.entries(limits)) {
+      if (!classFeatureUses[name]) {
+        classFeatureUses[name] = { used: 0, max };
       }
     }
     states.set(c.id, {
@@ -143,20 +153,15 @@ export function replayCreatureState(
 export type ResourceRow = { label: string; value: string };
 
 export function getResourceRows(
-  creature: Creature | undefined,
+  _creature: Creature | undefined,
   state: ReplayCreatureState | undefined,
 ): ResourceRow[] {
-  if (!creature || !state) return [];
+  if (!state) return [];
   const rows: ResourceRow[] = [];
 
-  for (const f of creature.class_features ?? []) {
-    const name = f.name as string;
-    if (!name) continue;
-    const uses = f.uses_per_rest as number | undefined;
-    if (uses != null) {
-      const row = state.classFeatureUses[name];
-      const used = row?.used ?? 0;
-      rows.push({ label: name, value: `${used}/${uses}` });
+  for (const [name, row] of Object.entries(state.classFeatureUses)) {
+    if (row.max != null) {
+      rows.push({ label: name, value: `${row.used}/${row.max}` });
     }
   }
 

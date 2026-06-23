@@ -174,7 +174,7 @@ Engine dispatch: `_execute_turn` in `backend/engine/combat.py` (now a clean `for
 | Innate Sorcery | Sorcerer | transformation |
 | Magical Cunning | Warlock | `class_feature_uses` |
 
-Scaling: [`backend/engine/class_scaling.py`](backend/engine/class_scaling.py). Roll modifiers: [`backend/engine/roll_modifiers.py`](backend/engine/roll_modifiers.py). Tests: `test_class_scaling.py`, `test_resource_features.py`, `test_seed_class_scaling.py`.
+Scaling: feature-owned on action/passive classes in [`backend/engine/features/`](backend/engine/features/). Roll modifiers: [`backend/engine/roll_modifiers.py`](backend/engine/roll_modifiers.py). Tests: `test_feature_scaling.py`, `test_resource_features.py`, `test_seed_class_scaling.py`.
 
 **Class Roster Test** encounter: 11 PC class templates (level 9) vs 11 pirates.
 

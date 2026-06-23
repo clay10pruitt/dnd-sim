@@ -12,6 +12,7 @@ from abc import abstractmethod
 from dataclasses import dataclass, field
 
 from engine.actions.base import Action, ActionContext
+from engine.features.scaling import pc_level
 
 
 class UseFeatureAction(Action):
@@ -25,14 +26,23 @@ class UseFeatureAction(Action):
     """
 
     feature_name: str = ""
-    uses_per_rest: int | None = None
+
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        """Max uses per rest at the given PC level; None = unlimited."""
+        return None
+
+    @classmethod
+    def max_uses_for(cls, actor) -> int | None:
+        return cls.max_uses(pc_level(actor))
 
     def execute(self, ctx: ActionContext) -> None:
         uses = ctx.actor.class_feature_uses if ctx.actor.class_feature_uses is not None else {}
 
-        if self.uses_per_rest is not None:
-            if uses.get(self.feature_name, 0) >= self.uses_per_rest:
-                return  # pool exhausted
+        max_u = type(self).max_uses_for(ctx.actor)
+        if max_u is not None:
+            if max_u <= 0 or uses.get(self.feature_name, 0) >= max_u:
+                return
 
         uses[self.feature_name] = uses.get(self.feature_name, 0) + 1
         ctx.actor.class_feature_uses = uses
@@ -92,7 +102,9 @@ class ActionSurgeAction(UseFeatureAction):
     def feature_name(self) -> str:  # type: ignore[override]
         return self.feature.get("name", "Action Surge")
 
-    uses_per_rest: int | None = 1
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        return 1
 
     def _apply(self, ctx: ActionContext) -> None:
         actor = ctx.actor
@@ -116,7 +128,12 @@ class TurnUndeadAction(UseFeatureAction):
     def feature_name(self) -> str:  # type: ignore[override]
         return self.feature.get("name", "Turn Undead")
 
-    uses_per_rest: int | None = 2
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        from engine.features.passives import ChannelDivinity
+
+        u = ChannelDivinity.max_uses(level)
+        return u if u > 0 else None
 
     def _apply(self, ctx: ActionContext) -> None:
         actor = ctx.actor
@@ -175,7 +192,16 @@ class PreserveLifeAction(UseFeatureAction):
     def feature_name(self) -> str:  # type: ignore[override]
         return self.feature.get("name", "Preserve Life")
 
-    uses_per_rest: int | None = 2
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        from engine.features.passives import ChannelDivinity
+
+        u = ChannelDivinity.max_uses(level)
+        return u if u > 0 else None
+
+    @staticmethod
+    def healing_pool(level: int) -> int:
+        return 5 * level
 
     def _apply(self, ctx: ActionContext) -> None:
         actor = ctx.actor
@@ -191,8 +217,8 @@ class PreserveLifeAction(UseFeatureAction):
             {"feature": self.feature_name, "grants": "preserve_life"},
         )
 
-        level = getattr(actor.raw, "level", 1) or 1
-        pool = 5 * level
+        level = pc_level(actor)
+        pool = self.healing_pool(level)
         range_cells = 6  # 30 ft
 
         candidates = [
@@ -274,13 +300,32 @@ class RageAction(UseFeatureAction):
     def feature_name(self) -> str:
         return self.feature.get("name", "Rage")
 
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        if level >= 20:
+            return 6
+        if level >= 17:
+            return 5
+        if level >= 12:
+            return 4
+        if level >= 6:
+            return 3
+        return 2
+
+    @staticmethod
+    def damage_bonus(level: int) -> int:
+        if level >= 16:
+            return 4
+        if level >= 9:
+            return 3
+        return 2
+
     def _apply(self, ctx: ActionContext) -> None:
-        from engine.class_scaling import rage_damage_bonus
         from engine.transformations import start_transformation
 
         actor = ctx.actor
-        level = getattr(actor.raw, "level", 1) or 1
-        bonus = rage_damage_bonus(level)
+        level = pc_level(actor)
+        bonus = self.damage_bonus(level)
         start_transformation(actor, {
             "name": "Rage",
             "condition": "raging",
@@ -314,6 +359,28 @@ class BardicInspirationAction(UseFeatureAction):
     @property
     def feature_name(self) -> str:
         return self.feature.get("name", "Bardic Inspiration")
+
+    @staticmethod
+    def inspiration_die(level: int) -> str:
+        if level >= 15:
+            return "d12"
+        if level >= 10:
+            return "d10"
+        if level >= 5:
+            return "d8"
+        return "d6"
+
+    @classmethod
+    def max_uses_for(cls, actor) -> int | None:
+        return max(1, actor.cha_mod)
+
+    @classmethod
+    def init_pools(cls, actor) -> None:
+        level = pc_level(actor)
+        actor.inspiration_pool = {
+            "remaining": cls.max_uses_for(actor) or 1,
+            "die": cls.inspiration_die(level),
+        }
 
     def _apply(self, ctx: ActionContext) -> None:
         actor = ctx.actor
@@ -379,7 +446,9 @@ class MagicalCunningAction(UseFeatureAction):
     def feature_name(self) -> str:
         return self.feature.get("name", "Magical Cunning")
 
-    uses_per_rest: int | None = 1
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        return 1
 
     def _apply(self, ctx: ActionContext) -> None:
         actor = ctx.actor
@@ -413,7 +482,12 @@ class SacredWeaponAction(UseFeatureAction):
     def feature_name(self) -> str:
         return self.feature.get("name", "Channel Divinity: Sacred Weapon")
 
-    uses_per_rest: int | None = 2
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        from engine.features.passives import ChannelDivinity
+
+        u = ChannelDivinity.max_uses(level)
+        return u if u > 0 else None
 
     def _apply(self, ctx: ActionContext) -> None:
         from engine.transformations import start_transformation
@@ -477,7 +551,9 @@ class StrokeOfLuckAction(UseFeatureAction):
     def feature_name(self) -> str:
         return self.feature.get("name", "Stroke of Luck")
 
-    uses_per_rest: int | None = 1
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        return 1
 
     def _apply(self, ctx: ActionContext) -> None:
         ctx.actor.conditions.append("stroke_of_luck_ready")
@@ -499,6 +575,16 @@ class IndomitableAction(UseFeatureAction):
     @property
     def feature_name(self) -> str:
         return self.feature.get("name", "Indomitable")
+
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        if level >= 17:
+            return 3
+        if level >= 13:
+            return 2
+        if level >= 9:
+            return 1
+        return None
 
     def _apply(self, ctx: ActionContext) -> None:
         ctx.actor.conditions.append("indomitable_ready")
@@ -556,13 +642,18 @@ class WholenessOfBodyAction(UseFeatureAction):
     def feature_name(self) -> str:
         return "Wholeness of Body"
 
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        return 1
+
     def execute(self, ctx: ActionContext) -> None:
         from engine.actions.bonus import _spend_ki
 
         if not _spend_ki(ctx.actor, 3):
             return
         uses = ctx.actor.class_feature_uses or {}
-        if uses.get("Wholeness of Body", 0) >= 1:
+        max_u = type(self).max_uses_for(ctx.actor)
+        if max_u is not None and uses.get("Wholeness of Body", 0) >= max_u:
             return
         uses["Wholeness of Body"] = uses.get("Wholeness of Body", 0) + 1
         ctx.actor.class_feature_uses = uses
@@ -570,7 +661,7 @@ class WholenessOfBodyAction(UseFeatureAction):
 
     def _apply(self, ctx: ActionContext) -> None:
         actor = ctx.actor
-        level = getattr(actor.raw, "level", 1) or 1
+        level = pc_level(actor)
         heal = level * 3
         actor.current_hp = min(actor.max_hp, actor.current_hp + heal)
         ctx.log(
@@ -588,13 +679,18 @@ class EmptyBodyAction(UseFeatureAction):
     def feature_name(self) -> str:
         return "Empty Body"
 
+    @classmethod
+    def max_uses(cls, level: int) -> int | None:
+        return 1
+
     def execute(self, ctx: ActionContext) -> None:
         from engine.actions.bonus import _spend_ki
 
         if not _spend_ki(ctx.actor, 4):
             return
         uses = ctx.actor.class_feature_uses or {}
-        if uses.get("Empty Body", 0) >= 1:
+        max_u = type(self).max_uses_for(ctx.actor)
+        if max_u is not None and uses.get("Empty Body", 0) >= max_u:
             return
         uses["Empty Body"] = uses.get("Empty Body", 0) + 1
         ctx.actor.class_feature_uses = uses

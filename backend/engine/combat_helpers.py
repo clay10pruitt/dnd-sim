@@ -65,18 +65,13 @@ def _attack_viable(
 def _extra_attack_count(actor: CreatureState) -> int:
     """Return the number of EXTRA attacks per Attack action (0 = 1 total, 1 = 2 total, …).
 
-    PCs:      read ``extra_attacks`` from the highest "Extra Attack" passive class feature.
+    PCs:      resolve from passive Extra Attack feature class at actor level.
     Monsters: parse the Multiattack trait description for attack count words.
     """
     if actor.creature_type == "pc":
-        best = 0
-        for f in (actor.raw.class_features or []):
-            if (
-                f.get("action_type") == "passive"
-                and "extra attack" in f.get("name", "").lower()
-            ):
-                best = max(best, int(f.get("extra_attacks", 1)))
-        return best
+        from engine.features.registry import extra_attacks_for
+
+        return extra_attacks_for(actor)
     for trait in (actor.raw.traits or []):
         if "multiattack" in trait.get("name", "").lower():
             desc = trait.get("description", "").lower()
@@ -144,31 +139,7 @@ def apply_damage_modifiers(
 
 
 def init_creature_resources(cs: CreatureState) -> None:
-    """Initialize pool fields from class template and level."""
-    from engine.class_scaling import (
-        bardic_inspiration_die,
-        bardic_inspiration_uses,
-        ki_points,
-        lay_on_hands_pool,
-    )
+    """Initialize pool fields and feature limits from feature classes at actor level."""
+    from engine.features.registry import init_pools
 
-    raw = cs.raw
-    level = getattr(raw, "level", 1) or 1
-    pc_class = (getattr(raw, "pc_class", "") or "").lower()
-
-    cs.hp_pools = {}
-    cs.point_pools = {}
-    cs.inspiration_pool = None
-    cs.active_transformations = []
-    cs.roll_modifiers = []
-
-    if pc_class == "paladin":
-        cs.hp_pools["Lay on Hands"] = lay_on_hands_pool(level)
-    if pc_class == "monk":
-        cs.point_pools["Ki"] = ki_points(level)
-    if pc_class == "bard":
-        cha_mod = (getattr(raw, "charisma", 10) - 10) // 2
-        cs.inspiration_pool = {
-            "remaining": bardic_inspiration_uses(cha_mod),
-            "die": bardic_inspiration_die(level),
-        }
+    init_pools(cs)

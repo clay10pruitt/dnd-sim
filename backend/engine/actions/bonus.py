@@ -384,17 +384,28 @@ class GenericBonusAction(BonusAction):
 class SecondWindAction(BonusAction):
     """Fighter Second Wind: heal 1d10 + level."""
 
+    @classmethod
+    def max_uses(cls, level: int) -> int:
+        if level >= 16:
+            return 4
+        if level >= 10:
+            return 3
+        if level >= 4:
+            return 2
+        return 1
+
+    @staticmethod
+    def heal_flat(level: int) -> int:
+        return max(1, level)
+
     def _apply(self, ctx: ActionContext) -> None:
+        from engine.features.scaling import pc_level
+
         actor = ctx.actor
-        level = getattr(actor.raw, "level", 1) or 1
-        from engine.class_scaling import second_wind_heal_flat, second_wind_uses
+        level = pc_level(actor)
 
         uses = actor.class_feature_uses if actor.class_feature_uses is not None else {}
-        max_uses = second_wind_uses(level)
-        for f in actor.raw.class_features or []:
-            if f.get("name") == "Second Wind" and f.get("uses_per_rest") is not None:
-                max_uses = int(f["uses_per_rest"])
-                break
+        max_uses = self.max_uses(level)
         if uses.get("Second Wind", 0) >= max_uses:
             return
 
@@ -402,7 +413,7 @@ class SecondWindAction(BonusAction):
         actor.class_feature_uses = uses
 
         heal_roll = ctx.runner.roller.roll(10)
-        heal = heal_roll + second_wind_heal_flat(level)
+        heal = heal_roll + self.heal_flat(level)
         old_hp = actor.current_hp
         actor.current_hp = min(actor.max_hp, actor.current_hp + heal)
         actual = actor.current_hp - old_hp
@@ -425,6 +436,16 @@ class LayOnHandsAction(BonusAction):
 
     target_id: int = 0
     amount: int = 5
+
+    @staticmethod
+    def pool_max(level: int) -> int:
+        return 5 * max(1, level)
+
+    @classmethod
+    def init_pools(cls, actor) -> None:
+        from engine.features.scaling import pc_level
+
+        actor.hp_pools["Lay on Hands"] = cls.pool_max(pc_level(actor))
 
     def _apply(self, ctx: ActionContext) -> None:
         actor = ctx.actor

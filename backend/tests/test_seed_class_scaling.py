@@ -1,33 +1,26 @@
-"""Seed template scaling matches class_scaling lookups."""
+"""Seed template scaling matches feature class methods."""
 from __future__ import annotations
 
 import pytest
 
-from engine.class_scaling import extra_attacks, indomitable_uses, second_wind_uses
+from engine.actions.bonus import SecondWindAction
+from engine.actions.feature import IndomitableAction
+from engine.features.passives import FighterExtraAttack
 from seed import _build_party
 
 
-@pytest.mark.parametrize("level,uses", [(1, 1), (5, 2), (9, 2), (13, 3)])
-def test_fighter_second_wind_in_seed(level, uses):
-    party = _build_party(level, spell_id=lambda n: 1)
+@pytest.mark.parametrize("level", [1, 5, 9, 13])
+def test_fighter_seed_scaling(level):
+    party = _build_party(level, lambda n: 0)
     fighter = party["fighter"]
-    sw = next(f for f in fighter.class_features if f["name"] == "Second Wind")
-    assert sw["uses_per_rest"] == second_wind_uses(level)
+    features = {f["name"]: f for f in fighter.class_features}
 
-
-@pytest.mark.parametrize("level,extra", [(1, 0), (5, 1), (9, 1), (13, 2)])
-def test_fighter_extra_attack_in_seed(level, extra):
-    party = _build_party(level, spell_id=lambda n: 1)
-    fighter = party["fighter"]
-    ea_feat = next((f for f in fighter.class_features if f["name"] == "Extra Attack"), None)
-    if extra == 0:
-        assert ea_feat is None
+    assert features["Second Wind"]["uses_per_rest"] == SecondWindAction.max_uses(level)
+    if level >= 5:
+        ea_feat = features["Extra Attack"]
+        assert ea_feat["extra_attacks"] == FighterExtraAttack.extra_attacks(level)
+    indomitable_max = IndomitableAction.max_uses(level)
+    if indomitable_max:
+        assert features["Indomitable"]["uses_per_rest"] == indomitable_max
     else:
-        assert ea_feat["extra_attacks"] == extra_attacks(level, "Fighter")
-
-
-def test_indomitable_in_seed_at_level_9():
-    party = _build_party(9, spell_id=lambda n: 1)
-    fighter = party["fighter"]
-    ind = next(f for f in fighter.class_features if f["name"] == "Indomitable")
-    assert ind["uses_per_rest"] == indomitable_uses(9)
+        assert "Indomitable" not in features

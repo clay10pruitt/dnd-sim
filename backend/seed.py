@@ -962,14 +962,12 @@ SPELL_CATALOGUE: list[dict] = [
 # Party tiers — same heroes, cumulative spells/features per level
 # ---------------------------------------------------------------------------
 
-_SNEAK_ATTACK_DICE = {1: "1d6", 5: "3d6", 9: "5d6", 13: "7d6"}
-_SNEAK_ATTACK_COUNT = {1: 1, 5: 3, 9: 5, 13: 7}
-
-from engine.class_scaling import (  # noqa: E402
-    extra_attacks,
-    indomitable_uses,
-    second_wind_uses,
-    sneak_attack_count,
+from engine.actions.bonus import SecondWindAction  # noqa: E402
+from engine.actions.feature import IndomitableAction  # noqa: E402
+from engine.features.passives import (  # noqa: E402
+    ChannelDivinity,
+    FighterExtraAttack,
+    SneakAttack,
 )
 from seed_classes import build_class_roster  # noqa: E402
 
@@ -1072,15 +1070,19 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
     w = _WIZARD_STATS[level]
     r = _ROGUE_STATS[level]
     c = _CLERIC_STATS[level]
-    sneak = sneak_attack_count(level)
+    sneak = SneakAttack.dice_count(level)
     sneak_count = sneak
 
     fighter_features: list[dict] = []
     if level >= 1:
         fighter_features.append({
             "name": "Second Wind",
-            "description": f"Regain 1d10+{level} HP as a bonus action once per short rest.",
-            "action_type": "bonus_action", "uses_per_rest": second_wind_uses(level), "current_uses": 0,
+            "description": (
+                f"Regain 1d10+{SecondWindAction.heal_flat(level)} HP as a bonus action."
+            ),
+            "action_type": "bonus_action",
+            "uses_per_rest": SecondWindAction.max_uses(level),
+            "current_uses": 0,
         })
     if level >= 5:
         fighter_features.append({
@@ -1089,19 +1091,20 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
             "action_type": "action", "uses_per_rest": 1, "current_uses": 0,
         })
     if level >= 5:
-        ea = extra_attacks(level, "Fighter")
+        ea = FighterExtraAttack.extra_attacks(level)
         fighter_features.append({
             "name": "Extra Attack",
             "description": f"Make {ea + 1} attacks when you take the Attack action.",
             "action_type": "passive",
             "extra_attacks": ea,
         })
-    if indomitable_uses(level) > 0:
+    indomitable_max = IndomitableAction.max_uses(level)
+    if indomitable_max:
         fighter_features.append({
             "name": "Indomitable",
             "description": "Reroll a failed saving throw.",
             "action_type": "action",
-            "uses_per_rest": indomitable_uses(level),
+            "uses_per_rest": indomitable_max,
             "current_uses": 0,
             "grants": "indomitable",
         })
@@ -1120,17 +1123,24 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
         })
 
     cleric_features: list[dict] = []
-    if level >= 5:
+    cd_uses = ChannelDivinity.max_uses(level)
+    if cd_uses > 0:
         cleric_features.extend([
             {
                 "name": "Channel Divinity: Turn Undead",
                 "description": "Undead within 30ft must make a WIS save or be turned.",
-                "action_type": "action", "uses_per_rest": 2, "current_uses": 0,
+                "action_type": "action",
+                "uses_per_rest": cd_uses,
+                "current_uses": 0,
+                "grants": "turn_undead",
             },
             {
                 "name": "Channel Divinity: Preserve Life",
                 "description": "Distribute 25 HP of healing among creatures within 30ft (Life Domain).",
-                "action_type": "action", "uses_per_rest": 2, "current_uses": 0,
+                "action_type": "action",
+                "uses_per_rest": cd_uses,
+                "current_uses": 0,
+                "grants": "preserve_life",
             },
         ])
 

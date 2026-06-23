@@ -96,6 +96,7 @@ class CreatureState:
     inspiration_pool: dict | None = None
     active_transformations: list[dict] = field(default_factory=list)
     roll_modifiers: list[RollModifierSource] = field(default_factory=list)
+    feature_limits: dict[str, int] = field(default_factory=dict)
 
     target_id: int | None = None
     last_attacker_id: int | None = None
@@ -637,6 +638,9 @@ class CombatRunner:
         target: CreatureState,
     ) -> int:
         """Return the number of Sneak Attack d6 dice to add (0 if not applicable)."""
+        from engine.features.passives import SneakAttack
+        from engine.features.scaling import pc_level
+
         for f in (getattr(actor.raw, "class_features", None) or []):
             if not (f.get("action_type") == "passive"
                     and "sneak attack" in f.get("name", "").lower()):
@@ -662,7 +666,7 @@ class CombatRunner:
             if has_disadvantage and not has_advantage:
                 return 0
 
-            return int(f.get("sneak_dice", 1))
+            return int(f.get("sneak_dice", SneakAttack.dice_count(pc_level(actor))))
         return 0  # no Sneak Attack feature found
 
     # ------------------------------------------------------------------
@@ -1868,6 +1872,7 @@ class CombatRunner:
                     "conditions": list(c.conditions),
                     "active_transformations": copy.deepcopy(c.active_transformations),
                     "inspiration_pool": copy.deepcopy(c.inspiration_pool),
+                    "feature_limits": copy.deepcopy(c.feature_limits),
                 }
                 for c in states
             ]

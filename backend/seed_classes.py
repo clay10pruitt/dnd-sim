@@ -3,16 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from engine.class_scaling import (
-    bardic_inspiration_die,
-    bardic_inspiration_uses,
-    channel_divinity_uses,
-    extra_attacks,
-    ki_points,
-    lay_on_hands_pool,
-    rage_damage_bonus,
-    rage_uses,
-)
+from engine.actions.bonus import LayOnHandsAction
+from engine.actions.feature import BardicInspirationAction, RageAction
+from engine.features.passives import BarbarianExtraAttack, ChannelDivinity, KiPool
 from models.creature import Creature
 
 _SPELL_SLOTS: dict[int, dict] = {
@@ -176,9 +169,9 @@ def build_barbarian(level: int, spell_id: Callable[[str], int]) -> Creature:
     s = _tier_stats(_BARBARIAN_STATS, level)
     features: list[dict] = [{
         "name": "Rage",
-        "description": f"Enter Rage for +{rage_damage_bonus(level)} melee damage and B/P/S resistance.",
+        "description": f"Enter Rage for +{RageAction.damage_bonus(level)} melee damage and B/P/S resistance.",
         "action_type": "bonus_action",
-        "uses_per_rest": rage_uses(level),
+        "uses_per_rest": RageAction.max_uses(level),
         "current_uses": 0,
         "grants": "rage",
     }]
@@ -192,7 +185,7 @@ def build_barbarian(level: int, spell_id: Callable[[str], int]) -> Creature:
         features.append({
             "name": "Extra Attack",
             "action_type": "passive",
-            "extra_attacks": extra_attacks(level, "Barbarian") or 1,
+            "extra_attacks": BarbarianExtraAttack.extra_attacks(level),
         })
     return Creature(
         creature_type="pc", name="Brak the Barbarian",
@@ -237,9 +230,9 @@ def build_bard(level: int, spell_id: Callable[[str], int]) -> Creature:
         ],
         class_features=[{
             "name": "Bardic Inspiration",
-            "description": f"Grant {bardic_inspiration_die(level)} to an ally.",
+            "description": f"Grant {BardicInspirationAction.inspiration_die(level)} to an ally.",
             "action_type": "bonus_action",
-            "uses_per_rest": bardic_inspiration_uses(cha_mod),
+            "uses_per_rest": max(1, cha_mod),
             "current_uses": 0,
             "grants": "bardic_inspiration",
         }],
@@ -256,9 +249,9 @@ def build_monk(level: int, spell_id: Callable[[str], int]) -> Creature:
     if level >= 2:
         features.append({
             "name": "Ki",
-            "description": f"{ki_points(level)} Ki points for monk features.",
+            "description": f"{KiPool.pool_max(level)} Ki points for monk features.",
             "action_type": "passive",
-            "pool_max": ki_points(level),
+            "pool_max": KiPool.pool_max(level),
         })
     if level >= 5:
         features.extend([
@@ -291,18 +284,19 @@ def build_paladin(level: int, spell_id: Callable[[str], int]) -> Creature:
     spells = _cumulative(_PALADIN_SPELLS, level)
     features: list[dict] = [{
         "name": "Lay on Hands",
-        "description": f"{lay_on_hands_pool(level)} HP healing pool.",
+        "description": f"{LayOnHandsAction.pool_max(level)} HP healing pool.",
         "action_type": "bonus_action",
         "grants": "lay_on_hands",
     }, {
         "name": "Divine Smite",
         "action_type": "passive",
     }]
-    if level >= 5:
+    cd_uses = ChannelDivinity.max_uses(level)
+    if cd_uses > 0:
         features.append({
             "name": "Channel Divinity: Sacred Weapon",
             "action_type": "action",
-            "uses_per_rest": channel_divinity_uses(level),
+            "uses_per_rest": cd_uses,
             "current_uses": 0,
             "grants": "sacred_weapon",
         })
