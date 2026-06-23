@@ -171,12 +171,6 @@ class TacticalAI(BaseAI):
         if pre_feats and not actor.bonus_action_used:
             actions.append(pre_feats[0])
 
-        action_feats = suggest_class_features(
-            actor, state, mode="tactical", phase="action", target=target,
-        )
-        if action_feats and not actor.action_used:
-            actions.extend(action_feats)
-
         # --- Fallback move toward target ---
         grid = state.grid
         move = None
@@ -190,15 +184,23 @@ class TacticalAI(BaseAI):
         attack_pos = move.destination if isinstance(move, MoveAction) else actor.position
         is_adjacent = grid.adjacent(attack_pos, target.position)
         has_los = grid.has_line_of_sight(attack_pos, target.position)
+        hide_ba = None
         if is_adjacent or has_los:
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
             if attack and _attack_viable(attack, attack_pos, target.position, grid):
+                hide_ba = self._try_hide_for_sneak(actor, target, state)
+                if hide_ba:
+                    actions.append(hide_ba)
                 n_attacks = _extra_attack_count(actor) + 1
                 is_barbarian = getattr(actor.raw, "pc_class", "").lower() == "barbarian"
                 for _ in range(n_attacks):
                     reckless = is_barbarian and not attack.get("ranged")
                     actions.append(AttackAction(target_id=target.id, attack_info=attack, reckless=reckless))
+
+        from engine.ai.class_features import integrate_action_surge
+
+        actions = integrate_action_surge(actions, actor, state, target, mode="tactical")
 
         ba_spell = self._try_bonus_action_spell(actor, target, state)
         if ba_spell:
@@ -211,6 +213,8 @@ class TacticalAI(BaseAI):
             else:
                 # Cunning Action (Rogue): prefer Hide when hidden would be useful
                 ba = self._try_cunning_action(actor, target, state)
+                if ba and hide_ba is not None and ba.choice == "hide":
+                    ba = None
                 if ba:
                     actions.append(ba)
                 else:
@@ -238,11 +242,8 @@ class TacticalAI(BaseAI):
         plan: Any,
         survivability: float,
     ) -> list[Any]:
-        from engine.actions.attack import AttackAction
-        from engine.actions.feature import ActionSurgeAction
-        from engine.actions.move import MoveAction
         from engine.actions.spell import CastSpellAction
-        from engine.ai.class_features import suggest_class_features
+        from engine.ai.class_features import integrate_action_surge
 
         actions = list(plan.actions)
         cast_used = any(isinstance(a, CastSpellAction) and not a.is_bonus_action for a in actions)
@@ -251,19 +252,18 @@ class TacticalAI(BaseAI):
             if ba_spell:
                 actions.append(ba_spell)
 
-        if any(isinstance(a, AttackAction) for a in actions):
-            attack_pos = actor.position
-            for a in actions:
-                if isinstance(a, MoveAction):
-                    attack_pos = a.destination
-            if state.grid.adjacent(attack_pos, target.position):
-                surges = suggest_class_features(
-                    actor, state, mode="tactical", phase="action", target=target,
-                )
-                if surges and not any(isinstance(a, ActionSurgeAction) for a in actions):
-                    actions = [surges[0]] + actions
+        hide_ba = self._try_hide_for_sneak(actor, target, state)
+        if hide_ba:
+            from engine.actions.attack import AttackAction
 
-        return actions
+            attack_idx = next(
+                (i for i, a in enumerate(actions) if isinstance(a, AttackAction)),
+                None,
+            )
+            if attack_idx is not None:
+                actions = actions[:attack_idx] + [hide_ba] + actions[attack_idx:]
+
+        return integrate_action_surge(actions, actor, state, target, mode="tactical")
 
     # ------------------------------------------------------------------
     # Spell helpers
@@ -551,6 +551,32 @@ class TacticalAI(BaseAI):
             return None
         from engine.actions.move import MoveAction
         return MoveAction(destination=best_cell, cost=reachable[best_cell])
+
+    def _try_hide_for_sneak(
+        self,
+        actor: CreatureState,
+        target: CreatureState,
+        state: CombatState,
+    ) -> Any | None:
+        """Hide before attacking when Sneak Attack needs advantage and no ally is flanking."""
+        from engine.actions.bonus import CunningAction
+        from engine.ai.class_features import ally_adjacent_to_target
+
+        if actor.bonus_action_used or "hidden" in actor.conditions:
+            return None
+        if not any(
+            "cunning action" in ba.get("name", "").lower()
+            for ba in (actor.raw.bonus_actions or [])
+        ):
+            return None
+        if not any(
+            f.get("action_type") == "passive" and "sneak attack" in f.get("name", "").lower()
+            for f in (actor.raw.class_features or [])
+        ):
+            return None
+        if ally_adjacent_to_target(actor, state, target):
+            return None
+        return CunningAction(choice="hide", target_id=target.id)
 
     def _try_cunning_action(
         self,

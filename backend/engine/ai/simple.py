@@ -49,12 +49,6 @@ class SimpleAI(BaseAI):
         if pre_feats and not actor.bonus_action_used:
             actions.append(pre_feats[0])
 
-        surge_feats = suggest_class_features(
-            actor, state, mode="simple", phase="action", target=target,
-        )
-        if surge_feats and not actor.action_used:
-            actions.extend(surge_feats)
-
         spell_action = self._try_damage_spell(actor, target, state)
         if spell_action:
             if not grid.adjacent(actor.position, target.position):
@@ -79,6 +73,10 @@ class SimpleAI(BaseAI):
             n_attacks = _extra_attack_count(actor) + 1
             for _ in range(n_attacks):
                 actions.append(AttackAction(target_id=target.id, attack_info=attack))
+
+        from engine.ai.class_features import integrate_action_surge
+
+        actions = integrate_action_surge(actions, actor, state, target, mode="simple")
 
         # TWF off-hand attack before generic bonus actions
         offhand = _pick_twf_offhand(actor)

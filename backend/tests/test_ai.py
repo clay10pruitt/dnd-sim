@@ -312,7 +312,8 @@ class TestClassFeatureAI:
         actions = SimpleAI().decide_turn(actor, state)
         assert any(isinstance(a, SecondWindAction) for a in actions)
 
-    def test_tactical_prepends_action_surge_when_adjacent(self):
+    def test_tactical_action_surge_after_first_attack_batch(self):
+        from engine.actions.attack import AttackAction
         from engine.actions.feature import ActionSurgeAction
 
         raw = make_creature_raw(
@@ -332,7 +333,40 @@ class TestClassFeatureAI:
         grid = GridMap(10, 10, set(), set())
         state = CombatState(grid=grid, creatures=[actor, target])
         actions = TacticalAI().decide_turn(actor, state)
-        assert any(isinstance(a, ActionSurgeAction) for a in actions)
+
+        attacks = [a for a in actions if isinstance(a, AttackAction)]
+        surges = [i for i, a in enumerate(actions) if isinstance(a, ActionSurgeAction)]
+        assert len(attacks) == 4
+        assert len(surges) == 1
+        surge_idx = surges[0]
+        assert surge_idx == 2  # after first Extra Attack pair
+        assert all(isinstance(a, AttackAction) for a in actions[surge_idx + 1 : surge_idx + 3])
+
+    def test_tactical_rogue_hides_before_attacking_for_sneak(self):
+        from engine.actions.bonus import CunningAction
+
+        raw = make_creature_raw(
+            level=5,
+            pc_class="Rogue",
+            dexterity=16,
+            skill_proficiencies={"stealth": "expert"},
+            bonus_actions=[{
+                "name": "Cunning Action",
+                "subtypes": ["dash", "disengage", "hide"],
+            }],
+            class_features=[{"name": "Sneak Attack", "action_type": "passive", "sneak_dice": 3}],
+            equipment=[
+                {"name": "Shortsword", "type": "weapon", "equipped": True,
+                 "damage_dice": "1d6", "properties": ["finesse", "light"]},
+            ],
+        )
+        actor = make_creature_state(1, team="heroes", position=(5, 5), raw=raw)
+        target = make_creature_state(2, team="monsters", position=(6, 5))
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(grid=grid, creatures=[actor, target])
+        actions = TacticalAI().decide_turn(actor, state)
+        assert isinstance(actions[0], CunningAction)
+        assert actions[0].choice == "hide"
 
     def test_simple_uses_hunters_mark_on_target(self):
         from engine.actions.bonus import HuntersMarkAction

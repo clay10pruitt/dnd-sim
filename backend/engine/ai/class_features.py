@@ -316,3 +316,58 @@ def _undead_enemies_near(actor: CreatureState, state: CombatState) -> bool:
             if state.grid.distance(actor.position, enemy.position) <= 6:
                 return True
     return False
+
+
+def ally_adjacent_to_target(
+    actor: CreatureState,
+    state: CombatState,
+    target: CreatureState,
+) -> bool:
+    """True when a living ally is within melee range of the target (Sneak Attack setup)."""
+    return any(
+        state.grid.adjacent(ally.position, target.position)
+        for ally in state.living_allies_of(actor)
+    )
+
+
+def integrate_action_surge(
+    actions: list,
+    actor: CreatureState,
+    state: CombatState,
+    target: CreatureState,
+    *,
+    mode: Mode,
+) -> list:
+    """Insert Action Surge after the first Attack-action batch and queue a second batch.
+
+    Action Surge grants a second Action on the turn, so a level 5+ Fighter with
+    Extra Attack should resolve: attack×N → Action Surge → attack×N.
+    """
+    from engine.actions.attack import AttackAction
+    from engine.actions.feature import ActionSurgeAction
+    from engine.combat_helpers import _extra_attack_count
+
+    if any(isinstance(a, ActionSurgeAction) for a in actions):
+        return actions
+
+    surges = suggest_class_features(actor, state, mode=mode, phase="action", target=target)
+    if not surges:
+        return actions
+
+    per_action = _extra_attack_count(actor) + 1
+    attack_indices = [i for i, a in enumerate(actions) if isinstance(a, AttackAction)]
+    if len(attack_indices) < per_action:
+        return actions
+
+    template = actions[attack_indices[0]]
+    second_batch = [
+        AttackAction(
+            target_id=template.target_id,
+            attack_info=template.attack_info,
+            reckless=getattr(template, "reckless", False),
+        )
+        for _ in range(per_action)
+    ]
+
+    insert_at = attack_indices[per_action - 1] + 1
+    return actions[:insert_at] + [surges[0]] + actions[insert_at:] + second_batch

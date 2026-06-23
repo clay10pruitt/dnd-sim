@@ -609,3 +609,68 @@ class TestUseFeatureAction:
         hp_before_second = target.current_hp
         AttackAction(target_id=2, attack_info=attack_info).execute(ctx)
         assert target.current_hp < hp_before_second  # second attack also landed
+
+
+class TestIntegrateActionSurge:
+    def test_inserts_surge_between_attack_batches(self):
+        from engine.actions.attack import AttackAction
+        from engine.actions.feature import ActionSurgeAction
+        from engine.ai.class_features import integrate_action_surge
+
+        grid = _open_grid()
+        raw = make_creature_raw(
+            level=5,
+            pc_class="Fighter",
+            class_features=[
+                {"name": "Action Surge", "action_type": "action", "uses_per_rest": 1},
+                {"name": "Extra Attack", "action_type": "passive", "extra_attacks": 1},
+            ],
+            equipment=[{"name": "Sword", "type": "weapon", "equipped": True,
+                        "damage_dice": "1d8", "damage_type": "slashing"}],
+        )
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        actor.class_feature_uses = {"Action Surge": 0}
+        target = make_creature_state(2, team="monsters", position=(1, 0))
+        state = CombatState(grid=grid, creatures=[actor, target])
+        attack_info = {"source": "weapon", "weapon": raw.equipment[0]}
+        actions = [
+            AttackAction(target_id=2, attack_info=attack_info),
+            AttackAction(target_id=2, attack_info=attack_info),
+        ]
+        result = integrate_action_surge(actions, actor, state, target, mode="tactical")
+        types = [type(a) for a in result]
+        assert types == [AttackAction, AttackAction, ActionSurgeAction, AttackAction, AttackAction]
+
+    def test_extra_attack_surge_turn_lands_four_hits(self):
+        """Level 5 Fighter: 2 attacks, Action Surge, 2 more attacks."""
+        grid = _open_grid()
+        raw = make_creature_raw(
+            level=5,
+            pc_class="Fighter",
+            strength=16,
+            proficiency_bonus=3,
+            class_features=[
+                {"name": "Action Surge", "action_type": "action", "uses_per_rest": 1, "grants": "extra_action"},
+                {"name": "Extra Attack", "action_type": "passive", "extra_attacks": 1},
+            ],
+            equipment=[{"name": "Sword", "type": "weapon", "equipped": True,
+                        "damage_dice": "1d8", "damage_type": "slashing"}],
+        )
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        actor.class_feature_uses = {"Action Surge": 0}
+        target = make_creature_state(2, team="monsters", position=(1, 0), max_hp=500, current_hp=500)
+        target.ac = 1
+        state = CombatState(grid=grid, creatures=[actor, target])
+        runner = _make_runner(seed=77)
+        ctx = _make_ctx(runner, state, actor)
+        attack_info = {"source": "weapon", "weapon": raw.equipment[0]}
+
+        for _ in range(2):
+            AttackAction(target_id=2, attack_info=attack_info).execute(ctx)
+        assert actor.action_used
+        ActionSurgeAction(feature={"name": "Action Surge", "uses_per_rest": 1}).execute(ctx)
+        assert not actor.action_used
+        for _ in range(2):
+            AttackAction(target_id=2, attack_info=attack_info).execute(ctx)
+        assert actor.action_used
+        assert target.current_hp < 500 - 20  # four hits landed
