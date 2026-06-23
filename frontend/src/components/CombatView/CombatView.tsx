@@ -408,6 +408,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   /** Placement IDs whose opportunity-attack damage has been animated this turn. */
   const oaDamageRevealedRef = useRef<Set<number>>(new Set());
   const lastAnimTurnKeyRef = useRef<string | null>(null);
+  /** `${round}:${turn}` when the initiative animation finished. */
+  const initiativeAnimCompleteKeyRef = useRef<string | null>(null);
   /** Initiative/card replay includes current-turn events only after turn animation settles. */
   const [turnReplaySettled, setTurnReplaySettled] = useState(false);
   const markTurnReplaySettledRef = useRef<(settled: boolean) => void>(() => {});
@@ -495,6 +497,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     movementCursorRef.current = 0;
     movementCompleteKeyRef.current = null;
     attackAnimCompleteKeyRef.current = null;
+    initiativeAnimCompleteKeyRef.current = null;
     oaDamageRevealedRef.current = new Set();
     lastAnimTurnKeyRef.current = null;
     setTurnReplaySettled(false);
@@ -505,6 +508,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       movementCursorRef.current = 0;
       movementCompleteKeyRef.current = null;
       attackAnimCompleteKeyRef.current = null;
+      initiativeAnimCompleteKeyRef.current = null;
       oaDamageRevealedRef.current = new Set();
       lastAnimTurnKeyRef.current = animTurnKey;
       setTurnReplaySettled(false);
@@ -1226,7 +1230,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       } else if (phase.kind === 'attacking' && activeOverlay && activeOverlay.targetId != null) {
         const combatActorId = activeOverlay.actorId;
         const combatTargetId = activeOverlay.targetId;
-        const attackerGridPos = positions.get(combatActorId);
+        // Use path endpoint so the lunge thrusts in the correct direction after movement.
+        let attackerGridPos: [number, number] | undefined = positions.get(combatActorId);
+        if (combatActorId === activePlacementId && animPath.length >= 2) {
+          attackerGridPos = animPath[pathEndIdx];
+        }
         let targetGridPos = positions.get(combatTargetId);
         if (activeOverlay.moverHoldCell && combatTargetId === activePlacementId) {
           targetGridPos = activeOverlay.moverHoldCell;
@@ -1523,7 +1531,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         if (!ov) return;
         const actorId = ov.actorId;
         const targetId = ov.targetId;
-        const attackerPos = positions.get(actorId);
+        // Use the path endpoint as attacker position after movement so labels
+        // originate from the post-move cell, not the pre-turn starting cell.
+        let attackerPos: [number, number] | undefined = positions.get(actorId);
+        if (actorId === activePlacementId && animPath.length >= 2) {
+          attackerPos = animPath[pathEndIdx];
+        }
         let targetPos = targetId != null ? positions.get(targetId) : null;
         if (ov.moverHoldCell && targetId === activePlacementId) {
           targetPos = ov.moverHoldCell;
@@ -1820,6 +1833,19 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     const hasInitiative = displayRound === 0 && initiativeEvents.length > 0;
     const pathEndIdx = animPath.length - 1;
 
+    // Guard: when turnReplaySettled flips true the canvas effect re-runs so positions
+    // include the post-move destination. Re-run the draw but skip restarting animations.
+    if (animTurnKey != null && turnReplaySettled) {
+      const animAlreadyComplete =
+        (!hasMovement || movementCompleteKeyRef.current === animTurnKey) &&
+        (!hasCombatAction || attackAnimCompleteKeyRef.current === animTurnKey) &&
+        (!hasInitiative || initiativeAnimCompleteKeyRef.current === animTurnKey);
+      if (animAlreadyComplete) {
+        renderFrame({ kind: 'idle' });
+        return () => cancelAnimationFrame(rafRef.current);
+      }
+    }
+
     const segmentDuration = (fromIdx: number, toIdx: number) => {
       const span = Math.max(1, toIdx - fromIdx);
       const total = Math.max(1, pathEndIdx);
@@ -2042,6 +2068,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         if (t < 1) {
           rafRef.current = requestAnimationFrame(loop);
         } else {
+          initiativeAnimCompleteKeyRef.current = animTurnKey;
           markTurnSettled();
           renderFrame({ kind: 'idle' });
         }
