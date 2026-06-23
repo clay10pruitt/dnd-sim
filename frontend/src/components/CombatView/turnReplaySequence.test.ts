@@ -3,6 +3,7 @@ import type { CombatEvent } from '../../api/types';
 import {
   filterVisibleLogEvents,
   getTurnEvents,
+  getTurnReplaySkipAction,
   movementBlockEndIndex,
   needsAttackAnimation,
   needsBriefPause,
@@ -63,6 +64,17 @@ describe('movementBlockEndIndex', () => {
       evt(3, 1, 1, 'attack'),
     ];
     expect(movementBlockEndIndex(turnEvents, 0)).toBe(2);
+  });
+});
+
+describe('getTurnReplaySkipAction', () => {
+  it('redraws idle once settled instead of restarting', () => {
+    expect(getTurnReplaySkipAction('1:5', true)).toBe('redraw_idle');
+  });
+
+  it('restarts while the turn is still animating', () => {
+    expect(getTurnReplaySkipAction('1:5', false)).toBe('restart');
+    expect(getTurnReplaySkipAction(null, false)).toBe('restart');
   });
 });
 

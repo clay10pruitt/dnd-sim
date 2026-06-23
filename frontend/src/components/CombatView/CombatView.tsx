@@ -21,6 +21,7 @@ import { getDisplayLevel } from '../../utils/displayLevel';
 import {
   filterVisibleLogEvents,
   getTurnEvents,
+  getTurnReplaySkipAction,
   isMovementPhaseEvent,
   movementBlockEndIndex,
   needsAttackAnimation,
@@ -614,6 +615,25 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     return map;
   }, [creatures, encounter.creature_placements]);
 
+  const runRef = useRef(run);
+  runRef.current = run;
+  const displayRoundRef = useRef(displayRound);
+  displayRoundRef.current = displayRound;
+  const displayTurnRef = useRef(displayTurn);
+  displayTurnRef.current = displayTurn;
+  const turnReplaySettledRef = useRef(turnReplaySettled);
+  turnReplaySettledRef.current = turnReplaySettled;
+  const creatureStatsRef = useRef(creatureStats);
+  creatureStatsRef.current = creatureStats;
+  const turnStartCreatureStatsRef = useRef(turnStartCreatureStats);
+  turnStartCreatureStatsRef.current = turnStartCreatureStats;
+  const creatureByPlacementIdRef = useRef(creatureByPlacementId);
+  creatureByPlacementIdRef.current = creatureByPlacementId;
+  const creaturePlacementsRef = useRef(encounter.creature_placements);
+  creaturePlacementsRef.current = encounter.creature_placements;
+
+  const runEventCount = run?.events?.length ?? 0;
+
   const spellById = useMemo(() => new Map(spells.map((s) => [s.id, s])), [spells]);
 
   // ---------------------------------------------------------------------------
@@ -710,6 +730,15 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     const canvas = canvasRef.current;
     if (!canvas || !mapData) return;
 
+    const run = runRef.current;
+    const displayRound = displayRoundRef.current;
+    const displayTurn = displayTurnRef.current;
+    const turnReplaySettled = turnReplaySettledRef.current;
+    const creatureStats = creatureStatsRef.current;
+    const turnStartCreatureStats = turnStartCreatureStatsRef.current;
+    const creatureByPlacementId = creatureByPlacementIdRef.current;
+    const creaturePlacements = creaturePlacementsRef.current;
+
     cancelAnimationFrame(rafRef.current);
 
     canvas.width = mapData.width * cellSizeRef.current + GUTTER;
@@ -736,7 +765,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     };
     const activeZones = new Map<number, ActiveZone>();
 
-    for (const cp of encounter.creature_placements) {
+    for (const cp of creaturePlacements) {
       positions.set(cp.id, [cp.start_x, cp.start_y]);
       placementTeam[cp.id] = cp.team ?? '';
       placementCreature[cp.id] = cp.creature_id;
@@ -1875,22 +1904,14 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
     attackOverlayStartMsRef.current = null;
 
-    const hasMovement = animPath.length >= 2;
     const hasCombatAction = combatEventThisTurn != null;
     const hasInitiative = displayRound === 0 && initiativeEvents.length > 0;
     const pathEndIdx = animPath.length - 1;
 
-    // Guard: when turnReplaySettled flips true the canvas effect re-runs so positions
-    // include the post-move destination. Re-run the draw but skip restarting animations.
-    if (animTurnKey != null && turnReplaySettled) {
-      const animAlreadyComplete =
-        (!hasMovement || movementCompleteKeyRef.current === animTurnKey) &&
-        (!hasCombatAction || attackAnimCompleteKeyRef.current === animTurnKey) &&
-        (!hasInitiative || initiativeAnimCompleteKeyRef.current === animTurnKey);
-      if (animAlreadyComplete) {
-        renderFrame({ kind: 'idle' });
-        return () => cancelAnimationFrame(rafRef.current);
-      }
+    const replaySkip = getTurnReplaySkipAction(animTurnKey, turnReplaySettled);
+    if (replaySkip === 'redraw_idle') {
+      renderFrame({ kind: 'idle' });
+      return () => cancelAnimationFrame(rafRef.current);
     }
 
     const segmentDuration = (fromIdx: number, toIdx: number) => {
@@ -2203,7 +2224,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     }
 
     return () => cancelAnimationFrame(rafRef.current);
-  }, [mapData, run, displayRound, displayTurn, animTurnKey, encounter.id, creatureByPlacementId, creatureStats, turnStartCreatureStats, turnReplaySettled]);
+  }, [mapData, animTurnKey, runId, runEventCount, turnReplaySettled]);
 
   // ---------------------------------------------------------------------------
   // Render

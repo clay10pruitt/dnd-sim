@@ -75,6 +75,15 @@ export function filterVisibleLogEvents(
   });
 }
 
+/** Whether a canvas turn-replay effect re-run should redraw without restarting. */
+export function getTurnReplaySkipAction(
+  animTurnKey: string | null,
+  turnReplaySettled: boolean,
+): 'restart' | 'redraw_idle' {
+  if (animTurnKey != null && turnReplaySettled) return 'redraw_idle';
+  return 'restart';
+}
+
 /** Whether a current-turn event should apply to replay state during sequential playback. */
 export function shouldApplyCurrentTurnEvent(
   evt: CombatEvent,
