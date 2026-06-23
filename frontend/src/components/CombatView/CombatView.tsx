@@ -751,6 +751,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     renderFrameRef.current?.(phaseRef.current);
   }, [cellSize, mapData]);
 
+  // Redraw when creature templates load (pre-run labels otherwise show "??").
+  useEffect(() => {
+    if (!mapData) return;
+    renderFrameRef.current?.(phaseRef.current);
+  }, [creatureByPlacementId, mapData]);
+
   // ---------------------------------------------------------------------------
   // Canvas: draw grid + tokens + animations
   // ---------------------------------------------------------------------------
