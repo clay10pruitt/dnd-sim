@@ -53,6 +53,28 @@ class UseFeatureAction(Action):
             return TurnUndeadAction(feature=feature)
         if grants == "preserve_life":
             return PreserveLifeAction(feature=feature)
+        if grants == "rage":
+            return RageAction(feature=feature)
+        if grants == "bardic_inspiration":
+            return BardicInspirationAction(feature=feature, target_id=d.get("target_id"))
+        if grants == "lay_on_hands":
+            return LayOnHandsFeatureAction(feature=feature, target_id=d.get("target_id"), amount=d.get("amount", 5))
+        if grants == "magical_cunning":
+            return MagicalCunningAction(feature=feature)
+        if grants == "sacred_weapon":
+            return SacredWeaponAction(feature=feature)
+        if grants == "innate_sorcery":
+            return InnateSorceryAction(feature=feature)
+        if grants == "stroke_of_luck":
+            return StrokeOfLuckAction(feature=feature)
+        if grants == "indomitable":
+            return IndomitableAction(feature=feature)
+        if grants == "stunning_strike":
+            return StunningStrikeAction(feature=feature, target_id=d.get("target_id"))
+        if grants == "wholeness_of_body":
+            return WholenessOfBodyAction(feature=feature)
+        if grants == "empty_body":
+            return EmptyBodyAction(feature=feature)
         return GenericFeatureAction(feature=feature, grants=grants)
 
 
@@ -237,4 +259,361 @@ class GenericFeatureAction(UseFeatureAction):
         ctx.log(
             "use_feature", desc,
             {"feature": self.feature_name, "grants": self.grants},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Rage (Barbarian)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class RageAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+
+    @property
+    def feature_name(self) -> str:
+        return self.feature.get("name", "Rage")
+
+    def _apply(self, ctx: ActionContext) -> None:
+        from engine.class_scaling import rage_damage_bonus
+        from engine.transformations import start_transformation
+
+        actor = ctx.actor
+        level = getattr(actor.raw, "level", 1) or 1
+        bonus = rage_damage_bonus(level)
+        start_transformation(actor, {
+            "name": "Rage",
+            "condition": "raging",
+            "rounds_remaining": 10,
+            "benefits": {
+                "damage_resistances": ["bludgeoning", "piercing", "slashing"],
+                "melee_str_advantage": True,
+                "bonus_damage_flat": bonus,
+            },
+        })
+        ctx.log(
+            "use_feature",
+            f"{actor.name} enters Rage (+{bonus} melee damage, resistance to B/P/S).",
+            {
+                "feature": "Rage",
+                "conditions_added": ["raging"],
+                "resource_delta": {"class_feature_uses": {"Rage": 1}},
+            },
+        )
+
+
+# ---------------------------------------------------------------------------
+# Bardic Inspiration (Bard)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class BardicInspirationAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+    target_id: int | None = None
+
+    @property
+    def feature_name(self) -> str:
+        return self.feature.get("name", "Bardic Inspiration")
+
+    def _apply(self, ctx: ActionContext) -> None:
+        actor = ctx.actor
+        state = ctx.state
+        pool = actor.inspiration_pool
+        if not pool or pool.get("remaining", 0) <= 0:
+            return
+
+        ally = state.get_by_id(self.target_id) if self.target_id else None
+        if ally is None or ally.is_dead:
+            return
+
+        pool["remaining"] = pool["remaining"] - 1
+        die = pool.get("die", "d6")
+        sides = int(die[1:]) if die.startswith("d") else 6
+        ally.active_effects.append({
+            "type": "bardic_inspiration",
+            "source_actor_id": actor.id,
+            "die_sides": sides,
+            "label": "Bardic Inspiration",
+            "duration_rounds": 10,
+        })
+
+        ctx.log(
+            "use_feature",
+            f"{actor.name} grants Bardic Inspiration ({die}) to {ally.name}.",
+            {
+                "feature": "Bardic Inspiration",
+                "target_id": ally.id,
+                "resource_delta": {"inspiration_pool": {"remaining": -1}},
+            },
+        )
+
+
+# ---------------------------------------------------------------------------
+# Lay on Hands (feature dispatch — BA handled in bonus.py)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class LayOnHandsFeatureAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+    target_id: int = 0
+    amount: int = 5
+
+    @property
+    def feature_name(self) -> str:
+        return "Lay on Hands"
+
+    def execute(self, ctx: ActionContext) -> None:
+        from engine.actions.bonus import LayOnHandsAction
+        LayOnHandsAction(target_id=self.target_id, amount=self.amount).execute(ctx)
+
+
+# ---------------------------------------------------------------------------
+# Magical Cunning (Warlock)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class MagicalCunningAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+
+    @property
+    def feature_name(self) -> str:
+        return self.feature.get("name", "Magical Cunning")
+
+    uses_per_rest: int | None = 1
+
+    def _apply(self, ctx: ActionContext) -> None:
+        actor = ctx.actor
+        slots = actor.spell_slots or {}
+        recovered = 0
+        for level_key, slot in slots.items():
+            if int(level_key) > 0:
+                max_s = slot.get("max", 0)
+                current = slot.get("current", 0)
+                regain = max(0, (max_s + 1) // 2 - (max_s - current))
+                if regain > 0:
+                    slot["current"] = min(max_s, current + regain)
+                    recovered += regain
+
+        ctx.log(
+            "use_feature",
+            f"{actor.name} uses Magical Cunning: recovers {recovered} Pact Magic slot(s).",
+            {"feature": "Magical Cunning", "slots_recovered": recovered},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Sacred Weapon (Paladin CD)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class SacredWeaponAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+
+    @property
+    def feature_name(self) -> str:
+        return self.feature.get("name", "Channel Divinity: Sacred Weapon")
+
+    uses_per_rest: int | None = 2
+
+    def _apply(self, ctx: ActionContext) -> None:
+        from engine.transformations import start_transformation
+
+        actor = ctx.actor
+        cha = actor.cha_mod
+        start_transformation(actor, {
+            "name": "Sacred Weapon",
+            "condition": "sacred_weapon",
+            "rounds_remaining": 10,
+            "benefits": {
+                "attack_bonus_flat": cha,
+                "damage_bonus_flat": cha,
+            },
+        })
+        ctx.log(
+            "use_feature",
+            f"{actor.name} channels Sacred Weapon (+{cha} attack and damage).",
+            {"feature": "Sacred Weapon", "conditions_added": ["sacred_weapon"]},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Innate Sorcery (Sorcerer)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class InnateSorceryAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+
+    @property
+    def feature_name(self) -> str:
+        return self.feature.get("name", "Innate Sorcery")
+
+    def _apply(self, ctx: ActionContext) -> None:
+        from engine.transformations import start_transformation
+
+        actor = ctx.actor
+        start_transformation(actor, {
+            "name": "Innate Sorcery",
+            "condition": "innate_sorcery",
+            "rounds_remaining": 4,
+            "benefits": {"spell_dc_bonus": 1},
+        })
+        ctx.log(
+            "use_feature",
+            f"{actor.name} activates Innate Sorcery.",
+            {"feature": "Innate Sorcery", "conditions_added": ["innate_sorcery"]},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Stroke of Luck (Rogue)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class StrokeOfLuckAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+
+    @property
+    def feature_name(self) -> str:
+        return self.feature.get("name", "Stroke of Luck")
+
+    uses_per_rest: int | None = 1
+
+    def _apply(self, ctx: ActionContext) -> None:
+        ctx.actor.conditions.append("stroke_of_luck_ready")
+        ctx.log(
+            "use_feature",
+            f"{ctx.actor.name} prepares Stroke of Luck.",
+            {"feature": "Stroke of Luck"},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Indomitable (Fighter)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class IndomitableAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+
+    @property
+    def feature_name(self) -> str:
+        return self.feature.get("name", "Indomitable")
+
+    def _apply(self, ctx: ActionContext) -> None:
+        ctx.actor.conditions.append("indomitable_ready")
+        ctx.log(
+            "use_feature",
+            f"{ctx.actor.name} prepares Indomitable (may reroll next failed save).",
+            {"feature": "Indomitable"},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Monk Ki features (action-cost)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class StunningStrikeAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+    target_id: int = 0
+
+    @property
+    def feature_name(self) -> str:
+        return "Stunning Strike"
+
+    def execute(self, ctx: ActionContext) -> None:
+        from engine.actions.bonus import _spend_ki
+
+        if not _spend_ki(ctx.actor, 1):
+            return
+        self._apply(ctx)
+
+    def _apply(self, ctx: ActionContext) -> None:
+        actor = ctx.actor
+        state = ctx.state
+        target = state.get_by_id(self.target_id)
+        if target is None or target.is_dead:
+            return
+
+        dc = 8 + actor.raw.proficiency_bonus + actor.wis_mod
+        save = ctx.runner._roll_save(target, "constitution")
+        if save < dc:
+            if "stunned" not in target.conditions:
+                target.conditions.append("stunned")
+            desc = f"{actor.name} uses Stunning Strike: {target.name} is stunned!"
+        else:
+            desc = f"{actor.name} uses Stunning Strike: {target.name} resists (CON {save} vs DC {dc})."
+
+        ctx.log("use_feature", desc, {"feature": "Stunning Strike", "target_id": target.id})
+
+
+@dataclass
+class WholenessOfBodyAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+
+    @property
+    def feature_name(self) -> str:
+        return "Wholeness of Body"
+
+    def execute(self, ctx: ActionContext) -> None:
+        from engine.actions.bonus import _spend_ki
+
+        if not _spend_ki(ctx.actor, 3):
+            return
+        uses = ctx.actor.class_feature_uses or {}
+        if uses.get("Wholeness of Body", 0) >= 1:
+            return
+        uses["Wholeness of Body"] = uses.get("Wholeness of Body", 0) + 1
+        ctx.actor.class_feature_uses = uses
+        self._apply(ctx)
+
+    def _apply(self, ctx: ActionContext) -> None:
+        actor = ctx.actor
+        level = getattr(actor.raw, "level", 1) or 1
+        heal = level * 3
+        actor.current_hp = min(actor.max_hp, actor.current_hp + heal)
+        ctx.log(
+            "use_feature",
+            f"{actor.name} uses Wholeness of Body: heals {heal} HP (3 Ki).",
+            {"feature": "Wholeness of Body", "heal": heal, "actor_hp": actor.current_hp},
+        )
+
+
+@dataclass
+class EmptyBodyAction(UseFeatureAction):
+    feature: dict = field(default_factory=dict)
+
+    @property
+    def feature_name(self) -> str:
+        return "Empty Body"
+
+    def execute(self, ctx: ActionContext) -> None:
+        from engine.actions.bonus import _spend_ki
+
+        if not _spend_ki(ctx.actor, 4):
+            return
+        uses = ctx.actor.class_feature_uses or {}
+        if uses.get("Empty Body", 0) >= 1:
+            return
+        uses["Empty Body"] = uses.get("Empty Body", 0) + 1
+        ctx.actor.class_feature_uses = uses
+        self._apply(ctx)
+
+    def _apply(self, ctx: ActionContext) -> None:
+        from engine.transformations import start_transformation
+
+        actor = ctx.actor
+        start_transformation(actor, {
+            "name": "Empty Body",
+            "condition": "empty_body",
+            "rounds_remaining": 1,
+            "benefits": {"invisible": True},
+        })
+        if "invisible" not in actor.conditions:
+            actor.conditions.append("invisible")
+        ctx.log(
+            "use_feature",
+            f"{actor.name} uses Empty Body: invisible until end of next turn (4 Ki).",
+            {"feature": "Empty Body", "conditions_added": ["invisible"]},
         )
