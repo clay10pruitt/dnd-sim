@@ -1,4 +1,5 @@
 import type { Creature } from '../../api/types';
+import { formatPreparedSpell, type PreparedSpellDisplay } from './preparedSpells';
 import type { ReplayCreatureState, ResourceRow } from './replayCreatureState';
 import { hpBarColor } from './replayCreatureStats';
 
@@ -14,9 +15,16 @@ type Props = {
   placementName: string;
   replayState: ReplayCreatureState;
   resourceRows: ResourceRow[];
+  preparedSpells?: PreparedSpellDisplay[];
 };
 
-export function CreatureCard({ creature, placementName, replayState, resourceRows }: Props) {
+export function CreatureCard({
+  creature,
+  placementName,
+  replayState,
+  resourceRows,
+  preparedSpells = [],
+}: Props) {
   const hpRatio = replayState.hp.max > 0 ? replayState.hp.current / replayState.hp.max : 0;
   const conditions = replayState.conditions;
 
@@ -32,11 +40,14 @@ export function CreatureCard({ creature, placementName, replayState, resourceRow
         </div>
         <div className="min-w-0">
           <div className="font-semibold truncate">{placementName}</div>
-          {creature.pc_class && (
+          {creature.creature_type === 'pc' && creature.pc_class && (
             <div className="text-xs text-gray-400">
               {creature.pc_class}
               {creature.level != null ? ` L${creature.level}` : ''}
             </div>
+          )}
+          {creature.creature_type === 'monster' && creature.challenge_rating != null && (
+            <div className="text-xs text-gray-400">CR {creature.challenge_rating}</div>
           )}
         </div>
       </div>
@@ -81,6 +92,17 @@ export function CreatureCard({ creature, placementName, replayState, resourceRow
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {preparedSpells.length > 0 && (
+        <div className="mb-3">
+          <div className="text-xs font-semibold text-gray-400 mb-1">Prepared Spells</div>
+          <ul className="text-xs text-gray-300 space-y-0.5">
+            {preparedSpells.map((spell) => (
+              <li key={`${spell.level}-${spell.name}`}>{formatPreparedSpell(spell)}</li>
+            ))}
+          </ul>
         </div>
       )}
 
