@@ -64,6 +64,8 @@ def feature_to_action(
         return LayOnHandsAction(target_id=tid, amount=amount)
 
     if grants == "rage" or name == "rage":
+        if _has_transformation(actor, "Rage"):
+            return None
         from engine.actions.feature import RageAction
         return RageAction(feature=feature)
 
@@ -97,10 +99,14 @@ def feature_to_action(
         return BardicInspirationAction(feature=feature, target_id=target_id)
 
     if grants == "innate_sorcery" or name == "innate sorcery":
+        if _has_transformation(actor, "Innate Sorcery"):
+            return None
         from engine.actions.feature import InnateSorceryAction
         return InnateSorceryAction(feature=feature)
 
     if grants == "sacred_weapon" or "sacred weapon" in name:
+        if _has_transformation(actor, "Sacred Weapon"):
+            return None
         from engine.actions.feature import SacredWeaponAction
         return SacredWeaponAction(feature=feature)
 

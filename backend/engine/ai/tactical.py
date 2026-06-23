@@ -99,13 +99,14 @@ class TacticalAI(BaseAI):
         # --- Rage before engaging (not adjacent to enemies) ---
         target = self._refresh_target(actor, state)
         if target and not any(state.grid.adjacent(actor.position, e.position) for e in enemies):
+            from engine.ai.class_features import _has_transformation, feature_to_action
             for f in actor.raw.class_features or []:
                 fname = (f.get("name") or "").lower()
                 if f.get("grants") == "rage" or fname == "rage":
-                    from engine.ai.class_features import feature_to_action
-                    act = feature_to_action(f, actor, state)
-                    if act and not actor.bonus_action_used:
-                        return [act]
+                    if not _has_transformation(actor, "Rage"):
+                        act = feature_to_action(f, actor, state)
+                        if act and not actor.bonus_action_used:
+                            return [act]
                     break
 
         # --- Healing spell (highest priority after flee) ---
