@@ -247,7 +247,8 @@ class CastSpellAction(Action):
                 pending_concentration.append(conc)
             all_results.append(result)
 
-        # 7. Register persistent AoE global effects
+        # 7. Register persistent AoE global effects (log zone_created after spell_cast)
+        pending_zone_log: dict | None = None
         if spell.concentration and spell.aoe_type and spell.effects:
             persistent_types = {
                 "aoe_damage_on_enter_or_start",
@@ -294,7 +295,7 @@ class CastSpellAction(Action):
                     "concentration": True,
                 }
                 state.global_effects.append(geff)
-                runner._log_zone_created(run, round_num, turn_pos, actor, geff)
+                pending_zone_log = geff
 
         # 8. Log main spell_cast event
         n_targets = len(targets)
@@ -383,6 +384,9 @@ class CastSpellAction(Action):
                     "death", f"{r['target_name']} has died.",
                     {"victim_id": r["target_id"], "victim_name": r["target_name"]},
                 )
+
+        if pending_zone_log is not None:
+            runner._log_zone_created(run, round_num, turn_pos, actor, pending_zone_log)
 
         if is_bonus:
             actor.bonus_action_used = True

@@ -157,6 +157,39 @@ class TestWallOfFireZones:
         assert removed[0].details["reason"] == "concentration"
 
 
+class TestZoneLogOrder:
+    def test_spell_cast_logged_before_zone_created_for_aura(self):
+        for i, data in enumerate(SPELL_CATALOGUE, start=1):
+            if data["name"] == "Spirit Guardians":
+                spell = catalogue_to_spell(i, data)
+                break
+        else:
+            raise AssertionError("Spirit Guardians not in catalogue")
+
+        caster = make_caster(pc_class="Cleric", position=(5, 5))
+        enemy = make_target(creature_id=2, position=(6, 5), save_ability="wisdom")
+        state = CombatState(
+            grid=GridMap(20, 20, set(), set()),
+            creatures=[caster, enemy],
+            spells={spell.id: spell},
+        )
+        runner = make_runner(seed=42)
+        from engine.dice import SeededRoller
+        runner.roller = SeededRoller(42)
+        execute_spell(
+            runner, state, caster,
+            {"type": "cast_spell", "spell_id": spell.id},
+            round_num=1, turn_pos=0,
+        )
+
+        events = _logged_events(runner)
+        cast_idx = next(i for i, e in enumerate(events) if e.event_type == "spell_cast")
+        zone_idx = next(i for i, e in enumerate(events) if e.event_type == "zone_created")
+        assert cast_idx < zone_idx
+        assert "casts Spirit Guardians" in events[cast_idx].description
+        assert "appears on the battlefield" in events[zone_idx].description
+
+
 class TestSavingThrowEvents:
     def test_multi_target_save_logs_separate_events(self):
         spell = catalogue_to_spell(1, {
