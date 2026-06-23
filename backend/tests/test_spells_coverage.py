@@ -1,7 +1,7 @@
 """
 Parametrized engine coverage tests for every spell in SPELL_CATALOGUE.
 
-Runs each spell through _apply_spell and asserts outcomes by mechanic type.
+Runs each spell through CastSpellAction and asserts outcomes by mechanic type.
 """
 from __future__ import annotations
 

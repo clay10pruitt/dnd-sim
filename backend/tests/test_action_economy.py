@@ -14,12 +14,25 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from engine.actions.attack import AttackAction
+from engine.actions.base import ActionContext
+from engine.actions.bonus import OffHandAttackAction
+from engine.actions.move import MoveAction
+from engine.actions.standard import (
+    DashAction,
+    DisengageAction,
+    DodgeAction,
+    GrappleAction,
+    HideAction,
+    SearchAction,
+    ShoveAction,
+    SkipAction,
+)
 from engine.combat import (
     CombatRunner,
     CombatState,
-    _extra_attack_count,
-    _pick_twf_offhand,
 )
+from engine.combat_helpers import _extra_attack_count, _pick_twf_offhand
 from engine.grid import GridMap
 from tests.conftest import make_creature_raw, make_creature_state
 
@@ -40,6 +53,11 @@ def _make_runner(seed: int = 1) -> CombatRunner:
 def _open_grid(w: int = 15, h: int = 15) -> GridMap:
     return GridMap(width=w, height=h, blocked=set(), difficult=set())
 
+
+
+def _make_ctx(runner: CombatRunner, state, actor, round_num: int = 1, turn_pos: int = 0) -> ActionContext:
+    return ActionContext(run=runner.run, state=state, actor=actor,
+                        round_num=round_num, turn_pos=turn_pos, runner=runner)
 
 def _events(runner: CombatRunner) -> list[str]:
     """Collect event_type strings from logged events (db.add(CombatEvent(...)))."""
@@ -123,33 +141,30 @@ class TestExtraAttack:
 
     def test_single_attack_sets_action_used(self):
         runner, state, actor, target = self._setup(extra_attacks=0)
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
         assert not actor.action_used
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         assert actor.action_used
 
     def test_extra_attack_allows_two_attacks(self):
         runner, state, actor, target = self._setup(extra_attacks=1)
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
 
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         assert not actor.action_used  # still have 1 attack left
         assert actor.attacks_this_action == 1
 
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         assert actor.action_used  # second attack consumed the budget
         assert actor.attacks_this_action == 2
 
     def test_third_attack_blocked(self):
         runner, state, actor, target = self._setup(extra_attacks=1)
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         hp_before = target.current_hp
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         assert target.current_hp == hp_before  # third attack blocked
 
     def test_attacks_this_action_resets_each_turn(self):
@@ -161,9 +176,9 @@ class TestExtraAttack:
         actor.action_used = False
         actor.attacks_this_action = 0
 
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
-        runner._apply_attack(runner.run, state, actor, action, 2, 0)
+        AttackAction(target_id=2, attack_info={"source": "weapon", "weapon": actor.raw.equipment[0]}).execute(
+            _make_ctx(runner, state, actor, round_num=2)
+        )
         assert not actor.action_used  # still has 1 more attack
 
 
@@ -258,11 +273,7 @@ class TestOpportunityAttacks:
         assert len(grid.smooth_path(full_path)) < len(full_path)
 
         cost = grid.reachable_cells(goblin.position, goblin.speed, occupied=occupied)[dest]
-        runner._apply_move(
-            runner.run, state, goblin,
-            {"type": "move", "destination": dest, "cost": cost},
-            1, 0,
-        )
+        MoveAction(destination=dest, cost=cost).execute(_make_ctx(runner, state, goblin))
         assert "opportunity_attack" in _events(runner)
         assert aldric.reaction_used
 
@@ -292,35 +303,31 @@ class TestGrapple:
     def test_successful_grapple_applies_condition(self):
         # seed 1 deterministic: actor's roll typically much higher with +6
         runner, state, actor, target = self._setup(seed=99)
-        action = {"type": "grapple", "target_id": 2}
         # Force outcome: override roller to ensure win
         runner.roller.roll = MagicMock(side_effect=[20, 1, 1])  # attacker 20, defender 1+1
-        runner._apply_grapple(runner.run, state, actor, action, 1, 0)
+        GrappleAction(target_id=2).execute(_make_ctx(runner, state, actor))
         assert "grappled" in target.conditions
         assert 2 in actor.grappling
         assert actor.action_used
 
     def test_failed_grapple_no_condition(self):
         runner, state, actor, target = self._setup()
-        action = {"type": "grapple", "target_id": 2}
         runner.roller.roll = MagicMock(side_effect=[1, 20, 20])  # attacker 1, defender 20
-        runner._apply_grapple(runner.run, state, actor, action, 1, 0)
+        GrappleAction(target_id=2).execute(_make_ctx(runner, state, actor))
         assert "grappled" not in target.conditions
         assert actor.action_used  # action still used on failure
 
     def test_grapple_out_of_reach_fails_silently(self):
         runner, state, actor, target = self._setup()
         target.position = (5, 5)  # not adjacent
-        action = {"type": "grapple", "target_id": 2}
-        runner._apply_grapple(runner.run, state, actor, action, 1, 0)
+        GrappleAction(target_id=2).execute(_make_ctx(runner, state, actor))
         assert "grappled" not in target.conditions
         assert not actor.action_used  # out-of-range: no action consumed
 
     def test_grapple_logs_event(self):
         runner, state, actor, target = self._setup()
-        action = {"type": "grapple", "target_id": 2}
         runner.roller.roll = MagicMock(side_effect=[20, 1, 1])
-        runner._apply_grapple(runner.run, state, actor, action, 1, 0)
+        GrappleAction(target_id=2).execute(_make_ctx(runner, state, actor))
         assert "grapple" in _events(runner)
 
 
@@ -341,25 +348,22 @@ class TestShove:
 
     def test_successful_shove_prone(self):
         runner, state, actor, target = self._setup()
-        action = {"type": "shove", "target_id": 2, "shove_type": "prone"}
         runner.roller.roll = MagicMock(side_effect=[20, 1, 1])
-        runner._apply_shove(runner.run, state, actor, action, 1, 0)
+        ShoveAction(target_id=2, shove_type="prone").execute(_make_ctx(runner, state, actor))
         assert "prone" in target.conditions
         assert actor.action_used
 
     def test_failed_shove_no_prone(self):
         runner, state, actor, target = self._setup()
-        action = {"type": "shove", "target_id": 2, "shove_type": "prone"}
         runner.roller.roll = MagicMock(side_effect=[1, 20, 20])
-        runner._apply_shove(runner.run, state, actor, action, 1, 0)
+        ShoveAction(target_id=2, shove_type="prone").execute(_make_ctx(runner, state, actor))
         assert "prone" not in target.conditions
 
     def test_shove_push_moves_target(self):
         runner, state, actor, target = self._setup()
         original_pos = target.position  # (1,0)
-        action = {"type": "shove", "target_id": 2, "shove_type": "push"}
         runner.roller.roll = MagicMock(side_effect=[20, 1, 1])
-        runner._apply_shove(runner.run, state, actor, action, 1, 0)
+        ShoveAction(target_id=2, shove_type="push").execute(_make_ctx(runner, state, actor))
         assert target.position != original_pos  # pushed to (2,0)
         assert target.position == (2, 0)
 
@@ -384,21 +388,19 @@ class TestProneCondition:
     def test_prone_target_melee_grants_advantage(self):
         runner, state, actor, target = self._setup()
         target.conditions.append("prone")
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
         runner.roller.roll_advantage = MagicMock(return_value=(15, 10, 15))
         runner.roller.roll = MagicMock(return_value=15)
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         runner.roller.roll_advantage.assert_called()
 
     def test_prone_attacker_has_disadvantage(self):
         runner, state, actor, target = self._setup()
         actor.conditions.append("prone")
-        action = {"type": "attack", "target_id": 2,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
         runner.roller.roll_disadvantage = MagicMock(return_value=(8, 5, 5))
         runner.roller.roll = MagicMock(return_value=8)
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=2, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         runner.roller.roll_disadvantage.assert_called()
 
     def test_prone_auto_clears_with_half_movement_cost(self):
@@ -485,11 +487,10 @@ class TestShieldReaction:
     def test_shield_blocks_hit_in_apply_attack(self):
         runner, state, actor, target = self._setup()
         target.ac = 15
-        action = {"type": "attack", "target_id": target.id,
-                  "attack": {"source": "weapon", "weapon": actor.raw.equipment[0]}}
+        attack_info = {"source": "weapon", "weapon": actor.raw.equipment[0]}
         # Roll 13: 13 + 1 (str mod) + 3 (prof) = 17, hits AC 15 but not AC 20
         runner.roller.roll = MagicMock(return_value=13)
-        runner._apply_attack(runner.run, state, actor, action, 1, 0)
+        AttackAction(target_id=target.id, attack_info=attack_info).execute(_make_ctx(runner, state, actor))
         # Shield should have fired (attack 17 >= AC 15 and 17 < 20)
         assert target.shield_ac_bonus == 5
         assert target.reaction_used
@@ -546,14 +547,8 @@ class TestTwoWeaponFighting:
     def test_offhand_attack_deals_damage(self):
         runner, state, actor, target = self._setup()
         offhand = _pick_twf_offhand(actor)
-        action = {
-            "type": "bonus_action",
-            "subtype": "off_hand_attack",
-            "target_id": target.id,
-            "weapon": offhand,
-        }
         hp_before = target.current_hp
-        runner._apply_offhand_attack(runner.run, state, actor, action, 1, 0)
+        OffHandAttackAction(target_id=target.id, weapon=offhand).execute(_make_ctx(runner, state, actor))
         assert target.current_hp < hp_before
 
     def test_offhand_attack_no_ability_modifier_without_style(self):
@@ -565,15 +560,9 @@ class TestTwoWeaponFighting:
             "two-weapon fighting" in (f.get("name", "").lower())
             for f in (actor.raw.class_features or [])
         )
-        action = {
-            "type": "bonus_action",
-            "subtype": "off_hand_attack",
-            "target_id": target.id,
-            "weapon": offhand,
-        }
         # We can't easily assert no modifier without mocking, but we verify it fires
         runner.roller.roll = MagicMock(return_value=20)  # always crit
-        runner._apply_offhand_attack(runner.run, state, actor, action, 1, 0)
+        OffHandAttackAction(target_id=target.id, weapon=offhand).execute(_make_ctx(runner, state, actor))
         assert target.current_hp < target.max_hp
 
     def test_offhand_attack_with_twf_style_adds_modifier(self):
@@ -582,26 +571,14 @@ class TestTwoWeaponFighting:
             {"name": "Fighting Style: Two-Weapon Fighting", "action_type": "passive"},
         ]
         offhand = _pick_twf_offhand(actor)
-        action = {
-            "type": "bonus_action",
-            "subtype": "off_hand_attack",
-            "target_id": target.id,
-            "weapon": offhand,
-        }
-        runner._apply_offhand_attack(runner.run, state, actor, action, 1, 0)
+        OffHandAttackAction(target_id=target.id, weapon=offhand).execute(_make_ctx(runner, state, actor))
         ev_types = _events(runner)
         assert "off_hand_attack" in ev_types
 
     def test_offhand_attack_logged_as_off_hand_attack(self):
         runner, state, actor, target = self._setup()
         offhand = _pick_twf_offhand(actor)
-        action = {
-            "type": "bonus_action",
-            "subtype": "off_hand_attack",
-            "target_id": target.id,
-            "weapon": offhand,
-        }
-        runner._apply_offhand_attack(runner.run, state, actor, action, 1, 0)
+        OffHandAttackAction(target_id=target.id, weapon=offhand).execute(_make_ctx(runner, state, actor))
         assert "off_hand_attack" in _events(runner)
 
 
@@ -625,16 +602,14 @@ class TestHideAndSearch:
         runner, state, hider, spotter = self._setup()
         # Passive perception of spotter: 10 + 0 = 10
         runner.roller.roll = MagicMock(return_value=15)  # stealth 15+3+2=20 > 10
-        action = {"type": "hide", "target_id": None}
-        runner._apply_hide(runner.run, state, hider, action, 1, 0)
+        HideAction().execute(_make_ctx(runner, state, hider))
         assert "hidden" in hider.conditions
         assert hider.action_used
 
     def test_failed_hide_no_condition(self):
         runner, state, hider, spotter = self._setup()
         runner.roller.roll = MagicMock(return_value=1)  # stealth 1+3+2=6 < 10
-        action = {"type": "hide", "target_id": None}
-        runner._apply_hide(runner.run, state, hider, action, 1, 0)
+        HideAction().execute(_make_ctx(runner, state, hider))
         assert "hidden" not in hider.conditions
 
     def test_hidden_attacker_loses_condition_after_attacking(self):
@@ -644,9 +619,8 @@ class TestHideAndSearch:
         spotter.position = (1, 0)  # ensure adjacent to hider at (0,0)
         hider.raw.equipment = [{"name": "Sword", "type": "weapon", "equipped": True,
                                 "damage_dice": "1d6"}]
-        action = {"type": "attack", "target_id": spotter.id,
-                  "attack": {"source": "weapon", "weapon": hider.raw.equipment[0]}}
-        runner._apply_attack(runner.run, state, hider, action, 1, 0)
+        attack_info = {"source": "weapon", "weapon": hider.raw.equipment[0]}
+        AttackAction(target_id=spotter.id, attack_info=attack_info).execute(_make_ctx(runner, state, hider))
         assert "hidden" not in hider.conditions
 
     def test_search_spots_hidden_enemy(self):
@@ -654,7 +628,144 @@ class TestHideAndSearch:
         hider.conditions.append("hidden")
         # Swap perspective: spotter searches for hider
         runner.roller.roll = MagicMock(return_value=20)  # perception 20+0=20 > passive stealth
-        action = {"type": "search", "target_id": None}
-        runner._apply_search(runner.run, state, spotter, action, 1, 0)
+        SearchAction().execute(_make_ctx(runner, state, spotter))
         assert "hidden" not in hider.conditions
         assert spotter.action_used
+
+
+# ---------------------------------------------------------------------------
+# Group 2 — Standard actions (DodgeAction, DashAction, DisengageAction, SkipAction)
+# ---------------------------------------------------------------------------
+
+class TestStandardActions:
+    def _setup(self, seed: int = 1):
+        grid = _open_grid()
+        raw = make_creature_raw(strength=10, proficiency_bonus=2)
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        state = CombatState(grid=grid, creatures=[actor])
+        runner = _make_runner(seed=seed)
+        return runner, state, actor
+
+    def test_dodge_appends_dodging_condition(self):
+        runner, state, actor = self._setup()
+        DodgeAction().execute(_make_ctx(runner, state, actor))
+        assert "dodging" in actor.conditions
+
+    def test_dodge_sets_action_used(self):
+        runner, state, actor = self._setup()
+        DodgeAction().execute(_make_ctx(runner, state, actor))
+        assert actor.action_used
+
+    def test_dodge_logs_dodge_event(self):
+        runner, state, actor = self._setup()
+        DodgeAction().execute(_make_ctx(runner, state, actor))
+        assert "dodge" in _events(runner)
+
+    def test_dodge_blocked_when_action_already_used(self):
+        runner, state, actor = self._setup()
+        actor.action_used = True
+        DodgeAction().execute(_make_ctx(runner, state, actor))
+        assert "dodging" not in actor.conditions
+
+    def test_dash_adds_speed_to_movement(self):
+        runner, state, actor = self._setup()
+        original = actor.movement_remaining
+        DashAction().execute(_make_ctx(runner, state, actor))
+        assert actor.movement_remaining == original + actor.speed
+
+    def test_dash_sets_action_used(self):
+        runner, state, actor = self._setup()
+        DashAction().execute(_make_ctx(runner, state, actor))
+        assert actor.action_used
+
+    def test_dash_logs_dash_event(self):
+        runner, state, actor = self._setup()
+        DashAction().execute(_make_ctx(runner, state, actor))
+        assert "dash" in _events(runner)
+
+    def test_disengage_sets_disengaged(self):
+        runner, state, actor = self._setup()
+        DisengageAction().execute(_make_ctx(runner, state, actor))
+        assert actor.disengaged
+
+    def test_disengage_sets_action_used(self):
+        runner, state, actor = self._setup()
+        DisengageAction().execute(_make_ctx(runner, state, actor))
+        assert actor.action_used
+
+    def test_disengage_logs_disengage_event(self):
+        runner, state, actor = self._setup()
+        DisengageAction().execute(_make_ctx(runner, state, actor))
+        assert "disengage" in _events(runner)
+
+    def test_skip_logs_skip_event(self):
+        runner, state, actor = self._setup()
+        SkipAction().execute(_make_ctx(runner, state, actor))
+        assert "skip" in _events(runner)
+
+    def test_skip_mutates_no_state(self):
+        runner, state, actor = self._setup()
+        hp_before = actor.current_hp
+        mv_before = actor.movement_remaining
+        SkipAction().execute(_make_ctx(runner, state, actor))
+        assert actor.current_hp == hp_before
+        assert actor.movement_remaining == mv_before
+        assert not actor.action_used
+        assert not actor.bonus_action_used
+
+
+# ---------------------------------------------------------------------------
+# Group 3 — Bonus action guard (BonusAction cross-subtype enforcement)
+# ---------------------------------------------------------------------------
+
+class TestBonusActionGuard:
+    def _setup(self, seed: int = 1):
+        grid = _open_grid()
+        raw = make_creature_raw(
+            strength=14, dexterity=14, proficiency_bonus=2,
+            equipment=[
+                {"name": "Dagger 1", "type": "weapon", "equipped": True,
+                 "damage_dice": "1d4", "damage_type": "piercing",
+                 "properties": ["light", "finesse"]},
+                {"name": "Dagger 2", "type": "weapon", "equipped": True,
+                 "damage_dice": "1d4", "damage_type": "piercing",
+                 "properties": ["light", "finesse"]},
+            ],
+        )
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        target = make_creature_state(2, team="monsters", position=(1, 0), max_hp=100, current_hp=100)
+        target.ac = 1  # always hit
+        state = CombatState(grid=grid, creatures=[actor, target])
+        runner = _make_runner(seed=seed)
+        return runner, state, actor, target
+
+    def test_first_bonus_action_sets_flag(self):
+        runner, state, actor, target = self._setup()
+        offhand = _pick_twf_offhand(actor)
+        assert not actor.bonus_action_used
+        OffHandAttackAction(target_id=target.id, weapon=offhand).execute(_make_ctx(runner, state, actor))
+        assert actor.bonus_action_used
+
+    def test_second_bonus_action_is_noop(self):
+        runner, state, actor, target = self._setup()
+        offhand = _pick_twf_offhand(actor)
+        # First bonus action fires
+        OffHandAttackAction(target_id=target.id, weapon=offhand).execute(_make_ctx(runner, state, actor))
+        hp_after_first = target.current_hp
+        # Second bonus action (different type) is a no-op
+        OffHandAttackAction(target_id=target.id, weapon=offhand).execute(_make_ctx(runner, state, actor))
+        assert target.current_hp == hp_after_first
+
+    def test_cunning_action_then_offhand_attack_only_first_fires(self):
+        from engine.actions.bonus import CunningAction
+        runner, state, actor, target = self._setup()
+        original_movement = actor.movement_remaining
+        offhand = _pick_twf_offhand(actor)
+        # CunningAction(dash) fires first → movement increases, bonus_action_used = True
+        CunningAction(choice="dash").execute(_make_ctx(runner, state, actor))
+        assert actor.movement_remaining == original_movement + actor.speed
+        assert actor.bonus_action_used
+        hp_before = target.current_hp
+        # Second bonus action is blocked
+        OffHandAttackAction(target_id=target.id, weapon=offhand).execute(_make_ctx(runner, state, actor))
+        assert target.current_hp == hp_before  # no damage

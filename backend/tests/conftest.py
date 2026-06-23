@@ -9,6 +9,29 @@ from engine.combat import CombatState, CreatureState
 from engine.grid import GridMap
 
 
+def make_action_ctx(runner, state, actor, round_num: int = 1, turn_pos: int = 0):
+    from engine.actions.base import ActionContext
+    return ActionContext(
+        run=runner.run, state=state, actor=actor,
+        round_num=round_num, turn_pos=turn_pos, runner=runner,
+    )
+
+
+def execute_spell(runner, state, caster, action: dict, round_num: int = 1, turn_pos: int = 0) -> None:
+    from engine.actions.spell import CastSpellAction
+    CastSpellAction.from_dict(action).execute(make_action_ctx(runner, state, caster, round_num, turn_pos))
+
+
+def execute_attack(runner, state, actor, action: dict, round_num: int = 1, turn_pos: int = 0) -> None:
+    from engine.actions.attack import AttackAction
+    AttackAction.from_dict(action).execute(make_action_ctx(runner, state, actor, round_num, turn_pos))
+
+
+def execute_move(runner, state, actor, action: dict, round_num: int = 1, turn_pos: int = 0) -> None:
+    from engine.actions.move import MoveAction
+    MoveAction.from_dict(action).execute(make_action_ctx(runner, state, actor, round_num, turn_pos))
+
+
 def make_creature_raw(**overrides) -> SimpleNamespace:
     """Minimal creature template stand-in (no database)."""
     defaults = {

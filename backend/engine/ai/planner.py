@@ -15,6 +15,7 @@ from engine.spell_targeting import (
 )
 
 if TYPE_CHECKING:
+    from engine.actions.base import Action
     from engine.ai.tactical import TacticalAI
     from engine.combat import CombatState, CreatureState
 
@@ -24,7 +25,7 @@ DELAY_PENALTY = 3.0
 
 @dataclass
 class ActionPlan:
-    actions: list[dict[str, Any]]
+    actions: list[Action]
     score: float
     intent: dict | None = None
 
@@ -51,9 +52,9 @@ class ActionPlanner:
             return None
 
         cast_action = self._build_cast_action(actor, state, spell_id, spell, target_id, target)
-        if can_cast_spell_at(
-            state, actor, spell, target_id, cast_action, avoid_allies=True,
-        ):
+        # build a temp dict for can_cast_spell_at which reads from dict
+        _check = self._cast_action_to_dict(cast_action)
+        if can_cast_spell_at(state, actor, spell, target_id, _check, avoid_allies=True):
             actor.ai_intent = None
             return ActionPlan(
                 actions=[cast_action],
@@ -99,6 +100,10 @@ class ActionPlanner:
         plans: list[ActionPlan] = []
         grid = state.grid
 
+        from engine.actions.attack import AttackAction
+        from engine.actions.move import MoveAction
+        from engine.combat_helpers import _attack_viable, _extra_attack_count
+
         for sid in self.ai._usable_spell_ids(actor, state):
             sp = state.spells[sid]
             if not getattr(sp, "damage_dice", None) or not getattr(sp, "tags", None):
@@ -112,8 +117,9 @@ class ActionPlanner:
 
             cast_action = self._build_cast_action(actor, state, sid, sp, target.id, target)
             score = self._spell_score(actor, state, sp, target)
+            _check = self._cast_action_to_dict(cast_action)
 
-            if can_cast_spell_at(state, actor, sp, target.id, cast_action, avoid_allies=True):
+            if can_cast_spell_at(state, actor, sp, target.id, _check, avoid_allies=True):
                 pre_move = self._aoe_positioning_move(actor, sp, target, state)
                 actions = ([pre_move] if pre_move else []) + [cast_action]
                 plans.append(ActionPlan(actions=actions, score=score))
@@ -142,12 +148,17 @@ class ActionPlanner:
                 move = self._move_to(actor, state, step)
                 if move:
                     rounds_est = max(1.0, grid.distance(actor.position, goal) / max(actor.speed, 1))
+                    aoe_intent_extras: dict[str, Any] = {}
+                    if cast_action.aoe_origin:
+                        aoe_intent_extras["aoe_origin"] = list(cast_action.aoe_origin)
+                    if cast_action.aoe_direction:
+                        aoe_intent_extras["aoe_direction"] = list(cast_action.aoe_direction)
                     intent = {
                         "kind": "cast_spell",
                         "spell_id": sid,
                         "target_id": target.id,
                         "goal_cell": list(goal),
-                        **{k: v for k, v in cast_action.items() if k.startswith("aoe_")},
+                        **aoe_intent_extras,
                     }
                     plans.append(ActionPlan(
                         actions=[move],
@@ -159,12 +170,11 @@ class ActionPlanner:
             is_adjacent = grid.adjacent(actor.position, target.position)
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
-            from engine.combat import _attack_viable, _extra_attack_count
 
             if attack and _attack_viable(attack, actor.position, target.position, grid):
                 n_attacks = _extra_attack_count(actor) + 1
                 attack_actions = [
-                    {"type": "attack", "target_id": target.id, "attack": attack}
+                    AttackAction(target_id=target.id, attack_info=attack)
                     for _ in range(n_attacks)
                 ]
                 plans.append(ActionPlan(
@@ -179,15 +189,15 @@ class ActionPlanner:
                 move = self.ai._choose_move(
                     actor, target, state, extra_candidates=flank_candidates,
                 )
-                if move:
-                    dest = tuple(move["destination"])
+                if move and isinstance(move, MoveAction):
+                    dest = move.destination
                     dest_adjacent = grid.adjacent(dest, target.position)
                     dest_attack_adjacent = dest_adjacent and not prefer_ranged
                     dest_attack = _choose_attack(actor, adjacent=dest_attack_adjacent)
                     if dest_attack and _attack_viable(dest_attack, dest, target.position, grid):
                         n_attacks = _extra_attack_count(actor) + 1
                         attack_actions = [
-                            {"type": "attack", "target_id": target.id, "attack": dest_attack}
+                            AttackAction(target_id=target.id, attack_info=dest_attack)
                             for _ in range(n_attacks)
                         ]
                         plans.append(ActionPlan(
@@ -225,21 +235,37 @@ class ActionPlanner:
         spell: Any,
         target_id: int | None,
         target: CreatureState | None,
-    ) -> dict[str, Any]:
-        action: dict[str, Any] = {
-            "type": "cast_spell",
-            "spell_id": spell_id,
-            "target_id": target_id,
-        }
+    ) -> Any:
+        from engine.actions.spell import CastSpellAction
+
+        aoe_origin: tuple[int, int] | None = None
+        aoe_direction: tuple[int, int] | None = None
         if spell.aoe_type and target:
             placement = find_best_aoe_placement(
                 state, actor, spell, [target], avoid_allies=True,
             )
             if placement:
-                origin, direction = placement
-                action["aoe_origin"] = list(origin)
-                action["aoe_direction"] = list(direction)
-        return action
+                aoe_origin, aoe_direction = placement
+        return CastSpellAction(
+            spell_id=spell_id,
+            target_id=target_id,
+            aoe_origin=aoe_origin,
+            aoe_direction=aoe_direction,
+        )
+
+    @staticmethod
+    def _cast_action_to_dict(cast_action: Any) -> dict[str, Any]:
+        """Convert a CastSpellAction to the dict format expected by can_cast_spell_at."""
+        d: dict[str, Any] = {
+            "type": "cast_spell",
+            "spell_id": cast_action.spell_id,
+            "target_id": cast_action.target_id,
+        }
+        if cast_action.aoe_origin:
+            d["aoe_origin"] = list(cast_action.aoe_origin)
+        if cast_action.aoe_direction:
+            d["aoe_direction"] = list(cast_action.aoe_direction)
+        return d
 
     def _aoe_positioning_move(
         self,
@@ -247,7 +273,7 @@ class ActionPlanner:
         spell: Any,
         target: CreatureState,
         state: CombatState,
-    ) -> dict[str, Any] | None:
+    ) -> Any | None:
         if not (
             spell.aoe_type
             and is_damage_spell(spell)
@@ -262,20 +288,22 @@ class ActionPlanner:
         actor: CreatureState,
         state: CombatState,
         destination: tuple[int, int],
-    ) -> dict[str, Any] | None:
+    ) -> Any | None:
+        from engine.actions.move import MoveAction
+
         grid = state.grid
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
         if destination not in reachable or destination == actor.position:
             return None
-        return {"type": "move", "destination": destination, "cost": reachable[destination]}
+        return MoveAction(destination=destination, cost=reachable[destination])
 
     def _step_toward(
         self,
         actor: CreatureState,
         state: CombatState,
         goal: tuple[int, int],
-    ) -> dict[str, Any] | None:
+    ) -> Any | None:
         grid = state.grid
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         path = grid.find_path(actor.position, goal, occupied=occupied)

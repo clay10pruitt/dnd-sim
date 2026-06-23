@@ -22,6 +22,7 @@ from statistics import mean
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from engine.actions.base import Action
     from engine.combat import CombatState, CreatureState
 
 
@@ -31,16 +32,10 @@ class BaseAI(ABC):
         self,
         actor: CreatureState,
         state: CombatState,
-    ) -> list[dict[str, Any]]:
+    ) -> list[Action]:
         """
         Given the current actor and full combat state, return an ordered list
-        of action dicts to execute this turn.
-
-        Each action dict has at minimum:
-            {"type": "<action_type>", ...extra fields...}
-
-        Action types: "move", "attack", "cast_spell", "bonus_action",
-                      "use_feature", "dodge", "disengage", "dash", "skip"
+        of Action objects to execute this turn.
 
         Returning an empty list means the creature passes its turn.
         """
@@ -188,8 +183,9 @@ class BaseAI(ABC):
         return False
 
     @staticmethod
-    def _try_disengage_ba(actor: CreatureState) -> dict[str, Any] | None:
-        """Return a bonus-action disengage if the creature has Nimble Escape or Cunning Action."""
+    def _try_disengage_ba(actor: CreatureState) -> Any:
+        """Return a bonus-action disengage Action if the creature has Nimble Escape or Cunning Action."""
+        from engine.actions.bonus import CunningAction, DisengageBAAction
         from engine.ai.simple import _action_available
 
         for ba in actor.raw.bonus_actions or []:
@@ -197,28 +193,30 @@ class BaseAI(ABC):
                 continue
             name = ba.get("name", "").lower()
             if "nimble escape" in name:
-                return {"type": "bonus_action", "subtype": "disengage_ba", "action": ba}
+                return DisengageBAAction(action=ba)
             if "cunning action" in name and "disengage" in ba.get("subtypes", []):
-                return {
-                    "type": "bonus_action",
-                    "subtype": "cunning_action",
-                    "choice": "disengage",
-                }
+                return CunningAction(choice="disengage")
         return None
 
     def _maybe_prepend_disengage_ba(
         self,
-        actions: list[dict[str, Any]],
+        actions: list[Any],
         actor: CreatureState,
         state: CombatState,
-    ) -> list[dict[str, Any]]:
+    ) -> list[Any]:
         """Prepend a disengage BA before the first move that would provoke opportunity attacks."""
+        from engine.actions.move import MoveAction
+
         if actor.bonus_action_used:
             return actions
         for i, action in enumerate(actions):
-            if action.get("type") != "move":
+            # Support both MoveAction objects (new path) and move dicts (legacy)
+            if isinstance(action, MoveAction):
+                dest = action.destination
+            elif isinstance(action, dict) and action.get("type") == "move":
+                dest = tuple(action["destination"])
+            else:
                 continue
-            dest = tuple(action["destination"])
             if not self._movement_provokes_oa(actor, actor.position, dest, state):
                 continue
             ba = self._try_disengage_ba(actor)
@@ -403,4 +401,5 @@ class BaseAI(ABC):
                 dest, cost = cell, c
                 break
 
-        return {"type": "move", "destination": dest, "cost": cost}
+        from engine.actions.move import MoveAction
+        return MoveAction(destination=dest, cost=cost)

@@ -66,10 +66,15 @@ class TacticalAI(BaseAI):
         self,
         actor: CreatureState,
         state: CombatState,
-    ) -> list[dict[str, Any]]:
+    ) -> list[Any]:
+        from engine.actions.attack import AttackAction
+        from engine.actions.bonus import GenericBonusAction, OffHandAttackAction
+        from engine.actions.standard import SkipAction
+        from engine.combat_helpers import _attack_viable, _extra_attack_count, _pick_twf_offhand
+
         enemies = state.living_enemies_of(actor)
         if not enemies:
-            return [{"type": "skip"}]
+            return [SkipAction()]
 
         allies = state.living_allies_of(actor)
         allies_and_self = allies + [actor]
@@ -84,18 +89,22 @@ class TacticalAI(BaseAI):
         # --- Healing spell (highest priority after flee) ---
         healing = self._try_heal(actor, allies, state)
         if healing:
+            from engine.actions.spell import CastSpellAction
             # For bonus-action heals, still take other actions this turn
-            if healing.get("is_bonus_action"):
-                actions: list[dict[str, Any]] = [healing]
+            if isinstance(healing, CastSpellAction) and healing.is_bonus_action:
+                actions: list[Any] = [healing]
                 target = self._refresh_target(actor, state)
                 if target:
                     dmg_spell = self._try_damage_spell(actor, target, state)
                     if dmg_spell:
                         actions.extend(dmg_spell)
                     else:
-                        attack = _choose_attack(actor, adjacent=state.grid.adjacent(actor.position, target.position) if target else False)
+                        attack = _choose_attack(
+                            actor,
+                            adjacent=state.grid.adjacent(actor.position, target.position) if target else False,
+                        )
                         if attack:
-                            actions.append({"type": "attack", "target_id": target.id, "attack": attack})
+                            actions.append(AttackAction(target_id=target.id, attack_info=attack))
                 return actions
             return [healing]
 
@@ -107,7 +116,7 @@ class TacticalAI(BaseAI):
         # --- Resolve threat target ---
         target = self._refresh_target(actor, state)
         if target is None:
-            return [{"type": "skip"}]
+            return [SkipAction()]
 
         planner = ActionPlanner(self)
         intent_plan = planner.try_fulfill_intent(actor, state)
@@ -131,7 +140,7 @@ class TacticalAI(BaseAI):
             )
 
         # --- Class features (Action Surge, etc.) ---
-        actions: list[dict[str, Any]] = []
+        actions: list[Any] = []
         feature = self._try_class_feature(actor)
         if feature:
             actions.extend(feature)
@@ -145,38 +154,28 @@ class TacticalAI(BaseAI):
             if move:
                 actions.append(move)
 
-        from engine.combat import _attack_viable, _extra_attack_count
-        attack_pos = tuple(move["destination"]) if move else actor.position
+        from engine.actions.move import MoveAction
+        attack_pos = move.destination if isinstance(move, MoveAction) else actor.position
         is_adjacent = grid.adjacent(attack_pos, target.position)
         has_los = grid.has_line_of_sight(attack_pos, target.position)
         if is_adjacent or has_los:
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
             if attack and _attack_viable(attack, attack_pos, target.position, grid):
-                # Queue all attacks (Extra Attack for PCs + Multiattack for monsters)
                 n_attacks = _extra_attack_count(actor) + 1
-                # Barbarian Reckless Attack: attack with advantage if STR-based melee
                 is_barbarian = getattr(actor.raw, "pc_class", "").lower() == "barbarian"
                 for _ in range(n_attacks):
-                    atk_action: dict = {"type": "attack", "target_id": target.id, "attack": attack}
-                    if is_barbarian and not attack.get("ranged"):
-                        atk_action["reckless"] = True
-                    actions.append(atk_action)
+                    reckless = is_barbarian and not attack.get("ranged")
+                    actions.append(AttackAction(target_id=target.id, attack_info=attack, reckless=reckless))
 
         ba_spell = self._try_bonus_action_spell(actor, target, state)
         if ba_spell:
             actions.append(ba_spell)
         else:
             # TWF off-hand attack before checking generic bonus actions
-            from engine.combat import _pick_twf_offhand
             offhand = _pick_twf_offhand(actor)
             if offhand and is_adjacent:
-                actions.append({
-                    "type": "bonus_action",
-                    "subtype": "off_hand_attack",
-                    "target_id": target.id,
-                    "weapon": offhand,
-                })
+                actions.append(OffHandAttackAction(target_id=target.id, weapon=offhand))
             else:
                 # Cunning Action (Rogue): prefer Hide when hidden would be useful
                 ba = self._try_cunning_action(actor, target, state)
@@ -185,10 +184,10 @@ class TacticalAI(BaseAI):
                 else:
                     ba = _choose_bonus_action(actor)
                     if ba:
-                        actions.append({"type": "bonus_action", "action": ba, "target_id": target.id})
+                        actions.append(GenericBonusAction(action=ba, target_id=target.id))
 
         return self._maybe_prepend_disengage_ba(
-            actions if actions else [{"type": "skip"}],
+            actions if actions else [SkipAction()],
             actor, state,
         )
 
@@ -199,9 +198,11 @@ class TacticalAI(BaseAI):
         state: CombatState,
         plan: Any,
         survivability: float,
-    ) -> list[dict[str, Any]]:
+    ) -> list[Any]:
+        from engine.actions.spell import CastSpellAction
+
         actions = list(plan.actions)
-        cast_used = any(a.get("type") == "cast_spell" for a in actions)
+        cast_used = any(isinstance(a, CastSpellAction) and not a.is_bonus_action for a in actions)
         if cast_used:
             ba_spell = self._try_bonus_action_spell(actor, target, state)
             if ba_spell:
@@ -217,7 +218,7 @@ class TacticalAI(BaseAI):
         actor: CreatureState,
         allies: list[CreatureState],
         state: CombatState,
-    ) -> dict[str, Any] | None:
+    ) -> Any | None:
         """Cast a healing spell on the most wounded ally (below 50% HP)."""
         spell_ids = self._usable_spell_ids(actor, state)
         if not spell_ids:
@@ -256,19 +257,15 @@ class TacticalAI(BaseAI):
         if chosen_id is None:
             return None
 
-        return {
-            "type": "cast_spell",
-            "spell_id": chosen_id,
-            "target_id": heal_target.id,
-            "is_bonus_action": is_bonus,
-        }
+        from engine.actions.spell import CastSpellAction
+        return CastSpellAction(spell_id=chosen_id, target_id=heal_target.id, is_bonus_action=is_bonus)
 
     def _try_control_spell(
         self,
         actor: CreatureState,
         enemies: list[CreatureState],
         state: CombatState,
-    ) -> list[dict[str, Any]] | None:
+    ) -> list[Any] | None:
         """Cast an AoE control spell when 2+ enemies would be caught in the AoE."""
         if len(enemies) < 2:
             return None
@@ -288,13 +285,13 @@ class TacticalAI(BaseAI):
                 hits = self._count_aoe_hits_at(actor, sid, state, origin, direction)
                 if hits < 2:
                     continue
-                return [{
-                    "type": "cast_spell",
-                    "spell_id": sid,
-                    "target_id": anchor.id,
-                    "aoe_origin": list(origin),
-                    "aoe_direction": list(direction),
-                }]
+                from engine.actions.spell import CastSpellAction
+                return [CastSpellAction(
+                    spell_id=sid,
+                    target_id=anchor.id,
+                    aoe_origin=tuple(origin),
+                    aoe_direction=tuple(direction),
+                )]
         return None
 
     def _try_damage_spell(
@@ -302,7 +299,7 @@ class TacticalAI(BaseAI):
         actor: CreatureState,
         target: CreatureState,
         state: CombatState,
-    ) -> list[dict[str, Any]] | None:
+    ) -> list[Any] | None:
         """Cast the highest-level available damage spell at the threat target.
 
         Prefers AoE spells when 2+ enemies would be caught.
@@ -339,36 +336,43 @@ class TacticalAI(BaseAI):
         )
         if best_sp.aoe_type and placement is None:
             return None
-        action: dict[str, Any] = {
-            "type": "cast_spell",
-            "spell_id": best_id,
-            "target_id": target.id,
-        }
+        # Build a temporary dict to pass to can_cast_spell_at (it reads aoe_* from dict)
+        _check_dict: dict[str, Any] = {"type": "cast_spell", "spell_id": best_id, "target_id": target.id}
+        aoe_origin: tuple[int, int] | None = None
+        aoe_direction_val: tuple[int, int] | None = None
         if placement:
-            origin, direction = placement
-            action["aoe_origin"] = list(origin)
-            action["aoe_direction"] = list(direction)
-        if not can_cast_spell_at(state, actor, best_sp, target.id, action, avoid_allies=True):
+            aoe_origin, aoe_direction_val = placement
+            _check_dict["aoe_origin"] = list(aoe_origin)
+            _check_dict["aoe_direction"] = list(aoe_direction_val)
+        if not can_cast_spell_at(state, actor, best_sp, target.id, _check_dict, avoid_allies=True):
             return None
-        actions: list[dict[str, Any]] = []
+
+        from engine.actions.spell import CastSpellAction
+        cast_action = CastSpellAction(
+            spell_id=best_id,
+            target_id=target.id,
+            aoe_origin=aoe_origin,
+            aoe_direction=aoe_direction_val,
+        )
+        result: list[Any] = []
         if (
             best_sp.aoe_type
             and is_damage_spell(best_sp)
             and getattr(best_sp, "range_type", None) == "self"
             and best_sp.aoe_type in ("line", "cone", "cube")
         ):
-            move = self._try_aoe_positioning_move(actor, best_sp, target, state)
-            if move:
-                actions.append(move)
-        actions.append(action)
-        return actions
+            pos_move = self._try_aoe_positioning_move(actor, best_sp, target, state)
+            if pos_move:
+                result.append(pos_move)
+        result.append(cast_action)
+        return result
 
     def _try_bonus_action_spell(
         self,
         actor: CreatureState,
         target: CreatureState,
         state: CombatState,
-    ) -> dict[str, Any] | None:
+    ) -> Any | None:
         """Try to use a bonus-action spell (Healing Word, Spiritual Weapon, Misty Step)."""
         if actor.bonus_action_used:
             return None
@@ -379,32 +383,23 @@ class TacticalAI(BaseAI):
                 continue
             if not self._has_spell_slot(actor, sp.level):
                 continue
+            from engine.actions.spell import CastSpellAction
             # Healing Word → target most wounded ally
             if sp.healing_dice:
                 allies = state.living_allies_of(actor)
-                wounded = [
-                    a for a in allies + [actor]
-                    if a.current_hp < a.max_hp
-                ]
+                wounded = [a for a in allies + [actor] if a.current_hp < a.max_hp]
                 if not wounded:
                     continue
                 heal_target = min(wounded, key=lambda a: a.current_hp)
-                return {
-                    "type": "cast_spell",
-                    "spell_id": sid,
-                    "target_id": heal_target.id,
-                    "is_bonus_action": True,
-                }
+                return CastSpellAction(spell_id=sid, target_id=heal_target.id, is_bonus_action=True)
             # Damage / utility → target the threat target
             if sp.damage_dice or sp.effects:
-                action = {
-                    "type": "cast_spell",
-                    "spell_id": sid,
-                    "target_id": target.id,
-                    "is_bonus_action": True,
+                _check: dict[str, Any] = {
+                    "type": "cast_spell", "spell_id": sid,
+                    "target_id": target.id, "is_bonus_action": True,
                 }
-                if can_cast_spell_at(state, actor, sp, target.id, action):
-                    return action
+                if can_cast_spell_at(state, actor, sp, target.id, _check):
+                    return CastSpellAction(spell_id=sid, target_id=target.id, is_bonus_action=True)
         return None
 
     def _usable_spell_ids(
@@ -471,7 +466,7 @@ class TacticalAI(BaseAI):
         spell: Any,
         target: CreatureState,
         state: CombatState,
-    ) -> dict[str, Any] | None:
+    ) -> Any | None:
         """Move before a self-origin damage AoE when standing still would clip allies."""
         if find_best_aoe_placement(state, actor, spell, [target], avoid_allies=True):
             return None
@@ -498,20 +493,23 @@ class TacticalAI(BaseAI):
 
         if best_cell is None:
             return None
-        return {"type": "move", "destination": best_cell, "cost": reachable[best_cell]}
+        from engine.actions.move import MoveAction
+        return MoveAction(destination=best_cell, cost=reachable[best_cell])
 
     def _try_class_feature(
         self,
         actor: CreatureState,
-    ) -> list[dict[str, Any]] | None:
+    ) -> list[Any] | None:
         """Use a triggered class feature such as Action Surge."""
+        from engine.actions.feature import ActionSurgeAction
+
         if not actor.raw.class_features:
             return None
         for feature in actor.raw.class_features:
             if not _action_available(feature, actor):
                 continue
             if "action surge" in feature.get("name", "").lower():
-                return [{"type": "use_feature", "feature": feature, "grants": "extra_action"}]
+                return [ActionSurgeAction(feature=feature)]
         return None
 
     def _try_cunning_action(
@@ -519,8 +517,10 @@ class TacticalAI(BaseAI):
         actor: CreatureState,
         target: CreatureState,
         state: CombatState,
-    ) -> dict[str, Any] | None:
+    ) -> Any | None:
         """Rogue Cunning Action: Hide when useful, Dash to close — never waste Disengage."""
+        from engine.actions.bonus import CunningAction
+
         for ba in (actor.raw.bonus_actions or []):
             if "cunning action" not in ba.get("name", "").lower():
                 continue
@@ -532,12 +532,7 @@ class TacticalAI(BaseAI):
                 choice = "dash"
             else:
                 choice = "hide"
-            return {
-                "type": "bonus_action",
-                "subtype": "cunning_action",
-                "choice": choice,
-                "target_id": target.id,
-            }
+            return CunningAction(choice=choice, target_id=target.id)
         return None
 
     def _multiattack_count(self, actor: CreatureState) -> int:
@@ -619,7 +614,10 @@ class TacticalAI(BaseAI):
         actor: CreatureState,
         state: CombatState,
         enemies: list[CreatureState],
-    ) -> list[dict[str, Any]] | None:
+    ) -> list[Any] | None:
+        from engine.actions.move import MoveAction
+        from engine.actions.standard import DisengageAction
+
         grid = state.grid
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
@@ -631,9 +629,9 @@ class TacticalAI(BaseAI):
             default=None,
         )
         if best and best != actor.position:
-            actions: list[dict[str, Any]] = []
+            actions: list[Any] = []
             if self._movement_provokes_oa(actor, actor.position, best, state):
-                actions.append({"type": "disengage"})
-            actions.append({"type": "move", "destination": best, "cost": reachable[best]})
+                actions.append(DisengageAction())
+            actions.append(MoveAction(destination=best, cost=reachable[best]))
             return actions
         return None
