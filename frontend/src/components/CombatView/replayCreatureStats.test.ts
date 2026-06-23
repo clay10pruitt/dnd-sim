@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CombatEvent, CombatRun } from '../../api/types';
 import {
+  collectDeferredDeathEventIds,
   collectDeferredDeathIds,
   damageDrainFraction,
+  isDeferredDeathVisible,
   replayCreatureStats,
   shouldApplyReplayEvent,
   sumTurnDamageBeforeEvent,
@@ -143,6 +145,101 @@ describe('collectDeferredDeathIds', () => {
     ];
     const ids = collectDeferredDeathIds(events, 1, 5);
     expect([...ids]).toEqual([13]);
+  });
+});
+
+describe('collectDeferredDeathEventIds', () => {
+  it('maps saving_throw kills to the save event id', () => {
+    const events = [
+      evt(10, 1, 5, 'spell_cast', {
+        spell_kind: 'save',
+        results: [
+          { target_id: 20, target_dead: true },
+          { target_id: 21, target_dead: true },
+        ],
+      }),
+      evt(11, 1, 5, 'saving_throw', { target_dead: true, damage: 18, target_hp: 0 }, 20),
+      evt(12, 1, 5, 'saving_throw', { target_dead: true, damage: 22, target_hp: 0 }, 21),
+      evt(13, 1, 5, 'death', { victim_id: 20 }),
+      evt(14, 1, 5, 'death', { victim_id: 21 }),
+    ];
+    const byPlacement = collectDeferredDeathEventIds(events, 1, 5);
+    expect(byPlacement.get(20)).toBe(11);
+    expect(byPlacement.get(21)).toBe(12);
+  });
+
+  it('maps attack kills to the attack event id', () => {
+    const events = [
+      evt(11, 1, 5, 'attack', { target_id: 13, target_dead: true, hit: true, damage: 16 }),
+      evt(12, 1, 5, 'death', { victim_id: 13 }),
+    ];
+    const byPlacement = collectDeferredDeathEventIds(events, 1, 5);
+    expect(byPlacement.get(13)).toBe(11);
+  });
+});
+
+describe('isDeferredDeathVisible', () => {
+  const attackDurationMs = 400;
+  const labelStaggerMs = 500;
+
+  it('reveals death at the save hit frame during a multi-target spell cast', () => {
+    const saveEvents = [
+      evt(11, 1, 5, 'saving_throw', { target_dead: true, damage: 18 }, 20),
+      evt(12, 1, 5, 'saving_throw', { target_dead: true, damage: 22 }, 21),
+    ];
+    const beforeHit = {
+      turnReplaySettled: false,
+      revealedUpToEventId: 10,
+      phaseKind: 'attacking',
+      phaseT: 0.1,
+      attackEventId: 10,
+      saveEvents,
+      labelStaggerMs,
+      attackDurationMs,
+    };
+    expect(isDeferredDeathVisible(20, 11, beforeHit)).toBe(false);
+
+    expect(
+      isDeferredDeathVisible(20, 11, { ...beforeHit, phaseT: ATTACK_HIT_FRAME_T + 0.01 }),
+    ).toBe(true);
+    expect(
+      isDeferredDeathVisible(21, 12, { ...beforeHit, phaseT: ATTACK_HIT_FRAME_T + 0.01 }),
+    ).toBe(false);
+  });
+
+  it('stays dead after the killing event is revealed during later actions', () => {
+    expect(
+      isDeferredDeathVisible(20, 11, {
+        turnReplaySettled: false,
+        revealedUpToEventId: 15,
+        phaseKind: 'attacking',
+        phaseT: 0.1,
+        attackEventId: 15,
+        labelStaggerMs,
+        attackDurationMs,
+      }),
+    ).toBe(true);
+  });
+
+  it('reveals attack kills at the hit frame', () => {
+    const beforeHit = {
+      turnReplaySettled: false,
+      revealedUpToEventId: 11,
+      phaseKind: 'attacking',
+      phaseT: ATTACK_HIT_FRAME_T,
+      attackEventId: 11,
+      overlayTargetId: 13,
+      overlayTargetDead: true,
+      labelStaggerMs,
+      attackDurationMs,
+    };
+    expect(isDeferredDeathVisible(13, 11, beforeHit)).toBe(false);
+    expect(
+      isDeferredDeathVisible(13, 11, {
+        ...beforeHit,
+        phaseT: ATTACK_HIT_FRAME_T + 0.01,
+      }),
+    ).toBe(true);
   });
 });
 

@@ -3,7 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { createRun, getRun, getMap, getCreatures, getSpells } from '../../api/client';
 import type { Encounter, Creature, CombatEvent } from '../../api/types';
 import {
-  collectDeferredDeathIds,
+  collectDeferredDeathEventIds,
+  isDeferredDeathVisible,
   damageDrainFraction,
   replayCreatureStats,
   shouldApplyReplayEvent,
@@ -915,12 +916,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
     const turnEvents = getTurnEvents(run?.events ?? [], displayRound, displayTurn);
 
-    // IDs killed on this specific turn — death visual deferred until animation hits
-    const deferredDeadIds = collectDeferredDeathIds(
+    const deferredDeathEventIds = collectDeferredDeathEventIds(
       run?.events ?? [],
       displayRound,
       displayTurn,
     );
+    const deferredDeadIds = new Set(deferredDeathEventIds.keys());
 
     // Initiative events for Init round animation (event order = roll order)
     const initiativeEvents = (run?.events ?? []).filter(
@@ -1293,13 +1294,28 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
         let isDead: boolean;
         if (isDeferred) {
-          const deathOverlay =
-            phase.kind === 'attacking' ? phase.overlay ?? null : null;
+          const killingEventId = deferredDeathEventIds.get(cid);
           isDead =
-            (phase.kind === 'attacking' &&
-              deathOverlay?.targetDead === true &&
-              phase.t >= 0.7) ||
-            (phase.kind === 'idle' && attackAnimCompleteKeyRef.current === animTurnKey);
+            killingEventId != null &&
+            isDeferredDeathVisible(cid, killingEventId, {
+              turnReplaySettled,
+              revealedUpToEventId: revealedUpToEventIdRef.current,
+              phaseKind: phase.kind,
+              phaseT: phase.kind === 'attacking' ? phase.t : 0,
+              attackEventId: phase.kind === 'attacking' ? phase.attackEventId : undefined,
+              saveEvents:
+                phase.kind === 'attacking' ? phase.castVisual?.saveEvents : undefined,
+              spellTargetResults:
+                phase.kind === 'attacking'
+                  ? phase.castVisual?.spellTargetResults
+                  : undefined,
+              overlayTargetId:
+                phase.kind === 'attacking' ? phase.overlay?.targetId : undefined,
+              overlayTargetDead:
+                phase.kind === 'attacking' ? phase.overlay?.targetDead : undefined,
+              labelStaggerMs: LABEL_STAGGER_MS,
+              attackDurationMs: ATTACK_DURATION_MS,
+            });
         } else {
           isDead = isPermaDead;
         }
