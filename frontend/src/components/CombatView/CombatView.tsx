@@ -2053,7 +2053,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
       <div className="flex flex-1 overflow-hidden">
         {/* Left: Configure Run (pre-run) or combat log + initiative (during run) */}
-        <div className="w-96 flex flex-col border-r border-gray-700 flex-shrink-0">
+        <div className="w-96 flex flex-col border-r border-gray-700 flex-shrink-0 min-h-0">
           {!run ? (
             <div className="p-4 overflow-y-auto">
               <div className="bg-gray-800 rounded-xl p-6 border border-gray-700 space-y-4">
@@ -2109,11 +2109,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           ) : (
             <>
             {/* Initiative order */}
-            <div className="p-3 border-b border-gray-700 bg-gray-800">
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">
+            <div className="flex flex-col flex-shrink-0 max-h-[45%] min-h-0 p-3 border-b border-gray-700 bg-gray-800">
+              <h3 className="flex-shrink-0 text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">
                 Initiative Order
               </h3>
-              <div className="space-y-1">
+              <div className="overflow-y-auto min-h-0 space-y-1">
                 {run.events
                   .filter((e) => e.event_type === 'initiative')
                   .sort(
