@@ -34,8 +34,26 @@ class SimpleAI(BaseAI):
         if target is None:
             return [SkipAction()]
 
+        from engine.ai.class_features import suggest_class_features
+
+        heal_feats = suggest_class_features(actor, state, mode="simple", phase="self_heal")
+        if heal_feats:
+            return heal_feats
+
         grid = state.grid
         actions: list[Any] = []
+
+        pre_feats = suggest_class_features(
+            actor, state, mode="simple", phase="pre_engage", target=target,
+        )
+        if pre_feats and not actor.bonus_action_used:
+            actions.append(pre_feats[0])
+
+        surge_feats = suggest_class_features(
+            actor, state, mode="simple", phase="action", target=target,
+        )
+        if surge_feats and not actor.action_used:
+            actions.extend(surge_feats)
 
         spell_action = self._try_damage_spell(actor, target, state)
         if spell_action:
@@ -67,10 +85,15 @@ class SimpleAI(BaseAI):
         if offhand and is_adjacent:
             actions.append(OffHandAttackAction(target_id=target.id, weapon=offhand))
         else:
-            # Use a bonus action if available (skip disengage-only BAs — handled by prepend)
-            ba = _choose_bonus_action(actor, skip_disengage=True)
-            if ba:
-                actions.append(GenericBonusAction(action=ba, target_id=target.id))
+            bonus_feats = suggest_class_features(
+                actor, state, mode="simple", phase="bonus", target=target,
+            )
+            if bonus_feats and not actor.bonus_action_used:
+                actions.append(bonus_feats[0])
+            else:
+                ba = _choose_bonus_action(actor, skip_disengage=True)
+                if ba:
+                    actions.append(GenericBonusAction(action=ba, target_id=target.id))
 
         return self._maybe_prepend_disengage_ba(actions, actor, state)
 
@@ -182,30 +205,3 @@ def _action_available(action: dict[str, Any], actor: CreatureState) -> bool:
         return actor.class_feature_uses[fname] < mu
     current_uses = action.get("current_uses", 0)
     return current_uses < mu
-
-
-def _try_resource_self_heal(actor: CreatureState, state: CombatState) -> Any | None:
-    """Second Wind or Lay on Hands when below 50% HP."""
-    if actor.current_hp >= actor.max_hp // 2:
-        return None
-    for f in actor.raw.class_features or []:
-        if f.get("name") == "Second Wind" and _action_available(f, actor):
-            from engine.actions.bonus import SecondWindAction
-            return SecondWindAction()
-    pool = actor.hp_pools.get("Lay on Hands", 0)
-    if pool > 0:
-        need = actor.max_hp - actor.current_hp
-        amount = min(10, pool, need)
-        if amount > 0:
-            from engine.actions.bonus import LayOnHandsAction
-            return LayOnHandsAction(target_id=actor.id, amount=amount)
-    return None
-
-
-def _try_rage(actor: CreatureState) -> Any | None:
-    for f in actor.raw.class_features or []:
-        if f.get("name") == "Rage" and _action_available(f, actor):
-            if not any(t.get("name") == "Rage" for t in actor.active_transformations):
-                from engine.actions.feature import RageAction
-                return RageAction(feature=f)
-    return None

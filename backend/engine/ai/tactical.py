@@ -30,11 +30,8 @@ from typing import TYPE_CHECKING, Any
 from engine.ai.base import BaseAI
 from engine.ai.planner import ActionPlanner
 from engine.ai.simple import (
-    _action_available,
     _choose_attack,
     _choose_bonus_action,
-    _try_rage,
-    _try_resource_self_heal,
 )
 from engine.ai.threat import compute_threat_score
 from engine.spell_targeting import (
@@ -92,16 +89,24 @@ class TacticalAI(BaseAI):
             if flee:
                 return flee
 
-        # --- Resource self-heal (Second Wind, Lay on Hands) ---
-        resource_heal = _try_resource_self_heal(actor, state)
-        if resource_heal:
-            return [resource_heal]
+        from engine.ai.class_features import suggest_class_features
 
-        # --- Rage (Barbarian) before engaging ---
-        rage_action = _try_rage(actor)
-        if rage_action and not actor.bonus_action_used:
-            if not any(state.grid.adjacent(actor.position, e.position) for e in enemies):
-                return [rage_action]
+        # --- Resource self-heal (Second Wind, Lay on Hands) ---
+        heal_feats = suggest_class_features(actor, state, mode="tactical", phase="self_heal")
+        if heal_feats:
+            return heal_feats
+
+        # --- Rage before engaging (not adjacent to enemies) ---
+        target = self._refresh_target(actor, state)
+        if target and not any(state.grid.adjacent(actor.position, e.position) for e in enemies):
+            for f in actor.raw.class_features or []:
+                fname = (f.get("name") or "").lower()
+                if f.get("grants") == "rage" or fname == "rage":
+                    from engine.ai.class_features import feature_to_action
+                    act = feature_to_action(f, actor, state)
+                    if act and not actor.bonus_action_used:
+                        return [act]
+                    break
 
         # --- Healing spell (highest priority after flee) ---
         healing = self._try_heal(actor, allies, state)
@@ -156,11 +161,21 @@ class TacticalAI(BaseAI):
                 actor, state,
             )
 
-        # --- Class features (Action Surge, etc.) ---
+        # --- Class features (Action Surge, Channel Divinity, offensive buffs) ---
         actions: list[Any] = []
-        feature = self._try_class_feature(actor)
-        if feature:
-            actions.extend(feature)
+
+        pre_feats = suggest_class_features(
+            actor, state, mode="tactical", phase="pre_engage",
+            target=target, survivability=survivability,
+        )
+        if pre_feats and not actor.bonus_action_used:
+            actions.append(pre_feats[0])
+
+        action_feats = suggest_class_features(
+            actor, state, mode="tactical", phase="action", target=target,
+        )
+        if action_feats and not actor.action_used:
+            actions.extend(action_feats)
 
         # --- Fallback move toward target ---
         grid = state.grid
@@ -199,9 +214,16 @@ class TacticalAI(BaseAI):
                 if ba:
                     actions.append(ba)
                 else:
-                    ba = _choose_bonus_action(actor)
-                    if ba:
-                        actions.append(GenericBonusAction(action=ba, target_id=target.id))
+                    bonus_feats = suggest_class_features(
+                        actor, state, mode="tactical", phase="bonus",
+                        target=target, survivability=survivability,
+                    )
+                    if bonus_feats and not actor.bonus_action_used:
+                        actions.append(bonus_feats[0])
+                    else:
+                        ba = _choose_bonus_action(actor)
+                        if ba:
+                            actions.append(GenericBonusAction(action=ba, target_id=target.id))
 
         return self._maybe_prepend_disengage_ba(
             actions if actions else [SkipAction()],
@@ -216,7 +238,11 @@ class TacticalAI(BaseAI):
         plan: Any,
         survivability: float,
     ) -> list[Any]:
+        from engine.actions.attack import AttackAction
+        from engine.actions.feature import ActionSurgeAction
+        from engine.actions.move import MoveAction
         from engine.actions.spell import CastSpellAction
+        from engine.ai.class_features import suggest_class_features
 
         actions = list(plan.actions)
         cast_used = any(isinstance(a, CastSpellAction) and not a.is_bonus_action for a in actions)
@@ -224,6 +250,19 @@ class TacticalAI(BaseAI):
             ba_spell = self._try_bonus_action_spell(actor, target, state)
             if ba_spell:
                 actions.append(ba_spell)
+
+        if any(isinstance(a, AttackAction) for a in actions):
+            attack_pos = actor.position
+            for a in actions:
+                if isinstance(a, MoveAction):
+                    attack_pos = a.destination
+            if state.grid.adjacent(attack_pos, target.position):
+                surges = suggest_class_features(
+                    actor, state, mode="tactical", phase="action", target=target,
+                )
+                if surges and not any(isinstance(a, ActionSurgeAction) for a in actions):
+                    actions = [surges[0]] + actions
+
         return actions
 
     # ------------------------------------------------------------------
@@ -512,22 +551,6 @@ class TacticalAI(BaseAI):
             return None
         from engine.actions.move import MoveAction
         return MoveAction(destination=best_cell, cost=reachable[best_cell])
-
-    def _try_class_feature(
-        self,
-        actor: CreatureState,
-    ) -> list[Any] | None:
-        """Use a triggered class feature such as Action Surge."""
-        from engine.actions.feature import ActionSurgeAction
-
-        if not actor.raw.class_features:
-            return None
-        for feature in actor.raw.class_features:
-            if not _action_available(feature, actor):
-                continue
-            if "action surge" in feature.get("name", "").lower():
-                return [ActionSurgeAction(feature=feature)]
-        return None
 
     def _try_cunning_action(
         self,

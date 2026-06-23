@@ -537,6 +537,10 @@ The tactical AI currently **avoids** placements that would damage allies or the 
 
 Until this exists, casters skip damage AoE placements that would hit themselves or allies when any legal alternative exists.
 
+### Creature Strategies (future)
+
+Per-creature strategy config to control *when* to use class features (e.g. conserve resources, buff-before-engage). Simple AI becomes "use ASAP"; Tactical uses strategy weights. Not implemented yet.
+
 ---
 
 ## Obsolete / won't do
