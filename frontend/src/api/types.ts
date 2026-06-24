@@ -62,6 +62,18 @@ export type PCCreate = Omit<Creature, 'id'> & { creature_type: 'pc' };
 export type MonsterCreate = Omit<Creature, 'id'> & { creature_type: 'monster' };
 
 // ---------------------------------------------------------------------------
+// Spell
+// ---------------------------------------------------------------------------
+
+export interface Spell {
+  id: number;
+  name: string;
+  level: number;
+  school: string;
+  concentration: boolean;
+}
+
+// ---------------------------------------------------------------------------
 // Map
 // ---------------------------------------------------------------------------
 

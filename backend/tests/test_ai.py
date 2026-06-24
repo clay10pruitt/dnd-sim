@@ -294,3 +294,113 @@ class TestFlankingCell:
 
     def test_same_side_does_not_flank(self):
         assert not _is_flanking_cell((4, 5), (5, 5), (4, 6))
+
+
+class TestClassFeatureAI:
+    def test_simple_uses_second_wind_when_wounded(self):
+        from engine.actions.bonus import SecondWindAction
+
+        raw = make_creature_raw(
+            level=5,
+            class_features=[{"name": "Second Wind", "action_type": "bonus_action"}],
+        )
+        actor = make_creature_state(1, raw=raw, current_hp=10, max_hp=40)
+        actor.class_feature_uses = {"Second Wind": 0}
+        enemy = make_creature_state(2, team="monsters", position=(6, 5))
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(grid=grid, creatures=[actor, enemy])
+        actions = SimpleAI().decide_turn(actor, state)
+        assert any(isinstance(a, SecondWindAction) for a in actions)
+
+    def test_tactical_action_surge_after_first_attack_batch(self):
+        from engine.actions.attack import AttackAction
+        from engine.actions.feature import ActionSurgeAction
+
+        raw = make_creature_raw(
+            level=5,
+            pc_class="Fighter",
+            class_features=[
+                {"name": "Action Surge", "action_type": "action"},
+                {"name": "Extra Attack", "action_type": "passive", "extra_attacks": 1},
+            ],
+            equipment=[
+                {"name": "Sword", "type": "weapon", "equipped": True, "damage_dice": "1d8"},
+            ],
+        )
+        actor = make_creature_state(1, team="heroes", position=(5, 5), raw=raw)
+        actor.class_feature_uses = {"Action Surge": 0}
+        target = make_creature_state(2, team="monsters", position=(6, 5))
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(grid=grid, creatures=[actor, target])
+        actions = TacticalAI().decide_turn(actor, state)
+
+        attacks = [a for a in actions if isinstance(a, AttackAction)]
+        surges = [i for i, a in enumerate(actions) if isinstance(a, ActionSurgeAction)]
+        assert len(attacks) == 4
+        assert len(surges) == 1
+        surge_idx = surges[0]
+        assert surge_idx == 2  # after first Extra Attack pair
+        assert all(isinstance(a, AttackAction) for a in actions[surge_idx + 1 : surge_idx + 3])
+
+    def test_tactical_rogue_hides_before_attacking_for_sneak(self):
+        from engine.actions.bonus import CunningAction
+
+        raw = make_creature_raw(
+            level=5,
+            pc_class="Rogue",
+            dexterity=16,
+            skill_proficiencies={"stealth": "expert"},
+            bonus_actions=[{
+                "name": "Cunning Action",
+                "subtypes": ["dash", "disengage", "hide"],
+            }],
+            class_features=[{"name": "Sneak Attack", "action_type": "passive", "sneak_dice": 3}],
+            equipment=[
+                {"name": "Shortsword", "type": "weapon", "equipped": True,
+                 "damage_dice": "1d6", "properties": ["finesse", "light"]},
+            ],
+        )
+        actor = make_creature_state(1, team="heroes", position=(5, 5), raw=raw)
+        target = make_creature_state(2, team="monsters", position=(6, 5))
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(grid=grid, creatures=[actor, target])
+        actions = TacticalAI().decide_turn(actor, state)
+        assert isinstance(actions[0], CunningAction)
+        assert actions[0].choice == "hide"
+
+    def test_simple_uses_hunters_mark_on_target(self):
+        from engine.actions.bonus import HuntersMarkAction
+
+        raw = make_creature_raw(
+            level=5,
+            class_features=[{
+                "name": "Hunter's Mark",
+                "action_type": "bonus_action",
+                "grants": "hunters_mark",
+            }],
+        )
+        actor = make_creature_state(1, raw=raw, position=(5, 5))
+        target = make_creature_state(2, team="monsters", position=(6, 5))
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(grid=grid, creatures=[actor, target])
+        actions = SimpleAI().decide_turn(actor, state)
+        assert any(isinstance(a, HuntersMarkAction) for a in actions)
+
+    def test_tactical_uses_rage_when_not_adjacent(self):
+        from engine.actions.feature import RageAction
+
+        raw = make_creature_raw(
+            level=5,
+            pc_class="Barbarian",
+            class_features=[{
+                "name": "Rage",
+                "grants": "rage",
+                "action_type": "bonus_action",
+            }],
+        )
+        actor = make_creature_state(1, raw=raw, position=(0, 0))
+        target = make_creature_state(2, team="monsters", position=(8, 8))
+        grid = GridMap(10, 10, set(), set())
+        state = CombatState(grid=grid, creatures=[actor, target])
+        actions = TacticalAI().decide_turn(actor, state)
+        assert any(isinstance(a, RageAction) for a in actions)

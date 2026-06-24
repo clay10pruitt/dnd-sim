@@ -17,15 +17,18 @@ from sqlalchemy.orm import Session
 
 from engine.combat_helpers import (
     _apply_unarmored_defense,
+    init_creature_resources,
 )
 from engine.dice import SeededRoller, format_damage_breakdown
 from engine.grid import GridMap
+from engine.roll_modifiers import RollModifierSource, expire_roll_modifiers
 from engine.spell_targeting import (
     AOE_DIRECTIONS,
     gather_aoe_creature_targets,
     spell_direction_from_action,
     spell_origin_from_action,
 )
+from engine.transformations import clear_transformations, tick_transformations
 from models.creature import Creature
 from models.encounter import CombatEvent, CombatRun, Encounter, EncounterCreature
 from models.spell import Spell
@@ -88,6 +91,12 @@ class CreatureState:
 
     spell_slots: dict | None = None
     class_feature_uses: dict | None = None
+    hp_pools: dict[str, int] = field(default_factory=dict)
+    point_pools: dict[str, int] = field(default_factory=dict)
+    inspiration_pool: dict | None = None
+    active_transformations: list[dict] = field(default_factory=list)
+    roll_modifiers: list[RollModifierSource] = field(default_factory=list)
+    feature_limits: dict[str, int] = field(default_factory=dict)
 
     target_id: int | None = None
     last_attacker_id: int | None = None
@@ -240,6 +249,7 @@ class CombatRunner:
             )
             # Unarmored Defense (Monk): override AC if not wearing armor
             _apply_unarmored_defense(cs)
+            init_creature_resources(cs)
             states.append(cs)
 
         # Preload all Spell objects referenced by any creature
@@ -290,12 +300,16 @@ class CombatRunner:
                 actor.shield_ac_bonus = 0
                 actor.zone_damage_this_turn = set()
 
-                # Dodge clears at turn start
+                # Dodge / Reckless Attack roll-modifier expiry at turn start
+                expire_roll_modifiers(actor, "turn_start")
                 if "dodging" in actor.conditions:
                     actor.conditions.remove("dodging")
-                # Reckless Attack drawback clears at turn start
                 if "reckless_attacking" in actor.conditions:
                     actor.conditions.remove("reckless_attacking")
+
+                tick_transformations(actor)
+                if actor.current_hp <= 0:
+                    clear_transformations(actor)
 
                 # Auto-stand from prone: costs half speed
                 if "prone" in actor.conditions:
@@ -556,6 +570,12 @@ class CombatRunner:
                 return True
         return False
 
+    def _hunters_mark_bonus(self, actor: CreatureState, target: CreatureState) -> int:
+        for eff in target.active_effects:
+            if eff.get("type") == "hunters_mark" and eff.get("source_actor_id") == actor.id:
+                return sum(self.roller.roll_dice(1, 6))
+        return 0
+
     @staticmethod
     def _can_divine_smite(actor: CreatureState) -> bool:
         """True if actor has Divine Smite in class features and available spell slots."""
@@ -618,6 +638,9 @@ class CombatRunner:
         target: CreatureState,
     ) -> int:
         """Return the number of Sneak Attack d6 dice to add (0 if not applicable)."""
+        from engine.features.passives import SneakAttack
+        from engine.features.scaling import pc_level
+
         for f in (getattr(actor.raw, "class_features", None) or []):
             if not (f.get("action_type") == "passive"
                     and "sneak attack" in f.get("name", "").lower()):
@@ -643,7 +666,7 @@ class CombatRunner:
             if has_disadvantage and not has_advantage:
                 return 0
 
-            return int(f.get("sneak_dice", 1))
+            return SneakAttack.dice_count(pc_level(actor))
         return 0  # no Sneak Attack feature found
 
     # ------------------------------------------------------------------
@@ -1222,8 +1245,18 @@ class CombatRunner:
             run, round_num, turn_pos, info["target_id"], name,
             "concentration_break",
             f"{name}'s concentration is broken! (CON save {con_roll} vs DC {dc}).",
-            {"dc": dc, "roll": con_roll},
+            {"dc": dc, "roll": con_roll, "conditions_removed": ["concentrating"]},
         )
+
+    @staticmethod
+    def _add_concentrating_condition(actor: CreatureState) -> None:
+        if "concentrating" not in actor.conditions:
+            actor.conditions.append("concentrating")
+
+    @staticmethod
+    def _remove_concentrating_condition(actor: CreatureState) -> None:
+        if "concentrating" in actor.conditions:
+            actor.conditions.remove("concentrating")
 
     def _break_concentration(
         self,
@@ -1236,6 +1269,7 @@ class CombatRunner:
         """End the actor's concentration and remove sourced conditions/effects."""
         actor.is_concentrating = False
         actor.concentrating_spell_id = None
+        self._remove_concentrating_condition(actor)
 
         # Remove concentration-based effects from all creatures
         for creature in state.creatures:
@@ -1842,6 +1876,14 @@ class CombatRunner:
                     "current_hp": c.current_hp,
                     "ac": c.ac,
                     "speed": c.speed,
+                    "class_feature_uses": copy.deepcopy(c.class_feature_uses),
+                    "hp_pools": copy.deepcopy(c.hp_pools),
+                    "point_pools": copy.deepcopy(c.point_pools),
+                    "spell_slots": copy.deepcopy(c.spell_slots),
+                    "conditions": list(c.conditions),
+                    "active_transformations": copy.deepcopy(c.active_transformations),
+                    "inspiration_pool": copy.deepcopy(c.inspiration_pool),
+                    "feature_limits": copy.deepcopy(c.feature_limits),
                 }
                 for c in states
             ]

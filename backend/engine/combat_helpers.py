@@ -65,18 +65,13 @@ def _attack_viable(
 def _extra_attack_count(actor: CreatureState) -> int:
     """Return the number of EXTRA attacks per Attack action (0 = 1 total, 1 = 2 total, …).
 
-    PCs:      read ``extra_attacks`` from the highest "Extra Attack" passive class feature.
+    PCs:      resolve from passive Extra Attack feature class at actor level.
     Monsters: parse the Multiattack trait description for attack count words.
     """
     if actor.creature_type == "pc":
-        best = 0
-        for f in (actor.raw.class_features or []):
-            if (
-                f.get("action_type") == "passive"
-                and "extra attack" in f.get("name", "").lower()
-            ):
-                best = max(best, int(f.get("extra_attacks", 1)))
-        return best
+        from engine.features.registry import extra_attacks_for
+
+        return extra_attacks_for(actor)
     for trait in (actor.raw.traits or []):
         if "multiattack" in trait.get("name", "").lower():
             desc = trait.get("description", "").lower()
@@ -121,3 +116,30 @@ def _apply_unarmored_defense(cs: CreatureState) -> None:
     )
     if not wearing_armor:
         cs.ac = 10 + cs.dex_mod + cs.wis_mod
+
+
+def apply_damage_modifiers(
+    target: CreatureState,
+    damage: int,
+    damage_type: str,
+) -> int:
+    """Apply resistance/immunity from template and active transformations."""
+    from engine.transformations import get_damage_resistances
+
+    immunities = getattr(target.raw, "damage_immunities", None) or []
+    if damage_type in immunities:
+        return 0
+    resistances = get_damage_resistances(target)
+    vulnerabilities = getattr(target.raw, "damage_vulnerabilities", None) or []
+    if damage_type in vulnerabilities:
+        return damage * 2
+    if damage_type in resistances:
+        return max(1, damage // 2)
+    return damage
+
+
+def init_creature_resources(cs: CreatureState) -> None:
+    """Initialize pool fields and feature limits from feature classes at actor level."""
+    from engine.features.registry import init_pools
+
+    init_pools(cs)

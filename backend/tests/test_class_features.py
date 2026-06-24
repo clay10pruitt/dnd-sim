@@ -10,6 +10,7 @@ Tests for class-specific features implemented in Commit 2:
 - Deflect Attack: Monk reduces incoming melee damage, reaction_used
 - Turn Undead: undead fail WIS save → turned condition
 - Preserve Life: HP distributed to low-HP allies
+- Duration features (Rage, Innate Sorcery, Sacred Weapon): not re-activated while active
 """
 from __future__ import annotations
 
@@ -192,6 +193,17 @@ class TestCunningAction:
         runner.roller.roll = MagicMock(return_value=20)  # guaranteed stealth success
         CunningAction(choice="hide").execute(_make_ctx(runner, state, actor))
         assert "hidden" in actor.conditions
+
+    def test_cunning_action_hide_logs_roll_breakdown(self):
+        runner, state, actor, target = self._setup()
+        runner.roller.roll = MagicMock(return_value=14)
+        CunningAction(choice="hide").execute(_make_ctx(runner, state, actor))
+        hide_evt = runner.db.add.call_args_list[-1].args[0]
+        assert hide_evt.event_type == "bonus_action"
+        assert hide_evt.details["roll"] == 14
+        assert hide_evt.details["skill"] == "stealth"
+        assert hide_evt.details["total"] == hide_evt.details["stealth_roll"]
+        assert hide_evt.details["total"] == 14 + hide_evt.details["skill_modifier"]
 
 
 # ---------------------------------------------------------------------------
@@ -609,3 +621,239 @@ class TestUseFeatureAction:
         hp_before_second = target.current_hp
         AttackAction(target_id=2, attack_info=attack_info).execute(ctx)
         assert target.current_hp < hp_before_second  # second attack also landed
+
+
+class TestIntegrateActionSurge:
+    def test_inserts_surge_between_attack_batches(self):
+        from engine.actions.attack import AttackAction
+        from engine.actions.feature import ActionSurgeAction
+        from engine.ai.class_features import integrate_action_surge
+
+        grid = _open_grid()
+        raw = make_creature_raw(
+            level=5,
+            pc_class="Fighter",
+            class_features=[
+                {"name": "Action Surge", "action_type": "action", "uses_per_rest": 1},
+                {"name": "Extra Attack", "action_type": "passive", "extra_attacks": 1},
+            ],
+            equipment=[{"name": "Sword", "type": "weapon", "equipped": True,
+                        "damage_dice": "1d8", "damage_type": "slashing"}],
+        )
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        actor.class_feature_uses = {"Action Surge": 0}
+        target = make_creature_state(2, team="monsters", position=(1, 0))
+        state = CombatState(grid=grid, creatures=[actor, target])
+        attack_info = {"source": "weapon", "weapon": raw.equipment[0]}
+        actions = [
+            AttackAction(target_id=2, attack_info=attack_info),
+            AttackAction(target_id=2, attack_info=attack_info),
+        ]
+        result = integrate_action_surge(actions, actor, state, target, mode="tactical")
+        types = [type(a) for a in result]
+        assert types == [AttackAction, AttackAction, ActionSurgeAction, AttackAction, AttackAction]
+
+    def test_extra_attack_surge_turn_lands_four_hits(self):
+        """Level 5 Fighter: 2 attacks, Action Surge, 2 more attacks."""
+        grid = _open_grid()
+        raw = make_creature_raw(
+            level=5,
+            pc_class="Fighter",
+            strength=16,
+            proficiency_bonus=3,
+            class_features=[
+                {"name": "Action Surge", "action_type": "action", "uses_per_rest": 1, "grants": "extra_action"},
+                {"name": "Extra Attack", "action_type": "passive", "extra_attacks": 1},
+            ],
+            equipment=[{"name": "Sword", "type": "weapon", "equipped": True,
+                        "damage_dice": "1d8", "damage_type": "slashing"}],
+        )
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        actor.class_feature_uses = {"Action Surge": 0}
+        target = make_creature_state(2, team="monsters", position=(1, 0), max_hp=500, current_hp=500)
+        target.ac = 1
+        state = CombatState(grid=grid, creatures=[actor, target])
+        runner = _make_runner(seed=77)
+        ctx = _make_ctx(runner, state, actor)
+        attack_info = {"source": "weapon", "weapon": raw.equipment[0]}
+
+        for _ in range(2):
+            AttackAction(target_id=2, attack_info=attack_info).execute(ctx)
+        assert actor.action_used
+        ActionSurgeAction(feature={"name": "Action Surge", "uses_per_rest": 1}).execute(ctx)
+        assert not actor.action_used
+        for _ in range(2):
+            AttackAction(target_id=2, attack_info=attack_info).execute(ctx)
+        assert actor.action_used
+        assert target.current_hp < 500 - 20  # four hits landed
+
+
+# ---------------------------------------------------------------------------
+# Duration-based feature re-activation guard
+# ---------------------------------------------------------------------------
+
+class TestDurationFeatureGuard:
+    """Duration features (Rage, Innate Sorcery, Sacred Weapon) must not be
+    re-activated while already active."""
+
+    def _rage_feature(self) -> dict:
+        return {"name": "Rage", "action_type": "bonus", "grants": "rage", "uses_per_rest": 2}
+
+    def _innate_sorcery_feature(self) -> dict:
+        return {"name": "Innate Sorcery", "action_type": "bonus", "grants": "innate_sorcery"}
+
+    def _sacred_weapon_feature(self) -> dict:
+        return {"name": "Channel Divinity: Sacred Weapon", "action_type": "action",
+                "grants": "sacred_weapon", "uses_per_rest": 2}
+
+    def _open_state(self, actor):
+        grid = GridMap(width=10, height=10, blocked=set(), difficult=set())
+        enemy = make_creature_state(2, team="monsters", position=(5, 5))
+        return CombatState(grid=grid, creatures=[actor, enemy])
+
+    # --- feature_to_action returns None when transformation is already active ---
+
+    def test_feature_to_action_rage_returns_none_when_active(self):
+        from engine.ai.class_features import feature_to_action
+        from engine.transformations import start_transformation
+
+        raw = make_creature_raw(class_features=[self._rage_feature()])
+        actor = make_creature_state(1, raw=raw, team="heroes")
+        state = self._open_state(actor)
+
+        start_transformation(actor, {
+            "name": "Rage", "condition": "raging", "rounds_remaining": 9,
+            "benefits": {"bonus_damage_flat": 2},
+        })
+        assert feature_to_action(self._rage_feature(), actor, state) is None
+
+    def test_feature_to_action_rage_returns_action_when_inactive(self):
+        from engine.actions.feature import RageAction
+        from engine.ai.class_features import feature_to_action
+
+        raw = make_creature_raw(class_features=[self._rage_feature()])
+        actor = make_creature_state(1, raw=raw, team="heroes")
+        state = self._open_state(actor)
+
+        act = feature_to_action(self._rage_feature(), actor, state)
+        assert isinstance(act, RageAction)
+
+    def test_feature_to_action_innate_sorcery_returns_none_when_active(self):
+        from engine.ai.class_features import feature_to_action
+        from engine.transformations import start_transformation
+
+        raw = make_creature_raw(class_features=[self._innate_sorcery_feature()])
+        actor = make_creature_state(1, raw=raw, team="heroes")
+        state = self._open_state(actor)
+
+        start_transformation(actor, {
+            "name": "Innate Sorcery", "condition": "innate_sorcery",
+            "rounds_remaining": 3, "benefits": {"spell_dc_bonus": 1},
+        })
+        assert feature_to_action(self._innate_sorcery_feature(), actor, state) is None
+
+    def test_feature_to_action_sacred_weapon_returns_none_when_active(self):
+        from engine.ai.class_features import feature_to_action
+        from engine.transformations import start_transformation
+
+        raw = make_creature_raw(charisma=14, class_features=[self._sacred_weapon_feature()])
+        actor = make_creature_state(1, raw=raw, team="heroes")
+        state = self._open_state(actor)
+
+        start_transformation(actor, {
+            "name": "Sacred Weapon", "condition": "sacred_weapon",
+            "rounds_remaining": 8, "benefits": {"attack_bonus_flat": 2},
+        })
+        assert feature_to_action(self._sacred_weapon_feature(), actor, state) is None
+
+    # --- suggest_class_features skips active transformations ---
+
+    def test_suggest_rage_skipped_if_already_active(self):
+        from engine.ai.class_features import suggest_class_features
+        from engine.transformations import start_transformation
+
+        raw = make_creature_raw(class_features=[self._rage_feature()])
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        enemy = make_creature_state(2, team="monsters", position=(5, 5))
+        grid = GridMap(width=10, height=10, blocked=set(), difficult=set())
+        state = CombatState(grid=grid, creatures=[actor, enemy])
+
+        start_transformation(actor, {
+            "name": "Rage", "condition": "raging", "rounds_remaining": 9,
+            "benefits": {"bonus_damage_flat": 2},
+        })
+        acts = suggest_class_features(actor, state, mode="simple", phase="pre_engage", target=enemy)
+        assert acts == []
+
+    # --- Rage bonus damage persists on subsequent turns without re-activation ---
+
+    def test_rage_bonus_damage_persists_without_reactivation(self):
+        """Rage damage bonus from transformations is still read on turn 2+ attacks."""
+        from engine.transformations import get_rage_damage_bonus, start_transformation
+
+        raw = make_creature_raw(
+            strength=16, proficiency_bonus=2,
+            equipment=[{"name": "Greataxe", "type": "weapon", "equipped": True,
+                        "damage_dice": "1d12", "damage_type": "slashing"}],
+            class_features=[self._rage_feature()],
+        )
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        enemy = make_creature_state(2, team="monsters", position=(1, 0), max_hp=200, current_hp=200)
+        enemy.ac = 1
+        grid = GridMap(width=10, height=10, blocked=set(), difficult=set())
+        state = CombatState(grid=grid, creatures=[actor, enemy])
+        runner = _make_runner(seed=42)
+
+        # Activate Rage manually (simulating turn 1 activation)
+        start_transformation(actor, {
+            "name": "Rage", "condition": "raging", "rounds_remaining": 9,
+            "benefits": {"damage_resistances": ["bludgeoning", "piercing", "slashing"],
+                         "melee_str_advantage": True, "bonus_damage_flat": 2},
+        })
+
+        # Verify rage bonus is readable
+        assert get_rage_damage_bonus(actor) == 2
+
+        # Attack on "turn 2" — bonus should still apply
+        ctx = _make_ctx(runner, state, actor)
+        runner.roller.roll = MagicMock(return_value=10)
+        runner.roller.roll_dice = MagicMock(return_value=[6])
+        attack_info = {"source": "weapon", "weapon": raw.equipment[0]}
+        AttackAction(target_id=2, attack_info=attack_info).execute(ctx)
+
+        # With raging: damage = 6 (weapon) + str_mod(3) + rage_bonus(2) = 11
+        str_mod = (16 - 10) // 2
+        expected_damage = 6 + str_mod + 2
+        assert enemy.current_hp == enemy.max_hp - expected_damage
+
+    # --- TacticalAI does not re-activate Rage when already raging ---
+
+    def test_tactical_ai_does_not_reactivate_rage(self):
+        """TacticalAI's direct Rage block must skip Rage when already active."""
+        from engine.actions.feature import RageAction
+        from engine.ai.tactical import TacticalAI
+        from engine.transformations import start_transformation
+
+        raw = make_creature_raw(
+            pc_class="Barbarian",
+            strength=16, proficiency_bonus=3,
+            equipment=[{"name": "Greataxe", "type": "weapon", "equipped": True,
+                        "damage_dice": "1d12", "damage_type": "slashing"}],
+            class_features=[self._rage_feature()],
+        )
+        actor = make_creature_state(1, raw=raw, team="heroes", position=(0, 0))
+        actor.class_feature_uses = {"Rage": 1}
+
+        # Enemy far away (not adjacent) so tactical AI would normally try to pre-Rage
+        enemy = make_creature_state(2, team="monsters", position=(5, 5))
+        grid = GridMap(width=10, height=10, blocked=set(), difficult=set())
+        state = CombatState(grid=grid, creatures=[actor, enemy])
+
+        # Rage already active
+        start_transformation(actor, {
+            "name": "Rage", "condition": "raging", "rounds_remaining": 9,
+            "benefits": {"bonus_damage_flat": 2},
+        })
+
+        actions = TacticalAI().decide_turn(actor, state)
+        assert not any(isinstance(a, RageAction) for a in actions)

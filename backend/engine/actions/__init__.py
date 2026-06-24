@@ -52,6 +52,9 @@ def action_from_dict(d: dict) -> "Action":
         return BonusAction.from_dict(d)
     if atype == "use_feature":
         return UseFeatureAction.from_dict(d)
+    if atype == "reckless_attack":
+        from engine.actions.standard import RecklessAttackAction
+        return RecklessAttackAction()
     if atype == "disengage":
         return DisengageAction()
     if atype == "dodge":

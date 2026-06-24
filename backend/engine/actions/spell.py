@@ -75,13 +75,18 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
     }
     if target_obj and (damage_dice or healing_dice):
         spell_details["target_hp"] = target_obj.current_hp
+    if spell_dict.get("concentration"):
+        if actor.is_concentrating:
+            runner._break_concentration(state, actor, ctx.run, ctx.round_num, ctx.turn_pos)
+        actor.is_concentrating = True
+        runner._add_concentrating_condition(actor)
+        spell_details["conditions_added"] = ["concentrating"]
     ctx.log("spell_cast", desc, spell_details)
 
     if is_bonus:
         actor.bonus_action_used = True
     else:
         actor.action_used = True
-    actor.is_concentrating = spell_dict.get("concentration", False)
 
     if damage_dice and target_obj and target_obj.is_dead:
         ctx.log(
@@ -199,10 +204,12 @@ class CastSpellAction(Action):
                 return
 
         # 1. Consume spell slot
+        slot_delta: dict[str, dict[str, int]] | None = None
         if spell.level > 0 and actor.spell_slots:
             slot = actor.spell_slots.get(str(spell.level), {})
             if slot.get("current", 0) > 0:
                 slot["current"] -= 1
+                slot_delta = {str(spell.level): {"current": slot["current"]}}
 
         # 2. Handle concentration
         if spell.concentration:
@@ -210,6 +217,7 @@ class CastSpellAction(Action):
                 runner._break_concentration(state, actor, run, round_num, turn_pos)
             actor.is_concentrating = True
             actor.concentrating_spell_id = spell_id
+            runner._add_concentrating_condition(actor)
 
         # 3. Gather targets — pass gather_dict without computed direction so that
         # _gather_spell_targets can apply the all-directions sweep for self-origin AoEs.
@@ -247,7 +255,8 @@ class CastSpellAction(Action):
                 pending_concentration.append(conc)
             all_results.append(result)
 
-        # 7. Register persistent AoE global effects
+        # 7. Register persistent AoE global effects (log zone_created after spell_cast)
+        pending_zone_log: dict | None = None
         if spell.concentration and spell.aoe_type and spell.effects:
             persistent_types = {
                 "aoe_damage_on_enter_or_start",
@@ -294,7 +303,7 @@ class CastSpellAction(Action):
                     "concentration": True,
                 }
                 state.global_effects.append(geff)
-                runner._log_zone_created(run, round_num, turn_pos, actor, geff)
+                pending_zone_log = geff
 
         # 8. Log main spell_cast event
         n_targets = len(targets)
@@ -355,6 +364,10 @@ class CastSpellAction(Action):
             spell, spell_id, target_id, all_results, n_targets,
             total_damage, total_healing, aoe_meta=aoe_meta,
         )
+        if slot_delta:
+            details["resource_delta"] = {"spell_slots": slot_delta}
+        if spell.concentration:
+            details["conditions_added"] = ["concentrating"]
         ctx.log("spell_cast", desc, details)
 
         if spell.save_ability:
@@ -383,6 +396,9 @@ class CastSpellAction(Action):
                     "death", f"{r['target_name']} has died.",
                     {"victim_id": r["target_id"], "victim_name": r["target_name"]},
                 )
+
+        if pending_zone_log is not None:
+            runner._log_zone_created(run, round_num, turn_pos, actor, pending_zone_log)
 
         if is_bonus:
             actor.bonus_action_used = True

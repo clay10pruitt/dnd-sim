@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest';
+import type { CombatEvent } from '../../api/types';
+import {
+  buildCastVisualContext,
+  filterVisibleLogEvents,
+  formatD20RollLabel,
+  getSaveEventsForCast,
+  getTurnEvents,
+  getTurnReplayEffectAction,
+  getTurnReplaySkipAction,
+  isStealthCheckEvent,
+  movementBlockEndIndex,
+  needsAttackAnimation,
+  needsBriefPause,
+} from './turnReplaySequence';
+
+function evt(
+  id: number,
+  round: number,
+  turn: number | null,
+  type: string,
+  details: Record<string, unknown> = {},
+): CombatEvent {
+  return {
+    id,
+    round_number: round,
+    turn_order: turn,
+    event_type: type,
+    description: '',
+    details,
+  } as CombatEvent;
+}
+
+describe('getTurnEvents', () => {
+  it('returns events for the requested turn in order', () => {
+    const events = [
+      evt(1, 1, 4, 'attack'),
+      evt(2, 1, 5, 'attack'),
+      evt(3, 1, 5, 'use_feature'),
+      evt(4, 1, 5, 'attack'),
+    ];
+    expect(getTurnEvents(events, 1, 5).map((e) => e.id)).toEqual([2, 3, 4]);
+  });
+});
+
+describe('filterVisibleLogEvents', () => {
+  const events = [
+    evt(1, 1, 4, 'attack'),
+    evt(2, 1, 5, 'attack'),
+    evt(3, 1, 5, 'use_feature'),
+    evt(4, 1, 5, 'attack'),
+    evt(5, 1, 6, 'attack'),
+  ];
+
+  it('shows prior turns fully and gates the current turn by reveal progress', () => {
+    expect(filterVisibleLogEvents(events, 1, 5, false, -1).map((e) => e.id)).toEqual([1]);
+    expect(filterVisibleLogEvents(events, 1, 5, false, 2).map((e) => e.id)).toEqual([1, 2]);
+    expect(filterVisibleLogEvents(events, 1, 5, false, 3).map((e) => e.id)).toEqual([1, 2, 3]);
+    expect(filterVisibleLogEvents(events, 1, 5, true, -1).map((e) => e.id)).toEqual([
+      1, 2, 3, 4,
+    ]);
+  });
+});
+
+describe('movementBlockEndIndex', () => {
+  it('groups contiguous move and opportunity_attack events', () => {
+    const turnEvents = [
+      evt(1, 1, 1, 'opportunity_attack'),
+      evt(2, 1, 1, 'move'),
+      evt(3, 1, 1, 'attack'),
+    ];
+    expect(movementBlockEndIndex(turnEvents, 0)).toBe(2);
+  });
+
+  it('keeps post-move attacks outside the movement block', () => {
+    const turnEvents = [
+      evt(1, 1, 1, 'opportunity_attack'),
+      evt(2, 1, 1, 'move'),
+      evt(3, 1, 1, 'attack'),
+      evt(4, 1, 1, 'attack'),
+    ];
+    expect(movementBlockEndIndex(turnEvents, 0)).toBe(2);
+    expect(getTurnEvents(turnEvents, 1, 1).map((e) => e.id)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('getTurnReplayEffectAction', () => {
+  it('syncs without restart while replay is in progress for the same turn', () => {
+    expect(
+      getTurnReplayEffectAction('1:3', false, { turnKey: '1:3', inProgress: true }),
+    ).toBe('sync_only');
+  });
+
+  it('starts replay for a new turn', () => {
+    expect(
+      getTurnReplayEffectAction('1:4', false, { turnKey: '1:3', inProgress: false }),
+    ).toBe('start');
+  });
+
+  it('redraws idle when settled without restarting', () => {
+    expect(
+      getTurnReplayEffectAction('1:3', true, { turnKey: '1:3', inProgress: false }),
+    ).toBe('redraw_idle');
+  });
+
+  it('starts replay when settled flag is stale for another turn key', () => {
+    expect(
+      getTurnReplayEffectAction('1:4', true, { turnKey: '1:3', inProgress: false }),
+    ).toBe('start');
+  });
+});
+
+describe('getTurnReplaySkipAction', () => {
+  it('redraws idle once settled instead of restarting', () => {
+    expect(getTurnReplaySkipAction('1:5', true)).toBe('redraw_idle');
+  });
+
+  it('restarts while the turn is still animating', () => {
+    expect(getTurnReplaySkipAction('1:5', false)).toBe('restart');
+    expect(getTurnReplaySkipAction(null, false)).toBe('restart');
+  });
+});
+
+describe('getSaveEventsForCast', () => {
+  it('returns saves until the next animated action', () => {
+    const turnEvents = [
+      evt(1, 1, 1, 'spell_cast', { spell_kind: 'save' }),
+      evt(2, 1, 1, 'saving_throw'),
+      evt(3, 1, 1, 'saving_throw'),
+      evt(4, 1, 1, 'spell_cast', { spell_kind: 'teleport' }),
+      evt(5, 1, 1, 'move'),
+    ];
+    expect(getSaveEventsForCast(turnEvents, 0).map((e) => e.id)).toEqual([2, 3]);
+    expect(getSaveEventsForCast(turnEvents, 3).map((e) => e.id)).toEqual([]);
+  });
+});
+
+describe('buildCastVisualContext', () => {
+  it('scopes save events to the active spell cast', () => {
+    const turnEvents = [
+      evt(10, 1, 1, 'spell_cast', {
+        spell_kind: 'save',
+        affected_cells: [[1, 1]],
+        damage_type: 'fire',
+      }),
+      evt(11, 1, 1, 'saving_throw'),
+      evt(12, 1, 1, 'saving_throw'),
+      evt(13, 1, 1, 'spell_cast', { spell_kind: 'teleport' }),
+    ];
+    const fireball = buildCastVisualContext(turnEvents[0], turnEvents, 500, 3000);
+    const mistyStep = buildCastVisualContext(turnEvents[3], turnEvents, 500, 3000);
+
+    expect(fireball?.saveEvents.map((e) => e.id)).toEqual([11, 12]);
+    expect(fireball?.aoeAffectedCells).toEqual([[1, 1]]);
+    expect(mistyStep?.saveEvents).toEqual([]);
+    expect(mistyStep?.spellKind).toBe('teleport');
+  });
+});
+
+describe('event animation classification', () => {
+  it('treats attacks and features differently', () => {
+    expect(needsAttackAnimation(evt(1, 1, 1, 'attack'))).toBe(true);
+    expect(needsAttackAnimation(evt(2, 1, 1, 'use_feature'))).toBe(false);
+    expect(needsBriefPause(evt(2, 1, 1, 'use_feature'))).toBe(true);
+    expect(needsBriefPause(evt(3, 1, 1, 'death'))).toBe(false);
+  });
+
+  it('animates stealth hide but not non-roll bonus actions', () => {
+    const hideEvt = {
+      ...evt(4, 1, 1, 'bonus_action'),
+      details: { skill: 'stealth', roll: 12, skill_modifier: 7, total: 19 },
+    } as CombatEvent;
+    const dashEvt = {
+      ...evt(5, 1, 1, 'bonus_action'),
+      details: { bonus_action: 'Cunning Action: Dash' },
+    } as CombatEvent;
+
+    expect(isStealthCheckEvent(hideEvt)).toBe(true);
+    expect(needsAttackAnimation(hideEvt)).toBe(true);
+    expect(needsAttackAnimation(dashEvt)).toBe(false);
+    expect(needsAttackAnimation(evt(6, 1, 1, 'hide'))).toBe(true);
+  });
+});
+
+describe('formatD20RollLabel', () => {
+  it('formats positive and negative modifiers like attack labels', () => {
+    expect(formatD20RollLabel(7, 19)).toBe('1d20 + 7 = 19');
+    expect(formatD20RollLabel(-1, 14)).toBe('1d20 - 1 = 14');
+    expect(formatD20RollLabel(0, 12)).toBe('1d20 + 0 = 12');
+  });
+});

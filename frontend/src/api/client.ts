@@ -9,6 +9,7 @@ import type {
   MapCreate,
   MonsterCreate,
   PCCreate,
+  Spell,
 } from './types';
 
 const api = axios.create({ baseURL: '/api' });
@@ -37,6 +38,13 @@ export const updateMonster = (id: number, data: Omit<MonsterCreate, 'id'>) =>
 
 export const deleteCreature = (id: number) =>
   api.delete(`/creatures/${id}`);
+
+// ---------------------------------------------------------------------------
+// Spells
+// ---------------------------------------------------------------------------
+
+export const getSpells = () =>
+  api.get<Spell[]>('/spells').then((r) => r.data);
 
 // ---------------------------------------------------------------------------
 // Maps

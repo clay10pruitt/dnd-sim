@@ -34,8 +34,20 @@ class SimpleAI(BaseAI):
         if target is None:
             return [SkipAction()]
 
+        from engine.ai.class_features import suggest_class_features
+
+        heal_feats = suggest_class_features(actor, state, mode="simple", phase="self_heal")
+        if heal_feats:
+            return heal_feats
+
         grid = state.grid
         actions: list[Any] = []
+
+        pre_feats = suggest_class_features(
+            actor, state, mode="simple", phase="pre_engage", target=target,
+        )
+        if pre_feats and not actor.bonus_action_used:
+            actions.append(pre_feats[0])
 
         spell_action = self._try_damage_spell(actor, target, state)
         if spell_action:
@@ -62,15 +74,24 @@ class SimpleAI(BaseAI):
             for _ in range(n_attacks):
                 actions.append(AttackAction(target_id=target.id, attack_info=attack))
 
+        from engine.ai.class_features import integrate_action_surge
+
+        actions = integrate_action_surge(actions, actor, state, target, mode="simple")
+
         # TWF off-hand attack before generic bonus actions
         offhand = _pick_twf_offhand(actor)
         if offhand and is_adjacent:
             actions.append(OffHandAttackAction(target_id=target.id, weapon=offhand))
         else:
-            # Use a bonus action if available (skip disengage-only BAs — handled by prepend)
-            ba = _choose_bonus_action(actor, skip_disengage=True)
-            if ba:
-                actions.append(GenericBonusAction(action=ba, target_id=target.id))
+            bonus_feats = suggest_class_features(
+                actor, state, mode="simple", phase="bonus", target=target,
+            )
+            if bonus_feats and not actor.bonus_action_used:
+                actions.append(bonus_feats[0])
+            else:
+                ba = _choose_bonus_action(actor, skip_disengage=True)
+                if ba:
+                    actions.append(GenericBonusAction(action=ba, target_id=target.id))
 
         return self._maybe_prepend_disengage_ba(actions, actor, state)
 
@@ -172,11 +193,13 @@ def _choose_bonus_action(actor: CreatureState, *, skip_disengage: bool = False) 
 
 
 def _action_available(action: dict[str, Any], actor: CreatureState) -> bool:
-    uses_per_rest = action.get("uses_per_rest")
-    if uses_per_rest is None:
+    from engine.features.registry import max_uses
+
+    mu = max_uses(action, actor)
+    if mu is None:
         return True
     fname = action.get("name")
     if fname and actor.class_feature_uses is not None and fname in actor.class_feature_uses:
-        return actor.class_feature_uses[fname] < uses_per_rest
+        return actor.class_feature_uses[fname] < mu
     current_uses = action.get("current_uses", 0)
-    return current_uses < uses_per_rest
+    return current_uses < mu
