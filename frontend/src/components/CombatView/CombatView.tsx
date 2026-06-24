@@ -58,7 +58,6 @@ const EVENT_EMOJIS: Record<string, string> = {
   dash: '💨',
   skip: '💤',
   combat_end: '🏁',
-  waiting_for_input: '⏳',
 };
 
 const EVENT_COLORS: Record<string, string> = {
@@ -80,7 +79,6 @@ const EVENT_COLORS: Record<string, string> = {
   dodge: 'text-teal-400',
   dash: 'text-teal-400',
   skip: 'text-gray-500 italic',
-  waiting_for_input: 'text-amber-300 animate-pulse',
   combat_end: 'text-amber-200 font-bold text-lg',
 };
 

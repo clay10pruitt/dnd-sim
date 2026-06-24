@@ -52,10 +52,10 @@ pytest
 
 ## Configuration
 
-Copy `.env.example` to `.env` to override defaults:
+Copy `backend/.env.example` to `backend/.env` when running uvicorn from the `backend/` directory:
 
 ```
-DATABASE_URL=sqlite:///./backend/dnd_sim.db
+DATABASE_URL=sqlite:///./dnd_sim.db
 DEBUG=true
 ```
 

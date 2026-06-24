@@ -260,11 +260,11 @@ Fix before adding new features.
 
 Quick wins.
 
-- [ ] Configure GitHub **branch protection** on `main` (require `backend-unit`, `backend-lint`, `backend-smoke`, `frontend`)
-- [ ] Triage **10 open Dependabot PRs** (#14–#23)
-- [ ] Remove dead **`waiting_for_input`** styling from `frontend/src/components/CombatView/CombatView.tsx`
-- [ ] Add missing **`.env.example`** (README references it; see `backend/config.py` for vars)
-- [ ] Add **`target_hp` unit test** for spell/bonus events in `backend/tests/test_combat.py`
+- [x] Configure GitHub **branch protection** on `main` (require `backend-unit`, `backend-lint`, `backend-smoke`, `frontend`)
+- [x] Triage **10 open Dependabot PRs** (#14–#23)
+- [x] Remove dead **`waiting_for_input`** styling from `frontend/src/components/CombatView/CombatView.tsx`
+- [x] Add missing **`.env.example`** (README references it; see `backend/config.py` for vars)
+- [x] Add **`target_hp` unit test** for spell/bonus events in `backend/tests/test_combat.py`
 
 ---
 
