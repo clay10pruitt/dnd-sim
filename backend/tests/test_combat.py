@@ -1,10 +1,11 @@
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+from engine.actions.bonus import GenericBonusAction
 from engine.combat import CombatRunner, CombatState
 from engine.combat_helpers import _cell_label, _resolve_attack_mode
 from engine.grid import GridMap
-from tests.conftest import execute_attack, execute_spell, make_creature_state
+from tests.conftest import execute_attack, execute_spell, make_action_ctx, make_creature_state
 
 
 def _make_runner(seed: int = 42) -> CombatRunner:
@@ -96,6 +97,7 @@ class TestCombatEndTeams:
 class TestApplySpell:
     def test_healing_spell_restores_hp(self):
         runner = _make_runner(seed=99)
+        runner.db.add = MagicMock()
         grid = GridMap(5, 5, set(), set())
         caster = make_creature_state(1, team="heroes")
         caster.spell_slots = {"1": {"current": 1}}
@@ -109,6 +111,11 @@ class TestApplySpell:
         assert target.current_hp > 10
         assert target.current_hp <= 40
         assert caster.spell_slots["1"]["current"] == 0
+        spell_evt = next(
+            c.args[0] for c in runner.db.add.call_args_list
+            if c.args[0].event_type == "spell_cast"
+        )
+        assert spell_evt.details["target_hp"] == target.current_hp
 
     def test_healing_capped_at_max_hp(self):
         runner = _make_runner(seed=1)
@@ -146,3 +153,65 @@ class TestDodge:
         execute_attack(runner, state, attacker, action, 1, 0)
         event = runner.db.add.call_args[0][0]
         assert "disadvantage" in event.description
+
+
+class TestTargetHpInEvents:
+    def test_spell_cast_damage_includes_target_hp(self):
+        runner = _make_runner(seed=42)
+        runner.db.add = MagicMock()
+        grid = GridMap(5, 5, set(), set())
+        caster = make_creature_state(1, team="heroes")
+        target = make_creature_state(2, team="monsters", current_hp=30, max_hp=30)
+        state = CombatState(grid=grid, creatures=[caster, target])
+        action = {
+            "spell": {"name": "Fire Bolt", "level": 0, "damage_dice": "1d10"},
+            "target_id": 2,
+        }
+        execute_spell(runner, state, caster, action, 1, 0)
+        spell_evt = next(
+            c.args[0] for c in runner.db.add.call_args_list
+            if c.args[0].event_type == "spell_cast"
+        )
+        assert spell_evt.details["target_hp"] == target.current_hp
+        assert target.current_hp < 30
+
+    def test_spell_cast_healing_includes_target_hp(self):
+        runner = _make_runner(seed=99)
+        runner.db.add = MagicMock()
+        grid = GridMap(5, 5, set(), set())
+        caster = make_creature_state(1, team="heroes")
+        caster.spell_slots = {"1": {"current": 1}}
+        target = make_creature_state(2, team="heroes", current_hp=10, max_hp=40)
+        state = CombatState(grid=grid, creatures=[caster, target])
+        action = {
+            "spell": {"name": "Cure Wounds", "level": 1, "healing_dice": "1d8+4"},
+            "target_id": 2,
+        }
+        execute_spell(runner, state, caster, action, 1, 0)
+        spell_evt = next(
+            c.args[0] for c in runner.db.add.call_args_list
+            if c.args[0].event_type == "spell_cast"
+        )
+        assert spell_evt.details["target_hp"] == target.current_hp
+        assert target.current_hp > 10
+
+    def test_bonus_action_damage_includes_target_hp(self):
+        runner = _make_runner(seed=1)
+        runner.db.add = MagicMock()
+        grid = GridMap(5, 5, set(), set())
+        actor = make_creature_state(1, team="heroes", position=(0, 0))
+        target = make_creature_state(2, team="monsters", position=(1, 0), current_hp=20)
+        target.ac = 10
+        state = CombatState(grid=grid, creatures=[actor, target])
+        with patch.object(runner.roller, "roll", return_value=15):
+            with patch.object(runner.roller, "parse_and_roll", return_value=5):
+                GenericBonusAction(
+                    action={"name": "Test Strike", "damage_dice": "1d6"},
+                    target_id=2,
+                ).execute(make_action_ctx(runner, state, actor, 1, 0))
+        bonus_evt = next(
+            c.args[0] for c in runner.db.add.call_args_list
+            if c.args[0].event_type == "bonus_action"
+        )
+        assert bonus_evt.details["target_hp"] == target.current_hp
+        assert target.current_hp == 15
