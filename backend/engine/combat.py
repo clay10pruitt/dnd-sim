@@ -19,9 +19,10 @@ from engine.combat_helpers import (
     _apply_unarmored_defense,
     init_creature_resources,
 )
+from engine import conditions
 from engine.dice import SeededRoller, format_damage_breakdown
 from engine.grid import GridMap
-from engine.roll_modifiers import RollModifierSource, expire_roll_modifiers
+from engine.roll_modifiers import RollModifierSource, expire_roll_modifiers, resolve_attack_roll
 from engine.spell_targeting import (
     AOE_DIRECTIONS,
     gather_aoe_creature_targets,
@@ -442,10 +443,11 @@ class CombatRunner:
         damage_mod = self._resolve_damage_modifier(attacker, attack_info)
         weapon_name = self._attack_name(attack_info)
 
-        roll = self.roller.roll(20)
-        total_attack = roll + attack_bonus
-        crit = roll == 20
+        roll_result = resolve_attack_roll(attacker, target, "melee", self.roller)
+        roll = roll_result.roll_kept
+        crit = roll == 20 or conditions.melee_auto_crit(target, "melee")
         fumble = roll == 1
+        total_attack = roll + attack_bonus
         hit = crit or (not fumble and total_attack >= target.ac)
 
         damage = 0
@@ -1002,22 +1004,11 @@ class CombatRunner:
             result["attack_bonus"] = attack_bonus
             result["target_ac"] = target.ac
 
-            # Advantage/disadvantage on spell attack
-            adv = any(c in target.conditions for c in ["blinded", "paralyzed", "restrained"])
-            dis = "blinded" in actor.conditions
-
-            if adv and not dis:
-                _, _, roll = self.roller.roll_advantage()
-            elif dis and not adv:
-                _, _, roll = self.roller.roll_disadvantage()
-            else:
-                roll = self.roller.roll(20)
-
-            crit = roll == 20
+            mode = spell.attack_type or "ranged_spell"
+            roll_result = resolve_attack_roll(actor, target, mode, self.roller)
+            roll = roll_result.roll_kept
             fumble = roll == 1
-            # Auto-crit for paralyzed in melee
-            if "paralyzed" in target.conditions and spell.attack_type == "melee_spell":
-                crit = True
+            crit = roll == 20 or conditions.melee_auto_crit(target, mode)
 
             total = roll + attack_bonus
             hit = crit or (not fumble and total >= target.ac)

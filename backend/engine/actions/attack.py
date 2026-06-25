@@ -10,6 +10,7 @@ from engine.combat_helpers import (
     apply_damage_modifiers,
 )
 from engine.dice import format_damage_breakdown
+from engine import conditions
 from engine.roll_modifiers import (
     add_reckless_attack_modifiers,
     format_roll_note,
@@ -83,7 +84,7 @@ class AttackAction(Action):
         has_advantage_clean = roll_result.mode == "advantage"
 
         fumble = roll == 1
-        force_crit = "paralyzed" in target.conditions and attack_mode == "melee"
+        force_crit = conditions.melee_auto_crit(target, attack_mode)
         crit = (roll == 20) or force_crit
         total_attack = roll + attack_bonus
 
