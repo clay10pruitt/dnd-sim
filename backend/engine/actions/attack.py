@@ -11,6 +11,7 @@ from engine.combat_helpers import (
 )
 from engine.dice import format_damage_breakdown
 from engine import conditions
+from engine.combat_damage import apply_hp_change
 from engine.roll_modifiers import (
     add_reckless_attack_modifiers,
     format_roll_note,
@@ -46,6 +47,14 @@ class AttackAction(Action):
 
         target = state.get_by_id(self.target_id)
         if target is None or target.is_dead:
+            return
+
+        if conditions.charm_blocks_attack(actor, target):
+            ctx.log(
+                "skip",
+                f"{actor.name} cannot attack {target.name} while charmed.",
+                {"reason": "charmed"},
+            )
             return
 
         attack_info = self.attack_info
@@ -196,16 +205,15 @@ class AttackAction(Action):
                 )
 
             damage = apply_damage_modifiers(target, damage, damage_type)
-            target.current_hp -= damage
+            hp_details = apply_hp_change(
+                runner, state, actor, target, damage, is_crit=crit,
+            )
             result = (
                 f"{note}{actor.name} hits {target.name} with {mode_label} {weapon_name} "
                 f"for {damage} {damage_type} damage ({dmg_breakdown}) "
                 f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {effective_ac})."
             )
-
-            if target.current_hp <= 0:
-                target.current_hp = 0
-                target.is_dead = True
+            if hp_details.get("target_dead"):
                 result += f" {target.name} is dead!"
 
             conc_pending = None
@@ -244,6 +252,8 @@ class AttackAction(Action):
                 "advantage_sources": roll_result.advantage_sources,
                 "disadvantage_sources": roll_result.disadvantage_sources,
             }
+        if hit:
+            attack_details.update(hp_details)
         ctx.log(
             "attack",
             result,
@@ -259,9 +269,7 @@ class AttackAction(Action):
 
         if hit:
             target.last_attacker_id = actor.id
-            state.threat.record_damage(actor.id, target.id, damage)
         if hit and target.is_dead:
-            state.threat.record_kill(actor.id, target.id, target.team, round_num)
             ctx.log(
                 "death",
                 f"{target.name} has died.",

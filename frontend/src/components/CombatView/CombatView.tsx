@@ -7,6 +7,7 @@ import {
   isDeferredDeathVisible,
   damageDrainFraction,
   replayCreatureStats,
+  replayDeadPlacementIds,
   shouldApplyReplayEvent,
   sumTurnDamageBeforeEvent,
 } from './replayCreatureStats';
@@ -46,6 +47,7 @@ const EVENT_EMOJIS: Record<string, string> = {
   attack: '⚔️',
   opportunity_attack: '⚡',
   death: '💀',
+  death_save: '🩸',
   spell_cast: '✨',
   saving_throw: '🛡️',
   zone_created: '🔥',
@@ -68,6 +70,7 @@ const EVENT_COLORS: Record<string, string> = {
   opportunity_attack: 'text-yellow-300',
   damage: 'text-red-400',
   death: 'text-red-600 font-bold',
+  death_save: 'text-rose-400',
   spell_cast: 'text-purple-400',
   saving_throw: 'text-rose-300',
   zone_created: 'text-orange-400',
@@ -624,6 +627,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
   const replayStateByPlacement = useMemo(
     () => replayCreatureState(run, displayRound, displayTurn, replayProgressOptions),
+    [run, displayRound, displayTurn, replayProgressOptions],
+  );
+
+  const replayDeadIds = useMemo(
+    () => replayDeadPlacementIds(run, displayRound, displayTurn, replayProgressOptions),
     [run, displayRound, displayTurn, replayProgressOptions],
   );
 
@@ -2306,8 +2314,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                     const actorId = e.actor_id;
                     if (actorId == null) return null;
                     const replayHp = displayHpStats.get(actorId);
-                    const isDead = replayHp != null && replayHp.current <= 0;
                     const replayState = replayStateByPlacement.get(actorId);
+                    const isDead = replayDeadIds.has(actorId);
+                    const isUnconscious =
+                      !isDead &&
+                      (replayState?.conditions.includes('unconscious') ?? false) &&
+                      (replayHp?.current ?? 1) <= 0;
+                    const isStable = replayState?.isStable ?? false;
                     const displayReplayState =
                       replayState && replayHp ? { ...replayState, hp: replayHp } : replayState;
                     const isActive =
@@ -2325,6 +2338,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
                         displayLevel={displayLevel}
                         isActive={isActive}
                         isDead={isDead}
+                        isUnconscious={isUnconscious}
+                        isStable={isStable}
                         isFocused={focusedPlacementId === actorId}
                         replayState={displayReplayState}
                         onHover={setFocusedPlacementId}

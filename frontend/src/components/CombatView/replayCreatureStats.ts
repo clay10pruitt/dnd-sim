@@ -115,6 +115,14 @@ function replayEvents(
     ) {
       applyTargetHp(stats, evt.actor_id, evt.details.target_hp as number);
     }
+
+    if (
+      evt.event_type === 'death_save' &&
+      evt.actor_id != null &&
+      evt.details?.target_hp != null
+    ) {
+      applyTargetHp(stats, evt.actor_id, evt.details.target_hp as number);
+    }
   }
 }
 
@@ -150,6 +158,39 @@ export function replayCreatureStats(
     currentTurnUpToEventId,
   );
   return stats;
+}
+
+/** Placement IDs that have a `death` event applied at the scrub position. */
+export function replayDeadPlacementIds(
+  run: CombatRun | undefined,
+  displayRound: number,
+  displayTurn: number | null,
+  options: ReplayOptions = {},
+): Set<number> {
+  const dead = new Set<number>();
+  if (!run?.events) return dead;
+  const includeCurrentTurn = options.includeCurrentTurn ?? true;
+  const currentTurnUpToEventId = options.currentTurnUpToEventId;
+  for (const evt of run.events) {
+    if (
+      !shouldApplyReplayEvent(
+        evt,
+        displayRound,
+        displayTurn,
+        includeCurrentTurn,
+        currentTurnUpToEventId,
+      )
+    ) {
+      if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
+        break;
+      }
+      continue;
+    }
+    if (evt.event_type === 'death' && evt.details?.victim_id != null) {
+      dead.add(evt.details.victim_id as number);
+    }
+  }
+  return dead;
 }
 
 export function hpBarColor(ratio: number): string {

@@ -20,6 +20,7 @@ from engine.combat_helpers import (
     init_creature_resources,
 )
 from engine import conditions
+from engine.combat_damage import apply_hp_change, resolve_death_save
 from engine.dice import SeededRoller, format_damage_breakdown
 from engine.grid import GridMap
 from engine.roll_modifiers import RollModifierSource, expire_roll_modifiers, resolve_attack_roll
@@ -81,6 +82,9 @@ class CreatureState:
     bonus_action_used: bool = False
     reaction_used: bool = False
     is_dead: bool = False
+    is_stable: bool = False
+    death_save_successes: int = 0
+    death_save_failures: int = 0
     is_concentrating: bool = False
     concentrating_spell_id: int | None = None
     conditions: list[str] = field(default_factory=list)
@@ -291,7 +295,7 @@ class CombatRunner:
                     break
 
                 # Reset per-turn resources
-                actor.movement_remaining = float(actor.speed)
+                actor.movement_remaining = float(conditions.effective_speed(actor))
                 actor.action_used = False
                 actor.bonus_action_used = False
                 actor.reaction_used = False          # reactions recover at start of your turn
@@ -333,6 +337,19 @@ class CombatRunner:
                 if actor.is_dead:
                     continue
 
+                # Death save then skip unconscious / incapacitated turns
+                resolve_death_save(self, state, actor, round_num, turn_pos)
+                if actor.is_dead:
+                    continue
+                if not conditions.can_take_turn(actor):
+                    self._log_event(
+                        run, round_num, turn_pos, actor.id, actor.name,
+                        "skip",
+                        f"{actor.name} cannot take actions.",
+                        {"reason": "condition"},
+                    )
+                    continue
+
                 self._execute_turn(run, state, actor, round_num, turn_pos)
                 db.flush()
 
@@ -369,13 +386,29 @@ class CombatRunner:
 
     def _execute_turn(self, run, state, actor, round_num, turn_pos):
         from engine.actions.base import ActionContext
+        from engine.ai.simple import SimpleAI
 
         ctx = ActionContext(
             run=run, state=state, actor=actor,
             round_num=round_num, turn_pos=turn_pos, runner=self,
         )
-        for action in self._get_ai(run).decide_turn(actor, state):
-            action.execute(ctx)
+
+        original_team = None
+        ai = self._get_ai(run)
+        if conditions.is_dominated_puppet(actor):
+            controller_id = conditions.charm_controller_id(actor)
+            controller = state.get_by_id(controller_id) if controller_id else None
+            if controller and not controller.is_dead:
+                ai = SimpleAI()
+                original_team = actor.team
+                actor.team = controller.team
+
+        try:
+            for action in ai.decide_turn(actor, state):
+                action.execute(ctx)
+        finally:
+            if original_team is not None:
+                actor.team = original_team
 
     # ------------------------------------------------------------------
     # Opportunity attacks
@@ -398,7 +431,7 @@ class CombatRunner:
         for enemy in list(state.living_enemies_of(mover)):
             if enemy.reaction_used or enemy.is_dead:
                 continue
-            if any(c in enemy.conditions for c in ["incapacitated", "paralyzed"]):
+            if not conditions.can_take_reactions(enemy):
                 continue
             was_adjacent = grid.adjacent(from_cell, enemy.position)
             will_be_adjacent = grid.adjacent(to_cell, enemy.position)
@@ -456,17 +489,14 @@ class CombatRunner:
             roll_count = dice_count * 2 if crit else dice_count
             rolls = self.roller.roll_dice(roll_count, dice_sides)
             damage = max(1, sum(rolls) + damage_mod)
-            target.current_hp = max(0, target.current_hp - damage)
-            if target.current_hp == 0:
-                target.is_dead = True
-            state.threat.record_damage(attacker.id, target.id, damage)
-            if target.is_dead:
-                state.threat.record_kill(attacker.id, target.id, target.team, round_num)
+            hp_details = apply_hp_change(
+                self, state, attacker, target, damage, is_crit=crit,
+            )
             note = "CRIT! " if crit else ""
             desc = (f"OPPORTUNITY ATTACK: {note}{attacker.name} hits {target.name} with {weapon_name} "
                     f"for {damage} {damage_type} damage "
                     f"(roll {roll}+{attack_bonus}={total_attack} vs AC {target.ac}).")
-            if target.is_dead:
+            if hp_details.get("target_dead"):
                 desc += f" {target.name} is dead!"
         else:
             fumble_note = "FUMBLE! " if fumble else ""
@@ -1129,18 +1159,14 @@ class CombatRunner:
     ) -> None:
         """Append spell conditions to target and register as active effects."""
         for cond in (spell.conditions or []):
-            if cond not in target.conditions:
-                target.conditions.append(cond)
+            if conditions.add_condition(
+                target, cond,
+                source_actor_id=actor.id,
+                spell_id=getattr(spell, "id", None),
+                duration_rounds=spell.duration_rounds,
+                concentration=spell.concentration,
+            ):
                 result["conditions_applied"].append(cond)
-                if spell.duration_rounds != 0:
-                    target.active_effects.append({
-                        "type": "condition",
-                        "condition": cond,
-                        "source_actor_id": actor.id,
-                        "spell_id": getattr(spell, "id", None),
-                        "duration_rounds": spell.duration_rounds,
-                        "concentration": spell.concentration,
-                    })
 
     def _handle_special_effects(
         self,
@@ -1189,13 +1215,10 @@ class CombatRunner:
         target: CreatureState,
         damage: int,
         damage_type: str,
-    ) -> None:
-        target.current_hp = max(0, target.current_hp - damage)
-        if target.current_hp == 0:
-            target.is_dead = True
-        state.threat.record_damage(actor.id, target.id, damage)
-        if target.is_dead:
-            state.threat.record_kill(actor.id, target.id, target.team, state.round_number)
+        *,
+        is_crit: bool = False,
+    ) -> dict[str, Any]:
+        return apply_hp_change(self, state, actor, target, damage, is_crit=is_crit)
 
     def _try_concentration_break(
         self,
@@ -1272,8 +1295,8 @@ class CombatRunner:
                 creature.active_effects.remove(e)
                 if e.get("type") == "condition":
                     cond = e.get("condition")
-                    if cond and cond in creature.conditions:
-                        creature.conditions.remove(cond)
+                    if cond:
+                        conditions.remove_condition(creature, cond)
 
         # Remove global AoE effects from this caster
         zones_to_remove = [
@@ -1669,19 +1692,29 @@ class CombatRunner:
         return actor.raw.proficiency_bonus + self._spellcasting_mod(actor)
 
     def _roll_save(self, target: CreatureState, ability: str) -> int:
-        roll = self.roller.roll(20)
+        if conditions.save_is_auto_fail(target, ability):
+            return 0
+
+        adv_n, dis_n, _, dis_labels = conditions.save_roll_modifiers(target, ability)
+        if adv_n > 0 and dis_n == 0:
+            _, _, roll = self.roller.roll_advantage()
+        elif dis_n > 0 and adv_n == 0:
+            _, _, roll = self.roller.roll_disadvantage()
+        else:
+            roll = self.roller.roll(20)
+
         mod = target.modifier(ability)
         profs = getattr(target.raw, "saving_throw_proficiencies", None) or []
         if ability in profs:
             mod += target.raw.proficiency_bonus
 
-        # Bless / Bane adjustments on the saving creature
         for eff in target.active_effects:
             if eff.get("type") == "bless_die":
                 roll += self.roller.roll(eff.get("sides", 4))
             elif eff.get("type") == "bane_die":
                 roll -= self.roller.roll(eff.get("sides", 4))
 
+        _ = dis_labels
         return roll + mod
 
     def _roll_spell_damage(

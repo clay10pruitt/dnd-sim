@@ -1,19 +1,19 @@
 """
 Central registry for how conditions affect combat mechanics.
 
-Step 1: attack-roll hooks (advantage/disadvantage, melee auto-crit, hidden reveal).
-Turn-skip, movement, and save modifiers are step 2+.
+Step 1: attack-roll hooks. Step 2: turn-skip, movement, saves, charm.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Literal
 
 if TYPE_CHECKING:
-    from engine.combat import CreatureState
+    from engine.combat import CombatState, CreatureState
     from engine.roll_modifiers import RollMode
 
 NormalizedAttackMode = Literal["melee", "ranged"]
+ForcedMovement = Literal["block_closer_to_source", "flee_source"]
 
 if TYPE_CHECKING:
     AttackRollFn = Callable[
@@ -36,6 +36,12 @@ class ConditionDef:
     melee_auto_crit: bool = False
     reveal_on_attack: bool = False
     attack_roll_fn: AttackRollFn | None = None
+    skips_turn: bool = False
+    blocks_reactions: bool = False
+    speed_multiplier: float | None = None
+    auto_fail_saves: frozenset[str] = field(default_factory=frozenset)
+    save_dis_abilities: frozenset[str] = field(default_factory=frozenset)
+    forced_movement: ForcedMovement | None = None
 
 
 def _prone_target_contributions(
@@ -49,46 +55,83 @@ def _prone_target_contributions(
     return [], ["Target Prone (ranged)"]
 
 
-CONDITION_DEFS: dict[str, ConditionDef] = {
-    "blinded": ConditionDef(
-        name="blinded",
-        attacker_dis=True,
-        attacks_against_adv=True,
-    ),
-    "poisoned": ConditionDef(name="poisoned", attacker_dis=True),
-    "frightened": ConditionDef(name="frightened", attacker_dis=True),
-    "prone": ConditionDef(
-        name="prone",
-        attacker_dis=True,
-        attack_roll_fn=_prone_target_contributions,
-    ),
-    "hidden": ConditionDef(name="hidden", attacker_adv=True, reveal_on_attack=True),
-    "paralyzed": ConditionDef(
+_CONDITION_LIST: list[ConditionDef] = [
+    ConditionDef(name="blinded", attacker_dis=True, attacks_against_adv=True),
+    ConditionDef(name="poisoned", attacker_dis=True),
+    ConditionDef(name="frightened", attacker_dis=True, forced_movement="block_closer_to_source"),
+    ConditionDef(name="prone", attacker_dis=True, attack_roll_fn=_prone_target_contributions),
+    ConditionDef(name="hidden", attacker_adv=True, reveal_on_attack=True),
+    ConditionDef(
         name="paralyzed",
         attacks_against_adv=True,
         melee_auto_crit=True,
+        skips_turn=True,
+        blocks_reactions=True,
+        auto_fail_saves=frozenset({"strength", "dexterity"}),
     ),
-    "restrained": ConditionDef(name="restrained", attacks_against_adv=True),
-    "dodging": ConditionDef(
+    ConditionDef(
+        name="restrained",
+        attacks_against_adv=True,
+        speed_multiplier=0.0,
+        save_dis_abilities=frozenset({"dexterity"}),
+    ),
+    ConditionDef(
         name="dodging",
         attacks_against_dis=True,
         attacks_against_dis_label="Dodge",
     ),
-    "reckless_attacking": ConditionDef(
+    ConditionDef(
         name="reckless_attacking",
         attacks_against_adv=True,
         attacks_against_adv_label="Reckless Attack",
     ),
-    # Step 2+ stubs — stored on creatures but hooks not yet wired
-    "grappled": ConditionDef(name="grappled"),
-    "turned": ConditionDef(name="turned"),
-    "stunned": ConditionDef(name="stunned"),
-    "slowed": ConditionDef(name="slowed"),
-    "charmed": ConditionDef(name="charmed"),
-    "incapacitated": ConditionDef(name="incapacitated"),
-    "unconscious": ConditionDef(name="unconscious"),
-    "invisible": ConditionDef(name="invisible"),
-}
+    ConditionDef(name="grappled", speed_multiplier=0.5),
+    ConditionDef(name="turned", forced_movement="flee_source"),
+    ConditionDef(
+        name="stunned",
+        skips_turn=True,
+        blocks_reactions=True,
+        attacks_against_adv=True,
+        auto_fail_saves=frozenset({"strength", "dexterity"}),
+    ),
+    ConditionDef(
+        name="slowed",
+        speed_multiplier=0.5,
+        save_dis_abilities=frozenset({"dexterity"}),
+        blocks_reactions=True,
+    ),
+    ConditionDef(name="charmed"),
+    ConditionDef(name="incapacitated", skips_turn=True, blocks_reactions=True),
+    ConditionDef(
+        name="unconscious",
+        skips_turn=True,
+        blocks_reactions=True,
+        speed_multiplier=0.0,
+        attacks_against_adv=True,
+        auto_fail_saves=frozenset({"strength", "dexterity"}),
+    ),
+    ConditionDef(
+        name="invisible",
+        attacker_adv=True,
+        attacks_against_dis=True,
+        attacks_against_dis_label="Target Invisible",
+    ),
+]
+
+CONDITION_DEFS: dict[str, ConditionDef] = {d.name: d for d in _CONDITION_LIST}
+
+
+def _defn_for(creature: CreatureState, condition: str) -> ConditionDef | None:
+    return CONDITION_DEFS.get(condition)
+
+
+def _iter_active_defs(creature: CreatureState) -> list[ConditionDef]:
+    out: list[ConditionDef] = []
+    for cond in creature.conditions:
+        defn = _defn_for(creature, cond)
+        if defn is not None:
+            out.append(defn)
+    return out
 
 
 def normalize_attack_mode(attack_mode: str) -> NormalizedAttackMode:
@@ -114,7 +157,6 @@ def attack_roll_contributions(
     target: CreatureState,
     attack_mode: str,
 ) -> tuple[list[str], list[str]]:
-    """Return advantage and disadvantage labels from conditions only."""
     adv_labels: list[str] = []
     dis_labels: list[str] = []
     norm = normalize_attack_mode(attack_mode)
@@ -147,11 +189,9 @@ def attack_roll_contributions(
 def melee_auto_crit(target: CreatureState, attack_mode: str) -> bool:
     if normalize_attack_mode(attack_mode) != "melee":
         return False
-    for cond in target.conditions:
-        defn = CONDITION_DEFS.get(cond)
-        if defn is not None and defn.melee_auto_crit:
-            return True
-    return False
+    return any(
+        d.melee_auto_crit for d in _iter_active_defs(target)
+    )
 
 
 def reveal_attacker_on_attack(attacker: CreatureState, roll_mode: RollMode) -> None:
@@ -165,3 +205,161 @@ def reveal_attacker_on_attack(attacker: CreatureState, roll_mode: RollMode) -> N
     expire_roll_modifiers(attacker, "on_first_attack")
     if "hidden" in attacker.conditions:
         attacker.conditions.remove("hidden")
+
+
+def can_take_turn(creature: CreatureState) -> bool:
+    if creature.is_dead:
+        return False
+    return not any(d.skips_turn for d in _iter_active_defs(creature))
+
+
+def can_take_reactions(creature: CreatureState) -> bool:
+    if creature.is_dead:
+        return False
+    return not any(d.blocks_reactions for d in _iter_active_defs(creature))
+
+
+def effective_speed(creature: CreatureState) -> int:
+    if creature.is_dead:
+        return 0
+    multiplier = 1.0
+    for defn in _iter_active_defs(creature):
+        if defn.speed_multiplier is not None:
+            multiplier = min(multiplier, defn.speed_multiplier)
+    return max(0, int(creature.speed * multiplier))
+
+
+def condition_source_id(creature: CreatureState, condition: str) -> int | None:
+    for eff in creature.active_effects:
+        if eff.get("type") == "condition" and eff.get("condition") == condition:
+            sid = eff.get("source_actor_id")
+            if sid is not None:
+                return int(sid)
+    return None
+
+
+def charm_controller_id(creature: CreatureState) -> int | None:
+    if "charmed" not in creature.conditions:
+        return None
+    return condition_source_id(creature, "charmed")
+
+
+def charm_blocks_attack(attacker: CreatureState, target: CreatureState) -> bool:
+    if "charmed" not in attacker.conditions:
+        return False
+    controller = charm_controller_id(attacker)
+    return controller is not None and controller == target.id
+
+
+def is_dominated_puppet(creature: CreatureState) -> bool:
+    return charm_controller_id(creature) is not None
+
+
+def movement_allowed(
+    creature: CreatureState,
+    dest: tuple[int, int],
+    state: CombatState,
+) -> bool:
+    if effective_speed(creature) <= 0:
+        return dest == creature.position
+    grid = state.grid
+    for defn in _iter_active_defs(creature):
+        if defn.forced_movement == "block_closer_to_source":
+            source_id = condition_source_id(creature, defn.name)
+            if source_id is None:
+                continue
+            source = state.get_by_id(source_id)
+            if source is None or source.is_dead:
+                continue
+            if grid.distance(dest, source.position) < grid.distance(creature.position, source.position):
+                return False
+    return True
+
+
+def save_roll_modifiers(
+    creature: CreatureState,
+    ability: str,
+) -> tuple[int, int, list[str], list[str]]:
+    adv_labels: list[str] = []
+    dis_labels: list[str] = []
+    for defn in _iter_active_defs(creature):
+        if ability in defn.auto_fail_saves:
+            return 0, 1, [], [f"{_label_for_attacker(defn)} (auto-fail)"]
+        if ability in defn.save_dis_abilities:
+            dis_labels.append(_label_for_attacker(defn))
+    adv_n = 1 if adv_labels else 0
+    dis_n = 1 if dis_labels else 0
+    return adv_n, dis_n, adv_labels, dis_labels
+
+
+def save_is_auto_fail(creature: CreatureState, ability: str) -> bool:
+    for defn in _iter_active_defs(creature):
+        if ability in defn.auto_fail_saves:
+            return True
+    return False
+
+
+def add_condition(
+    creature: CreatureState,
+    name: str,
+    *,
+    source_actor_id: int | None = None,
+    spell_id: int | None = None,
+    duration_rounds: int = 0,
+    concentration: bool = False,
+) -> bool:
+    """Append condition and optional active_effect metadata. Returns True if newly added."""
+    added = False
+    if name not in creature.conditions:
+        creature.conditions.append(name)
+        added = True
+    if duration_rounds != 0 or concentration or source_actor_id is not None:
+        creature.active_effects.append({
+            "type": "condition",
+            "condition": name,
+            "source_actor_id": source_actor_id,
+            "spell_id": spell_id,
+            "duration_rounds": duration_rounds,
+            "concentration": concentration,
+        })
+    return added
+
+
+def remove_condition(creature: CreatureState, name: str) -> None:
+    if name in creature.conditions:
+        creature.conditions.remove(name)
+    creature.active_effects = [
+        e for e in creature.active_effects
+        if not (e.get("type") == "condition" and e.get("condition") == name)
+    ]
+
+
+def apply_unconscious_on_zero(creature: CreatureState) -> list[str]:
+    """PC drops to 0 HP: unconscious, not dead. Returns conditions_added."""
+    added: list[str] = []
+    if creature.creature_type != "pc":
+        creature.is_dead = True
+        return added
+    creature.current_hp = 0
+    creature.is_dead = False
+    creature.death_save_successes = 0
+    creature.death_save_failures = 0
+    creature.is_stable = False
+    if add_condition(creature, "unconscious"):
+        added.append("unconscious")
+    if "prone" not in creature.conditions:
+        add_condition(creature, "prone")
+        added.append("prone")
+    return added
+
+
+def wake_from_unconscious(creature: CreatureState) -> list[str]:
+    removed: list[str] = []
+    for cond in ("unconscious",):
+        if cond in creature.conditions:
+            remove_condition(creature, cond)
+            removed.append(cond)
+    creature.death_save_successes = 0
+    creature.death_save_failures = 0
+    creature.is_stable = False
+    return removed

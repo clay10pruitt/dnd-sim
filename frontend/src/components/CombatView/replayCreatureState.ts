@@ -14,6 +14,9 @@ export type ReplayCreatureState = {
   spellSlots: Record<string, { current: number; max: number }>;
   conditions: string[];
   inspiration?: { remaining: number; die: string };
+  deathSaveSuccesses: number;
+  deathSaveFailures: number;
+  isStable: boolean;
 };
 
 type InitialCreature = {
@@ -111,6 +114,20 @@ function replayResourceEvents(
     if (evt.details?.actor_hp != null && states.has(actorId)) {
       st.hp.current = evt.details.actor_hp as number;
     }
+
+    if (evt.event_type === 'death_save' && evt.details) {
+      const d = evt.details;
+      if (d.successes != null) st.deathSaveSuccesses = d.successes as number;
+      if (d.failures != null) st.deathSaveFailures = d.failures as number;
+      const outcome = d.outcome as string | undefined;
+      if (outcome === 'stable') st.isStable = true;
+      if (outcome === 'critical_success' || outcome === 'stable') {
+        st.isStable = outcome === 'stable' || st.isStable;
+      }
+      if (d.target_hp != null) {
+        st.hp.current = d.target_hp as number;
+      }
+    }
   }
 }
 
@@ -152,6 +169,9 @@ export function replayCreatureState(
       spellSlots: { ...(c.spell_slots ?? {}) },
       conditions: [...(c.conditions ?? [])],
       inspiration: c.inspiration_pool ? { ...c.inspiration_pool } : undefined,
+      deathSaveSuccesses: 0,
+      deathSaveFailures: 0,
+      isStable: false,
     });
   }
 

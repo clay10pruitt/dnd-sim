@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from engine import conditions
 from engine.actions.base import Action, ActionContext
 from engine.combat_helpers import _cell_label
 from engine.roll_modifiers import sync_condition_roll_modifiers
@@ -127,8 +128,7 @@ class GrappleAction(Action):
         success = atk_roll > def_roll
 
         if success:
-            if "grappled" not in target.conditions:
-                target.conditions.append("grappled")
+            conditions.add_condition(target, "grappled", source_actor_id=actor.id)
             if target.id not in actor.grappling:
                 actor.grappling.append(target.id)
             desc = (
@@ -183,8 +183,7 @@ class ShoveAction(Action):
 
         if success:
             if shove_type == "prone":
-                if "prone" not in target.conditions:
-                    target.conditions.append("prone")
+                conditions.add_condition(target, "prone")
                 desc = (
                     f"{actor.name} shoves {target.name} prone! "
                     f"(Athletics {atk_roll} vs {def_roll})"
@@ -264,8 +263,7 @@ class HideAction(Action):
                 spotted_by.append(enemy.name)
 
         if not spotted_by:
-            if "hidden" not in actor.conditions:
-                actor.conditions.append("hidden")
+            conditions.add_condition(actor, "hidden")
             desc = f"{actor.name} hides successfully (Stealth {stealth_roll}). Enemies are unaware!"
         else:
             desc = (

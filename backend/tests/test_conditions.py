@@ -6,11 +6,21 @@ from unittest.mock import MagicMock
 import pytest
 
 from engine.conditions import (
+    add_condition,
     attack_roll_contributions,
+    can_take_reactions,
+    can_take_turn,
+    charm_blocks_attack,
+    effective_speed,
     melee_auto_crit,
+    movement_allowed,
     normalize_attack_mode,
+    remove_condition,
     reveal_attacker_on_attack,
+    save_is_auto_fail,
+    save_roll_modifiers,
 )
+from engine.combat import CombatState
 from tests.conftest import make_creature_state
 
 
@@ -225,3 +235,68 @@ class TestConditionAttackRollIntegration:
         runner.roller.roll = MagicMock(return_value=5)
         runner._check_opportunity_attacks(run, state, mover, (0, 0), (3, 0), 1, 0)
         runner.roller.roll_disadvantage.assert_called()
+
+
+class TestStep2ConditionAPIs:
+    def test_stunned_skips_turn(self):
+        actor = make_creature_state(1)
+        actor.conditions.append("stunned")
+        assert can_take_turn(actor) is False
+
+    def test_incapacitated_blocks_reactions(self):
+        actor = make_creature_state(1)
+        actor.conditions.append("incapacitated")
+        assert can_take_reactions(actor) is False
+
+    def test_grappled_half_speed(self):
+        actor = make_creature_state(1)
+        actor.speed = 30
+        actor.conditions.append("grappled")
+        assert effective_speed(actor) == 15
+
+    def test_restrained_zero_speed(self):
+        actor = make_creature_state(1)
+        actor.speed = 30
+        actor.conditions.append("restrained")
+        assert effective_speed(actor) == 0
+
+    def test_unconscious_auto_fail_str_save(self):
+        actor = make_creature_state(1)
+        actor.conditions.append("unconscious")
+        assert save_is_auto_fail(actor, "strength") is True
+        _, dis_n, _, dis_labels = save_roll_modifiers(actor, "strength")
+        assert dis_n == 1
+        assert any("auto-fail" in label.lower() for label in dis_labels)
+
+    def test_restrained_dex_save_disadvantage(self):
+        actor = make_creature_state(1)
+        actor.conditions.append("restrained")
+        _, dis_n, _, dis_labels = save_roll_modifiers(actor, "dexterity")
+        assert dis_n == 1
+        assert "Restrained" in dis_labels
+
+    def test_frightened_blocks_moving_closer(self):
+        from engine.grid import GridMap
+
+        grid = GridMap(width=10, height=10, blocked=set(), difficult=set())
+        mover = make_creature_state(1, position=(5, 5))
+        source = make_creature_state(2, team="monsters", position=(5, 7))
+        add_condition(mover, "frightened", source_actor_id=2)
+        state = CombatState(grid=grid, creatures=[mover, source])
+        assert movement_allowed(mover, (5, 6), state) is False
+        assert movement_allowed(mover, (5, 4), state) is True
+
+    def test_charm_blocks_attacking_controller(self):
+        attacker = make_creature_state(1)
+        charmer = make_creature_state(2, team="monsters")
+        add_condition(attacker, "charmed", source_actor_id=2)
+        assert charm_blocks_attack(attacker, charmer) is True
+
+    def test_add_remove_condition(self):
+        actor = make_creature_state(1)
+        assert add_condition(actor, "poisoned", duration_rounds=3) is True
+        assert "poisoned" in actor.conditions
+        assert any(e.get("condition") == "poisoned" for e in actor.active_effects)
+        remove_condition(actor, "poisoned")
+        assert "poisoned" not in actor.conditions
+        assert not actor.active_effects

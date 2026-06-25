@@ -66,12 +66,13 @@ def make_creature_state(
     is_dead: bool = False,
     target_id: int | None = None,
     last_attacker_id: int | None = None,
+    creature_type: str = "pc",
 ) -> CreatureState:
     return CreatureState(
         id=creature_id,
         creature_template_id=creature_id,
         name=name,
-        creature_type="pc",
+        creature_type=creature_type,
         team=team,
         raw=raw or make_creature_raw(),
         max_hp=max_hp,

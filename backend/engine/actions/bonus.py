@@ -11,6 +11,7 @@ from abc import abstractmethod
 from dataclasses import dataclass, field
 
 from engine.actions.base import Action, ActionContext
+from engine.combat_damage import apply_hp_change
 
 
 class BonusAction(Action):
@@ -124,19 +125,14 @@ class OffHandAttackAction(BonusAction):
             roll_count = dice_count * 2 if crit else dice_count
             rolls = runner.roller.roll_dice(roll_count, dice_sides)
             damage = max(1, sum(rolls) + damage_mod)
-            target.current_hp = max(0, target.current_hp - damage)
-            if target.current_hp == 0:
-                target.is_dead = True
-            state.threat.record_damage(actor.id, target.id, damage)
-            if target.is_dead:
-                state.threat.record_kill(actor.id, target.id, target.team, round_num)
+            hp_details = apply_hp_change(runner, state, actor, target, damage, is_crit=crit)
             note = "CRIT! " if crit else ""
             desc = (
                 f"{note}{actor.name} off-hand {weapon_name} hits {target.name} "
                 f"for {damage} {damage_type} damage "
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
-            if target.is_dead:
+            if hp_details.get("target_dead"):
                 desc += f" {target.name} is dead!"
         else:
             fumble_note = "FUMBLE! " if fumble else ""
@@ -293,18 +289,13 @@ class MartialArtsAction(BonusAction):
             dc, ds = runner._parse_dice(damage_dice)
             rolls_ma = runner.roller.roll_dice(dc * 2 if crit_ma else dc, ds)
             dmg_ma = max(1, sum(rolls_ma) + damage_mod)
-            target.current_hp = max(0, target.current_hp - dmg_ma)
-            if target.current_hp == 0:
-                target.is_dead = True
-            state.threat.record_damage(actor.id, target.id, dmg_ma)
-            if target.is_dead:
-                state.threat.record_kill(actor.id, target.id, target.team, round_num)
+            hp_details = apply_hp_change(runner, state, actor, target, dmg_ma, is_crit=crit_ma)
             desc = (
                 f"{actor.name} Martial Arts bonus unarmed strike hits {target.name} "
                 f"for {dmg_ma} {damage_type} damage "
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
-            if target.is_dead:
+            if hp_details.get("target_dead"):
                 desc += f" {target.name} is dead!"
         else:
             desc = (
@@ -363,12 +354,7 @@ class GenericBonusAction(BonusAction):
             if total >= target.ac or roll == 20:
                 hit = True
                 dmg = runner.roller.parse_and_roll(damage_dice)
-                target.current_hp = max(0, target.current_hp - dmg)
-                if target.current_hp == 0:
-                    target.is_dead = True
-                state.threat.record_damage(actor.id, target.id, dmg)
-                if target.is_dead:
-                    state.threat.record_kill(actor.id, target.id, target.team, round_num)
+                apply_hp_change(runner, state, actor, target, dmg)
                 desc = f"{actor.name} uses bonus action {ba_name} and hits {target.name} for {dmg} damage."
             else:
                 desc = f"{actor.name} uses bonus action {ba_name} and misses {target.name}."

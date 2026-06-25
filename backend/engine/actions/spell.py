@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from engine.actions.base import Action, ActionContext
+from engine.combat_damage import apply_hp_change
 from engine.spell_targeting import (
     cells_for_spell,
     has_spell_los,
@@ -48,22 +49,18 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
         else:
             healing = runner.roller.parse_and_roll(healing_dice)
             before_hp = target_obj.current_hp
-            target_obj.current_hp = min(target_obj.max_hp, target_obj.current_hp + healing)
+            apply_hp_change(runner, state, actor, target_obj, -healing)
             healed = target_obj.current_hp - before_hp
             desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
                     f"on {target_name}, restoring {healed} HP.")
     elif damage_dice:
         damage = runner.roller.parse_and_roll(damage_dice)
-        if target_obj and not target_obj.is_dead:
-            target_obj.current_hp = max(0, target_obj.current_hp - damage)
-            if target_obj.current_hp == 0:
-                target_obj.is_dead = True
-            state.threat.record_damage(actor.id, target_obj.id, damage)
-            if target_obj.is_dead:
-                state.threat.record_kill(actor.id, target_obj.id, target_obj.team, ctx.round_num)
         desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
-                f"at {target_name} for {damage} damage."
-                + (f" {target_name} is dead!" if target_obj and target_obj.is_dead else ""))
+                f"at {target_name} for {damage} damage.")
+        if target_obj and not target_obj.is_dead:
+            hp_details = apply_hp_change(runner, state, actor, target_obj, damage)
+            if hp_details.get("target_dead"):
+                desc += f" {target_name} is dead!"
     else:
         desc = f"{actor.name} casts {spell_name} (level {spell_level}) targeting {target_name}."
 

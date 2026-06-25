@@ -30,6 +30,10 @@ class SimpleAI(BaseAI):
         if not state.living_enemies_of(actor):
             return [SkipAction()]
 
+        forced_flee = self._try_forced_flee(actor, state)
+        if forced_flee:
+            return forced_flee
+
         target = self._refresh_target(actor, state)
         if target is None:
             return [SkipAction()]
