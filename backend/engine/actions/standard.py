@@ -143,7 +143,7 @@ class GrappleAction(Action):
 
         ctx.log(
             "grapple", desc,
-            {"target_id": target.id, "success": success,
+            {"subject_id": target.id, "success": success,
              "attacker_roll": atk_roll, "defender_roll": def_roll},
         )
         actor.action_used = True
@@ -219,7 +219,7 @@ class ShoveAction(Action):
         ctx.log(
             "shove", desc,
             {
-                "target_id": target.id, "success": success,
+                "subject_id": target.id, "success": success,
                 "shove_type": shove_type,
                 "attacker_roll": atk_roll, "defender_roll": def_roll,
             },

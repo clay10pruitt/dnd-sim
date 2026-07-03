@@ -15,7 +15,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from engine import conditions
+from engine import conditions, events
 from engine.combat_damage import apply_damage, is_making_death_saves, resolve_death_save
 from engine.combat_helpers import (
     _apply_unarmored_defense,
@@ -511,7 +511,7 @@ class CombatRunner:
             desc = (f"OPPORTUNITY ATTACK: {note}{attacker.name} hits {target.name} with {weapon_name} "
                     f"for {damage} {damage_type} damage "
                     f"(roll {roll}+{attack_bonus}={total_attack} vs AC {target.ac}).")
-            if hp_details.get("target_dead"):
+            if hp_details.get(events.SUBJECT_DEAD):
                 desc += f" {target.name} is dead!"
         else:
             fumble_note = "FUMBLE! " if fumble else ""
@@ -520,10 +520,10 @@ class CombatRunner:
 
         self._log_event(run, round_num, turn_pos, attacker.id, attacker.name,
                         "opportunity_attack", desc,
-                        {"target_id": target.id, "roll": roll, "total": total_attack,
+                        {"subject_id": target.id, "roll": roll, "total": total_attack,
                          "hit": hit, "crit": crit, "fumble": fumble,
                          "damage": damage, "damage_type": damage_type,
-                         "target_hp": target.current_hp, "target_dead": target.is_dead,
+                         "subject_hp": target.current_hp, "subject_dead": target.is_dead,
                          "mover_from": list(from_cell), "mover_to": list(to_cell)})
 
         if hit:
@@ -531,7 +531,7 @@ class CombatRunner:
         if hit and target.is_dead:
             self._log_event(run, round_num, turn_pos, attacker.id, attacker.name,
                             "death", f"{target.name} has died.",
-                            {"victim_id": target.id, "victim_name": target.name})
+                            events.death_details(target))
 
     # ------------------------------------------------------------------
     # Two-weapon fighting
@@ -815,7 +815,7 @@ class CombatRunner:
             total = result.get("total", 0)
             crit = result.get("crit", False)
             fumble = result.get("fumble", False)
-            target_ac = result.get("target_ac", 0)
+            target_ac = result.get("subject_ac", 0)
             if result.get("blocked"):
                 return f"{base} at {target_label}, but line of sight is blocked."
             if result.get("hit"):
@@ -864,8 +864,8 @@ class CombatRunner:
         else:
             desc = f"{base} targeting {target_label}."
 
-        if result.get("target_dead"):
-            desc += f" {result.get('target_name', target_label)} is dead!"
+        if result.get("subject_dead"):
+            desc += f" {result.get('subject_name', target_label)} is dead!"
         return desc
 
     def _format_multi_target_spell_description(
@@ -882,7 +882,7 @@ class CombatRunner:
         parts: list[str] = []
 
         for r in all_results:
-            name = r.get("target_name", "?")
+            name = r.get("subject_name", "?")
             if spell.save_ability and r.get("save_roll") is not None:
                 outcome = "success" if r.get("saved") else "fail"
                 damage = r.get("damage", 0)
@@ -897,7 +897,7 @@ class CombatRunner:
             elif spell.attack_type and r.get("roll") is not None:
                 bonus = r.get("attack_bonus", 0)
                 total = r.get("total", 0)
-                ac = r.get("target_ac", 0)
+                ac = r.get("subject_ac", 0)
                 if r.get("hit"):
                     dmg_part = f"{r.get('damage', 0)} {dmg_type}"
                     if r.get("damage_breakdown"):
@@ -919,7 +919,7 @@ class CombatRunner:
                 parts.append(f"{name}: +{r['healing']} HP")
 
         desc = f"{base} — " + "; ".join(parts) if parts else f"{base} at {len(all_results)} targets."
-        dead = [r["target_name"] for r in all_results if r.get("target_dead")]
+        dead = [r["subject_name"] for r in all_results if r.get("subject_dead")]
         if dead:
             desc += f" {' and '.join(dead)} {'is' if len(dead) == 1 else 'are'} dead!"
         return desc
@@ -941,9 +941,9 @@ class CombatRunner:
             "spell": spell.name,
             "level": spell.level,
             "spell_kind": self._spell_kind(spell),
-            "target_id": target_id,
+            "subject_id": target_id,
             "aoe": spell.aoe_type is not None,
-            "targets": [r.get("target_id") for r in all_results],
+            "targets": [r.get("subject_id") for r in all_results],
             "total_damage": total_damage,
             "total_healing": total_healing,
         }
@@ -958,9 +958,9 @@ class CombatRunner:
 
         if n_targets == 1 and all_results:
             r = all_results[0]
-            details["target_id"] = r.get("target_id", target_id)
-            details["target_hp"] = r.get("target_hp")
-            details["target_dead"] = r.get("target_dead", False)
+            details["subject_id"] = r.get("subject_id", target_id)
+            details["subject_hp"] = r.get("subject_hp")
+            details["subject_dead"] = r.get("subject_dead", False)
             details["hit"] = r.get("hit", False)
             if r.get("roll") is not None:
                 details["roll"] = r["roll"]
@@ -1020,15 +1020,15 @@ class CombatRunner:
     ) -> dict[str, Any]:
         """Apply one spell to one target. Returns a result dict."""
         result: dict[str, Any] = {
-            "target_id": target.id,
-            "target_name": target.name,
+            "subject_id": target.id,
+            "subject_name": target.name,
             "hit": False,
             "saved": False,
             "damage": 0,
             "healing": 0,
             "conditions_applied": [],
-            "target_hp": target.current_hp,
-            "target_dead": False,
+            "subject_hp": target.current_hp,
+            "subject_dead": False,
         }
 
         # LOS check for ranged spells (attack and save)
@@ -1047,7 +1047,7 @@ class CombatRunner:
             # Attack roll spell
             attack_bonus = self._spell_attack_bonus(actor)
             result["attack_bonus"] = attack_bonus
-            result["target_ac"] = target.ac
+            result["subject_ac"] = target.ac
 
             mode = spell.attack_type or "ranged_spell"
             roll_result = resolve_attack_roll(actor, target, mode, self.roller)
@@ -1160,8 +1160,8 @@ class CombatRunner:
             self._handle_special_effects(state, actor, spell, target, 0)
             result["hit"] = True
 
-        result["target_hp"] = target.current_hp
-        result["target_dead"] = target.is_dead
+        result["subject_hp"] = target.current_hp
+        result["subject_dead"] = target.is_dead
         return result
 
     def _apply_conditions(
@@ -1253,8 +1253,8 @@ class CombatRunner:
         if con_roll < dc:
             self._break_concentration(state, target, run, round_num, turn_pos)
             return {
-                "target_id": target.id,
-                "target_name": target.name,
+                "subject_id": target.id,
+                "subject_name": target.name,
                 "dc": dc,
                 "roll": con_roll,
             }
@@ -1267,14 +1267,14 @@ class CombatRunner:
         turn_pos: int,
         info: dict[str, Any],
     ) -> None:
-        name = info["target_name"]
+        name = info["subject_name"]
         con_roll = info["roll"]
         dc = info["dc"]
         self._log_event(
-            run, round_num, turn_pos, info["target_id"], name,
+            run, round_num, turn_pos, info["subject_id"], name,
             "concentration_break",
             f"{name}'s concentration is broken! (CON save {con_roll} vs DC {dc}).",
-            {"dc": dc, "roll": con_roll, "conditions_removed": ["concentrating"]},
+            {"dc": dc, "roll": con_roll, "actor_conditions_removed": ["concentrating"]},
         )
 
     @staticmethod
@@ -1445,8 +1445,8 @@ class CombatRunner:
         round_num: int,
         turn_pos: int,
         *,
-        target_id: int,
-        target_name: str,
+        subject_id: int,
+        subject_name: str,
         caster_id: int,
         spell_name: str,
         spell_id: int | None,
@@ -1463,12 +1463,12 @@ class CombatRunner:
         outcome = "success" if saved else "fail"
         if damage > 0:
             desc = (
-                f"{target_name} makes a {ability} save: {save_roll} vs DC {dc} "
+                f"{subject_name} makes a {ability} save: {save_roll} vs DC {dc} "
                 f"({outcome}), takes {damage} {damage_type} damage."
             )
         else:
             desc = (
-                f"{target_name} makes a {ability} save: {save_roll} vs DC {dc} "
+                f"{subject_name} makes a {ability} save: {save_roll} vs DC {dc} "
                 f"({outcome})."
             )
         breakdown = result.get("damage_breakdown")
@@ -1487,14 +1487,17 @@ class CombatRunner:
             "caster_id": caster_id,
             "damage": damage,
             "damage_type": damage_type,
-            "target_hp": result.get("target_hp"),
-            "target_dead": result.get("target_dead", False),
             "source": source,
+            **events.subject_state(
+                subject_id,
+                hp=result.get("subject_hp"),
+                dead=result.get("subject_dead", False),
+            ),
         }
         if breakdown:
             details["damage_breakdown"] = breakdown
         self._log_event(
-            run, round_num, turn_pos, target_id, target_name,
+            run, round_num, turn_pos, subject_id, subject_name,
             "saving_throw", desc, details,
         )
 
@@ -1569,14 +1572,14 @@ class CombatRunner:
             "damage": damage,
             "damage_breakdown": breakdown or None,
             "damage_type": damage_type,
-            "target_hp": actor.current_hp,
-            "target_dead": actor.is_dead,
+            "subject_hp": actor.current_hp,
+            "subject_dead": actor.is_dead,
         }
         if geff.get("save_ability"):
             self._log_saving_throw(
                 run, round_num, turn_pos,
-                target_id=actor.id,
-                target_name=actor.name,
+                subject_id=actor.id,
+                subject_name=actor.name,
                 caster_id=source.id,
                 spell_name=geff.get("spell_name", "spell"),
                 spell_id=geff.get("spell_id"),
@@ -1593,15 +1596,16 @@ class CombatRunner:
                 {
                     "damage": damage,
                     "damage_type": damage_type,
-                    "target_hp": actor.current_hp,
-                    "target_dead": actor.is_dead,
+                    **events.subject_state(
+                        actor.id, hp=actor.current_hp, dead=actor.is_dead,
+                    ),
                 },
             )
 
         if actor.is_dead:
             self._log_event(run, round_num, turn_pos, actor.id, actor.name,
                             "death", f"{actor.name} has died.",
-                            {"victim_id": actor.id, "victim_name": actor.name})
+                            events.death_details(actor))
             return True
         return False
 

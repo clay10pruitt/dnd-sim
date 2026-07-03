@@ -115,7 +115,7 @@ class TestApplySpell:
             c.args[0] for c in runner.db.add.call_args_list
             if c.args[0].event_type == "spell_cast"
         )
-        assert spell_evt.details["target_hp"] == target.current_hp
+        assert spell_evt.details["subject_hp"] == target.current_hp
 
     def test_healing_capped_at_max_hp(self):
         runner = _make_runner(seed=1)
@@ -172,7 +172,7 @@ class TestTargetHpInEvents:
             c.args[0] for c in runner.db.add.call_args_list
             if c.args[0].event_type == "spell_cast"
         )
-        assert spell_evt.details["target_hp"] == target.current_hp
+        assert spell_evt.details["subject_hp"] == target.current_hp
         assert target.current_hp < 30
 
     def test_spell_cast_healing_includes_target_hp(self):
@@ -192,7 +192,7 @@ class TestTargetHpInEvents:
             c.args[0] for c in runner.db.add.call_args_list
             if c.args[0].event_type == "spell_cast"
         )
-        assert spell_evt.details["target_hp"] == target.current_hp
+        assert spell_evt.details["subject_hp"] == target.current_hp
         assert target.current_hp > 10
 
     def test_bonus_action_damage_includes_target_hp(self):
@@ -213,5 +213,5 @@ class TestTargetHpInEvents:
             c.args[0] for c in runner.db.add.call_args_list
             if c.args[0].event_type == "bonus_action"
         )
-        assert bonus_evt.details["target_hp"] == target.current_hp
+        assert bonus_evt.details["subject_hp"] == target.current_hp
         assert target.current_hp == 15

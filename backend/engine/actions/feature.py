@@ -341,7 +341,7 @@ class RageAction(UseFeatureAction):
             f"{actor.name} enters Rage (+{bonus} melee damage, resistance to B/P/S).",
             {
                 "feature": "Rage",
-                "conditions_added": ["raging"],
+                "actor_conditions_added": ["raging"],
                 "resource_delta": {"class_feature_uses": {"Rage": 1}},
             },
         )
@@ -409,7 +409,7 @@ class BardicInspirationAction(UseFeatureAction):
             f"{actor.name} grants Bardic Inspiration ({die}) to {ally.name}.",
             {
                 "feature": "Bardic Inspiration",
-                "target_id": ally.id,
+                "subject_id": ally.id,
                 "resource_delta": {"inspiration_pool": {"remaining": -1}},
             },
         )
@@ -506,7 +506,7 @@ class SacredWeaponAction(UseFeatureAction):
         ctx.log(
             "use_feature",
             f"{actor.name} channels Sacred Weapon (+{cha} attack and damage).",
-            {"feature": "Sacred Weapon", "conditions_added": ["sacred_weapon"]},
+            {"feature": "Sacred Weapon", "actor_conditions_added": ["sacred_weapon"]},
         )
 
 
@@ -535,7 +535,7 @@ class InnateSorceryAction(UseFeatureAction):
         ctx.log(
             "use_feature",
             f"{actor.name} activates Innate Sorcery.",
-            {"feature": "Innate Sorcery", "conditions_added": ["innate_sorcery"]},
+            {"feature": "Innate Sorcery", "actor_conditions_added": ["innate_sorcery"]},
         )
 
 
@@ -631,7 +631,7 @@ class StunningStrikeAction(UseFeatureAction):
         else:
             desc = f"{actor.name} uses Stunning Strike: {target.name} resists (CON {save} vs DC {dc})."
 
-        ctx.log("use_feature", desc, {"feature": "Stunning Strike", "target_id": target.id})
+        ctx.log("use_feature", desc, {"feature": "Stunning Strike", "subject_id": target.id})
 
 
 @dataclass
@@ -711,5 +711,5 @@ class EmptyBodyAction(UseFeatureAction):
         ctx.log(
             "use_feature",
             f"{actor.name} uses Empty Body: invisible until end of next turn (4 Ki).",
-            {"feature": "Empty Body", "conditions_added": ["invisible"]},
+            {"feature": "Empty Body", "actor_conditions_added": ["invisible"]},
         )

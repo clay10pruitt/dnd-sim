@@ -70,8 +70,8 @@ class TestApplyDamageAndHealing:
         assert pc.current_hp == 0
         assert pc.is_dead is False
         assert "unconscious" in pc.conditions
-        assert details["target_dead"] is False
-        assert "unconscious" in details.get("target_conditions_added", [])
+        assert details["subject_dead"] is False
+        assert "unconscious" in details.get("subject_conditions_added", [])
 
     def test_monster_drops_to_dead(self):
         runner = _runner()
@@ -81,7 +81,7 @@ class TestApplyDamageAndHealing:
         details = apply_damage(runner, state, actor, monster, 5)
         assert monster.current_hp == 0
         assert monster.is_dead is True
-        assert details["target_dead"] is True
+        assert details["subject_dead"] is True
 
     def test_damage_while_unconscious_adds_failure(self):
         runner = _runner()
@@ -111,7 +111,7 @@ class TestApplyDamageAndHealing:
         state = _state(actor, pc)
         details = apply_damage(runner, state, actor, pc, 5)
         assert pc.is_dead is True
-        assert details["target_dead"] is True
+        assert details["subject_dead"] is True
 
     def test_healing_wakes_unconscious_pc(self):
         runner = _runner()
@@ -121,7 +121,7 @@ class TestApplyDamageAndHealing:
         details = apply_healing(runner, state, None, pc, 5)
         assert pc.current_hp == 5
         assert "unconscious" not in pc.conditions
-        assert "unconscious" in details.get("target_conditions_removed", [])
+        assert "unconscious" in details.get("subject_conditions_removed", [])
 
 
 class TestResolveDeathSave:

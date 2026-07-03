@@ -223,7 +223,7 @@ class TestOpportunityAttacks:
         assert oa_events
         if oa_events[-1].details.get("hit"):
             assert mover.current_hp < hp_before
-            assert oa_events[-1].details["target_hp"] == mover.current_hp
+            assert oa_events[-1].details["subject_hp"] == mover.current_hp
 
     def test_oa_blocked_by_disengage(self):
         runner, state, attacker, mover = self._setup()

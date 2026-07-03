@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from engine import events
 from engine.actions.base import Action, ActionContext
 from engine.combat_damage import apply_damage, apply_healing
 from engine.spell_targeting import (
@@ -60,7 +61,7 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
                 f"at {target_name} for {damage} damage.")
         if target_obj and not target_obj.is_dead:
             hp_details = apply_damage(runner, state, actor, target_obj, damage)
-            if hp_details.get("target_dead"):
+            if hp_details.get(events.SUBJECT_DEAD):
                 desc += f" {target_name} is dead!"
     else:
         desc = f"{actor.name} casts {spell_name} (level {spell_level}) targeting {target_name}."
@@ -68,19 +69,19 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
     spell_details: dict = {
         "spell": spell_name,
         "level": spell_level,
-        "target_id": target_id,
+        "subject_id": target_id,
         "aoe": action.get("aoe", False),
     }
     if hp_details:
         spell_details.update(hp_details)
     if target_obj and (damage_dice or healing_dice):
-        spell_details["target_hp"] = target_obj.current_hp
+        spell_details["subject_hp"] = target_obj.current_hp
     if spell_dict.get("concentration"):
         if actor.is_concentrating:
             runner._break_concentration(state, actor, ctx.run, ctx.round_num, ctx.turn_pos)
         actor.is_concentrating = True
         runner._add_concentrating_condition(actor)
-        spell_details["conditions_added"] = ["concentrating"]
+        spell_details["actor_conditions_added"] = ["concentrating"]
     ctx.log("spell_cast", desc, spell_details)
 
     if is_bonus:
@@ -91,7 +92,7 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
     if damage_dice and target_obj and target_obj.is_dead:
         ctx.log(
             "death", f"{target_obj.name} has died.",
-            {"victim_id": target_obj.id, "victim_name": target_obj.name},
+            events.death_details(target_obj),
         )
 
 
@@ -195,7 +196,7 @@ class CastSpellAction(Action):
                 ctx.log(
                     "spell_cast",
                     desc,
-                    {"spell_id": spell_id, "spell": spell.name, "target_id": target_id, "blocked": True},
+                    {"spell_id": spell_id, "spell": spell.name, "subject_id": target_id, "blocked": True},
                 )
                 if is_bonus:
                     actor.bonus_action_used = True
@@ -344,9 +345,9 @@ class CastSpellAction(Action):
         else:
             desc = f"{actor.name} casts {spell.name}{level_suffix} targeting {target_label}."
 
-        dead_targets = [r for r in all_results if r.get("target_dead")]
+        dead_targets = [r for r in all_results if r.get("subject_dead")]
         if dead_targets and not (n_targets == 1 and all_results) and not used_multi_desc:
-            names = ", ".join(r["target_name"] for r in dead_targets)
+            names = ", ".join(r["subject_name"] for r in dead_targets)
             desc += f" {names} {'is' if len(dead_targets) == 1 else 'are'} dead!"
 
         aoe_meta: dict[str, Any] | None = None
@@ -367,7 +368,7 @@ class CastSpellAction(Action):
         if slot_delta:
             details["resource_delta"] = {"spell_slots": slot_delta}
         if spell.concentration:
-            details["conditions_added"] = ["concentrating"]
+            details["actor_conditions_added"] = ["concentrating"]
         ctx.log("spell_cast", desc, details)
 
         if spell.save_ability:
@@ -376,8 +377,8 @@ class CastSpellAction(Action):
                     r_with_type = {**r, "damage_type": spell.damage_type or "damage"}
                     runner._log_saving_throw(
                         run, round_num, turn_pos,
-                        target_id=r["target_id"],
-                        target_name=r.get("target_name", "?"),
+                        subject_id=r["subject_id"],
+                        subject_name=r.get("subject_name", "?"),
                         caster_id=actor.id,
                         spell_name=spell.name,
                         spell_id=spell_id,
@@ -390,11 +391,14 @@ class CastSpellAction(Action):
             runner._log_concentration_break(run, round_num, turn_pos, conc)
 
         for r in all_results:
-            if r.get("target_dead"):
+            if r.get("subject_dead"):
                 runner._log_event(
                     run, round_num, turn_pos, actor.id, actor.name,
-                    "death", f"{r['target_name']} has died.",
-                    {"victim_id": r["target_id"], "victim_name": r["target_name"]},
+                    "death", f"{r['subject_name']} has died.",
+                    {
+                        events.SUBJECT_ID: r["subject_id"],
+                        events.SUBJECT_NAME: r["subject_name"],
+                    },
                 )
 
         if pending_zone_log is not None:
