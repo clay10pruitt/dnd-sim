@@ -26,6 +26,17 @@ export type ReplayCreatureState = {
   isStable: boolean;
 };
 
+/** Persistent AoE zone state folded from zone_created / zone_removed events. */
+export type ReplayZone = {
+  zoneId: number;
+  cells: [number, number][];
+  damageType?: string;
+  spellName?: string;
+  sourceActorId?: number;
+  isAura?: boolean;
+  aoeSizeFt?: number;
+};
+
 /**
  * Everything the UI needs to render a scrub position, folded from `run.events`
  * in a single pass. The per-function selectors in `replayCreatureStats` /
@@ -36,6 +47,8 @@ export type ReplayState = {
   positions: Map<number, [number, number]>;
   /** Placement IDs with a `death` event applied at the scrub position. */
   dead: Set<number>;
+  /** Active persistent AoE zones at the scrub position (zone_id → zone). */
+  zones: Map<number, ReplayZone>;
 };
 
 /** Whether a replay event should be applied at the given scrub position. */
@@ -65,6 +78,88 @@ export function shouldApplyReplayEvent(
     }
   }
   return true;
+}
+
+/** Chebyshev-distance sphere cells (matches backend `GridMap.cells_in_sphere`). */
+export function cellsInSphere(
+  origin: [number, number],
+  radiusCells: number,
+  width: number,
+  height: number,
+): [number, number][] {
+  const cells: [number, number][] = [];
+  for (let x = 0; x < width; x++) {
+    for (let y = 0; y < height; y++) {
+      if (Math.max(Math.abs(x - origin[0]), Math.abs(y - origin[1])) <= radiusCells) {
+        cells.push([x, y]);
+      }
+    }
+  }
+  return cells;
+}
+
+/** Resolve zone cells for map overlay; aura zones follow the caster's position. */
+export function resolveZoneCells(
+  zone: ReplayZone,
+  positions: Map<number, [number, number]>,
+  mapWidth: number,
+  mapHeight: number,
+): [number, number][] {
+  if (zone.isAura && zone.sourceActorId != null && zone.aoeSizeFt) {
+    const casterPos = positions.get(zone.sourceActorId);
+    if (casterPos) {
+      return cellsInSphere(casterPos, zone.aoeSizeFt / 5, mapWidth, mapHeight);
+    }
+  }
+  return zone.cells;
+}
+
+/**
+ * Replay options for persistent zone overlays. Extends the animation cursor through
+ * `zone_created` once a `spell_cast` on the current turn has been revealed, so
+ * Spirit Guardians (and similar) stay visible for the rest of the caster's turn.
+ */
+export function zoneReplayOptions(
+  events: CombatEvent[],
+  displayRound: number,
+  displayTurn: number | null,
+  turnReplaySettled: boolean,
+  revealedUpToEventId: number,
+): ReplayOptions {
+  if (turnReplaySettled) {
+    return { includeCurrentTurn: true };
+  }
+  if (displayTurn == null || revealedUpToEventId < 0) {
+    return {
+      includeCurrentTurn: false,
+      currentTurnUpToEventId: revealedUpToEventId,
+    };
+  }
+
+  let upTo = revealedUpToEventId;
+  for (let i = 0; i < events.length; i++) {
+    const evt = events[i];
+    if (evt.round_number !== displayRound || evt.turn_order !== displayTurn) continue;
+    if (evt.id > revealedUpToEventId) continue;
+    if (evt.event_type !== 'spell_cast') continue;
+    for (let j = i + 1; j < events.length; j++) {
+      const next = events[j];
+      if (next.round_number !== displayRound || next.turn_order !== displayTurn) break;
+      if (next.event_type === 'zone_created') {
+        upTo = Math.max(upTo, next.id);
+        break;
+      }
+      if (
+        next.event_type === 'attack' ||
+        next.event_type === 'move' ||
+        next.event_type === 'spell_cast' ||
+        next.event_type === 'bonus_action'
+      ) {
+        break;
+      }
+    }
+  }
+  return { includeCurrentTurn: false, currentTurnUpToEventId: upTo };
 }
 
 type InitialCreature = {
@@ -171,14 +266,18 @@ export function replayState(
   displayRound: number,
   displayTurn: number | null,
   options: ReplayOptions = {},
+  zoneOptions?: ReplayOptions,
 ): ReplayState {
   const creatures = new Map<number, ReplayCreatureState>();
   const positions = new Map<number, [number, number]>();
   const dead = new Set<number>();
+  const zones = new Map<number, ReplayZone>();
   const includeCurrentTurn = options.includeCurrentTurn ?? true;
   const currentTurnUpToEventId = options.currentTurnUpToEventId;
+  const zoneIncludeCurrentTurn = zoneOptions?.includeCurrentTurn ?? includeCurrentTurn;
+  const zoneTurnUpToEventId = zoneOptions?.currentTurnUpToEventId ?? currentTurnUpToEventId;
 
-  if (!run) return { creatures, positions, dead };
+  if (!run) return { creatures, positions, dead, zones };
 
   const initial = (run.initial_state?.creatures as InitialCreature[] | undefined) ?? [];
   for (const c of initial) {
@@ -187,15 +286,24 @@ export function replayState(
   }
 
   for (const evt of run.events ?? []) {
-    if (
-      !shouldApplyReplayEvent(
-        evt,
-        displayRound,
-        displayTurn,
-        includeCurrentTurn,
-        currentTurnUpToEventId,
-      )
-    ) {
+    const isZone =
+      evt.event_type === 'zone_created' || evt.event_type === 'zone_removed';
+    const apply = isZone
+      ? shouldApplyReplayEvent(
+          evt,
+          displayRound,
+          displayTurn,
+          zoneIncludeCurrentTurn,
+          zoneTurnUpToEventId,
+        )
+      : shouldApplyReplayEvent(
+          evt,
+          displayRound,
+          displayTurn,
+          includeCurrentTurn,
+          currentTurnUpToEventId,
+        );
+    if (!apply) {
       if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
         break;
       }
@@ -257,7 +365,29 @@ export function replayState(
     if (evt.event_type === 'death' && d.subject_id != null) {
       dead.add(d.subject_id);
     }
+
+    // Persistent AoE zones.
+    if (evt.event_type === 'zone_created' && d.zone_id != null) {
+      const aoeSizeFt = d.aoe_size_ft as number | undefined;
+      const sourceActorId = d.source_actor_id as number | undefined;
+      const aoeType = d.aoe_type as string | undefined;
+      const isAura =
+        (d.is_aura as boolean | undefined) ??
+        (aoeType === 'sphere' && sourceActorId != null && (aoeSizeFt ?? 0) > 0);
+      zones.set(d.zone_id as number, {
+        zoneId: d.zone_id as number,
+        cells: (d.cells as [number, number][] | undefined) ?? [],
+        damageType: d.damage_type as string | undefined,
+        spellName: d.spell_name as string | undefined,
+        sourceActorId,
+        isAura,
+        aoeSizeFt,
+      });
+    }
+    if (evt.event_type === 'zone_removed' && d.zone_id != null) {
+      zones.delete(d.zone_id as number);
+    }
   }
 
-  return { creatures, positions, dead };
+  return { creatures, positions, dead, zones };
 }

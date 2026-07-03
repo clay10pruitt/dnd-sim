@@ -16,6 +16,8 @@ import {
   needsAttackAnimation,
   needsBriefPause,
   needsDeathSaveAnimation,
+  bundledZoneCreatedEventId,
+  revealUpToEventIdFor,
 } from './turnReplaySequence';
 
 function evt(
@@ -218,5 +220,35 @@ describe('death save replay animation', () => {
     expect(deathSaveLabelColor('success')).toBe('#86efac');
     expect(deathSaveLabelColor('failure')).toBe('#fca5a5');
     expect(deathSaveLabelColor('critical_failure')).toBe('#ef4444');
+  });
+});
+
+describe('bundledZoneCreatedEventId', () => {
+  it('returns zone_created immediately after spell_cast', () => {
+    const turnEvents = [
+      evt(10, 1, 5, 'spell_cast', { spell_kind: 'save' }),
+      evt(11, 1, 5, 'zone_created', { zone_id: 1 }),
+      evt(12, 1, 5, 'saving_throw', {}),
+    ];
+    expect(bundledZoneCreatedEventId(turnEvents, turnEvents[0])).toBe(11);
+  });
+
+  it('skips over saving_throw events between cast and zone', () => {
+    const turnEvents = [
+      evt(10, 1, 5, 'spell_cast'),
+      evt(11, 1, 5, 'saving_throw', {}),
+      evt(12, 1, 5, 'zone_created', { zone_id: 2 }),
+    ];
+    expect(bundledZoneCreatedEventId(turnEvents, turnEvents[0])).toBe(12);
+  });
+});
+
+describe('revealUpToEventIdFor', () => {
+  it('bundles zone_created when revealing spell_cast', () => {
+    const turnEvents = [
+      evt(10, 1, 5, 'spell_cast'),
+      evt(11, 1, 5, 'zone_created', { zone_id: 1 }),
+    ];
+    expect(revealUpToEventIdFor(turnEvents, turnEvents[0], -1)).toBe(11);
   });
 });

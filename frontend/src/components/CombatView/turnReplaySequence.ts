@@ -304,3 +304,35 @@ export function shouldApplyCurrentTurnEvent(
   }
   return evt.id <= revealedUpToEventId;
 }
+
+/**
+ * When revealing a spell_cast during turn replay, also reveal an immediately
+ * following zone_created so the persistent overlay stays visible through the
+ * cast animation (avoids gap after the temporary AoE flash).
+ */
+export function bundledZoneCreatedEventId(
+  turnEvents: CombatEvent[],
+  spellCastEvent: CombatEvent,
+): number | null {
+  if (spellCastEvent.event_type !== 'spell_cast') return null;
+  const castIdx = turnEvents.findIndex((e) => e.id === spellCastEvent.id);
+  if (castIdx < 0) return null;
+  for (let i = castIdx + 1; i < turnEvents.length; i++) {
+    const next = turnEvents[i];
+    if (next.event_type === 'zone_created') return next.id;
+    if (needsAttackAnimation(next) || isMovementPhaseEvent(next)) break;
+  }
+  return null;
+}
+
+/** Highest event id to reveal when processing evt during sequential replay. */
+export function revealUpToEventIdFor(
+  turnEvents: CombatEvent[],
+  evt: CombatEvent,
+  currentRevealedUpTo: number,
+): number {
+  let upTo = Math.max(currentRevealedUpTo, evt.id);
+  const zoneId = bundledZoneCreatedEventId(turnEvents, evt);
+  if (zoneId != null) upTo = Math.max(upTo, zoneId);
+  return upTo;
+}
