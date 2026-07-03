@@ -1,24 +1,6 @@
 import type { ReplayCreatureState } from './replayCreatureState';
+import { DeathSavePips } from './DeathSavePips';
 import { hpBarColor } from './replayCreatureStats';
-
-function DeathSavePips({
-  successes,
-  failures,
-}: {
-  successes: number;
-  failures: number;
-}) {
-  return (
-    <div className="flex gap-2 text-[9px] mt-0.5 font-mono">
-      <span className="text-emerald-400" title="Death save successes">
-        S {'●'.repeat(successes)}{'○'.repeat(Math.max(0, 3 - successes))}
-      </span>
-      <span className="text-rose-400" title="Death save failures">
-        F {'●'.repeat(failures)}{'○'.repeat(Math.max(0, 3 - failures))}
-      </span>
-    </div>
-  );
-}
 
 type Props = {
   placementId: number;

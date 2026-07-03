@@ -18,13 +18,19 @@ import {
   replayPositions,
 } from './replayCreatureState';
 import { CreatureCard } from './CreatureCard';
+import { deathSavePipLabels } from './DeathSavePips';
 import { resolvePreparedSpells } from './preparedSpells';
 import { InitiativeEntry } from './InitiativeEntry';
 import { getDisplayLevel } from '../../utils/displayLevel';
 import {
   buildCastVisualContext,
   type CastVisualContext,
+  type DeathSaveOverlay,
+  deathSaveLabelBold,
+  deathSaveLabelColor,
+  deathSaveOverlayFromEvent,
   filterVisibleLogEvents,
+  formatDeathSaveLabel,
   formatD20RollLabel,
   getTurnEvents,
   getTurnReplayEffectAction,
@@ -33,6 +39,7 @@ import {
   movementBlockEndIndex,
   needsAttackAnimation,
   needsBriefPause,
+  needsDeathSaveAnimation,
 } from './turnReplaySequence';
 
 const GUTTER = 20; // px reserved along the top and left for grid labels
@@ -137,6 +144,12 @@ type AnimPhase =
       damageAmount: number;
     }
   | { kind: 'pausing'; t: number }
+  | {
+      kind: 'death_save';
+      elapsedSec: number;
+      overlay: DeathSaveOverlay;
+      eventId?: number;
+    }
   | { kind: 'attacking'; t: number; overlay?: CombatOverlay; attackEventId?: number; castVisual?: CastVisualContext | null };
 
 type CombatOverlay = {
@@ -181,6 +194,7 @@ const TURN_OWNER_ACTIONS = new Set([
   'search',
   'grapple',
   'shove',
+  'death_save',
 ]);
 
 function resolveTurnOwnerId(
@@ -667,6 +681,9 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
   const creatureByPlacementIdRef = useRef(creatureByPlacementId);
   const creaturePlacementsRef = useRef(encounter.creature_placements);
 
+  const replayStateByPlacementRef = useRef(replayStateByPlacement);
+  const replayDeadIdsRef = useRef(replayDeadIds);
+
   useLayoutEffect(() => {
     markTurnReplaySettledRef.current = setTurnReplaySettled;
     runRef.current = run;
@@ -678,6 +695,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     replayProgressCreatureStatsRef.current = replayProgressCreatureStats;
     creatureByPlacementIdRef.current = creatureByPlacementId;
     creaturePlacementsRef.current = encounter.creature_placements;
+    replayStateByPlacementRef.current = replayStateByPlacement;
+    replayDeadIdsRef.current = replayDeadIds;
   }, [
     setTurnReplaySettled,
     run,
@@ -689,6 +708,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     replayProgressCreatureStats,
     creatureByPlacementId,
     encounter.creature_placements,
+    replayStateByPlacement,
+    replayDeadIds,
   ]);
 
   const runEventCount = run?.events?.length ?? 0;
@@ -1356,6 +1377,13 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           isDead = isPermaDead;
         }
 
+        const replayState = replayStateByPlacementRef.current.get(cid);
+        const isUnconscious =
+          !isDead &&
+          (replayState?.conditions.includes('unconscious') ?? false) &&
+          (hp.get(cid)?.current ?? 1) <= 0 &&
+          !replayState?.isStable;
+
         // Pixel centre — override for the actively moving creature
         let cx: number;
         let cy: number;
@@ -1385,7 +1413,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         }
 
         const r = cellSize / 2 - 3;
-        ctx.globalAlpha = isDead ? 0.3 : 1.0;
+        ctx.globalAlpha = isDead ? 0.3 : isUnconscious ? 0.55 : 1.0;
 
         // Gold glow ring for the active creature
         if (cid === activePlacementId && !isDead) {
@@ -1494,7 +1522,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const t = damageDrainFraction(phase.t);
           hpCurrent = Math.round(turnStartCurrent + activeOverlay.healing * t);
         }
-        if (hpBase && !isDead) {
+        if (hpBase && !isDead && !isUnconscious) {
           const ratio = Math.max(0, hpCurrent / hpMax);
           const barW = cellSize - 6;
           const barX = cx - barW / 2;
@@ -1523,6 +1551,27 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             ctx.textAlign = 'right';
             ctx.fillText(`AC: ${acVal}`, barX + barW, textY);
           }
+          ctx.restore();
+        } else if (isUnconscious && replayState) {
+          const pipFs = Math.max(11, Math.floor(cellSize * 0.24));
+          const lineGap = 3;
+          const pipsBlockH = pipFs * 2 + lineGap;
+          const flipAbove = gy >= mapData.height - 2;
+          const blockTop = flipAbove
+            ? cy - r - 3 - pipsBlockH
+            : cy + r + 3;
+          const { success, failure } = deathSavePipLabels(
+            replayState.deathSaveSuccesses,
+            replayState.deathSaveFailures,
+          );
+          ctx.save();
+          ctx.font = `bold ${pipFs}px monospace`;
+          ctx.textBaseline = 'top';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#34d399';
+          ctx.fillText(success, cx, blockTop);
+          ctx.fillStyle = '#fb7185';
+          ctx.fillText(failure, cx, blockTop + pipFs + lineGap);
           ctx.restore();
         }
 
@@ -1855,6 +1904,35 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         }
         drawQueuedFloatingLabels(ctx, initSpecs, currentSec);
       }
+
+      // ── Death save roll label above dying PC ──
+      if (phase.kind === 'death_save') {
+        const ov = phase.overlay;
+        const pos = positions.get(ov.actorId);
+        if (pos) {
+          const cx = GUTTER + pos[0] * cellSize + cellSize / 2;
+          const cy = GUTTER + pos[1] * cellSize + cellSize / 2;
+          const r = cellSize / 2 - 3;
+          const baseY = cy - r - 14;
+          drawQueuedFloatingLabels(
+            ctx,
+            [
+              {
+                anchorKey: labelAnchorKey(ov.actorId, cx, baseY),
+                cx,
+                baseY,
+                startSec: 0,
+                lingerSec: DEFAULT_LABEL_LINGER_SEC,
+                text: formatDeathSaveLabel(ov.roll, ov.outcome),
+                color: deathSaveLabelColor(ov.outcome),
+                fontSize: Math.max(10, cellSize * 0.22),
+                bold: deathSaveLabelBold(ov.outcome),
+              },
+            ],
+            phase.elapsedSec,
+          );
+        }
+      }
     };
     renderFrameRef.current = renderFrame;
 
@@ -1934,6 +2012,27 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             }
           };
           rafRef.current = requestAnimationFrame(lingerLoop);
+        }
+      };
+      rafRef.current = requestAnimationFrame(loop);
+    };
+
+    const runDeathSavePhase = (
+      startMs: number,
+      overlay: DeathSaveOverlay,
+      eventId: number | undefined,
+      onDone: () => void,
+    ) => {
+      attackOverlayStartMsRef.current = startMs;
+      const lingerEndMs = startMs + LABEL_LINGER_MS;
+      const loop = (now: number) => {
+        const elapsedSec = (now - startMs) / 1000;
+        renderFrame({ kind: 'death_save', elapsedSec, overlay, eventId });
+        if (now < lingerEndMs) {
+          rafRef.current = requestAnimationFrame(loop);
+        } else {
+          attackOverlayStartMsRef.current = null;
+          onDone();
         }
       };
       rafRef.current = requestAnimationFrame(loop);
@@ -2095,6 +2194,19 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       }
 
       revealEvent(evt);
+
+      if (needsDeathSaveAnimation(evt)) {
+        const overlay = deathSaveOverlayFromEvent(evt);
+        if (overlay) {
+          runDeathSavePhase(
+            performance.now(),
+            overlay,
+            evt.id,
+            () => processTurnFrom(index + 1),
+          );
+          return;
+        }
+      }
 
       if (needsAttackAnimation(evt)) {
         runAttackPhase(

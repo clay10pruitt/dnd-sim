@@ -79,7 +79,7 @@ class BaseAI(ABC):
         Subclasses override this for smarter priority (e.g. finish near-dead,
         focus fire, threat protection).
         """
-        enemies = state.living_enemies_of(actor)
+        enemies = state.attackable_enemies_of(actor)
         grid = state.grid
         return min(enemies, key=lambda e: (grid.distance(actor.position, e.position), e.current_hp))
 
@@ -99,7 +99,7 @@ class BaseAI(ABC):
           3. Keep current      — persisted target_id target is still alive
           4. Pick new          — current target dead/unset; delegate to _pick_target
         """
-        enemies = state.living_enemies_of(actor)
+        enemies = state.attackable_enemies_of(actor)
         if not enemies:
             return None
 
@@ -344,7 +344,7 @@ class BaseAI(ABC):
         survivability = self._compute_survivability(actor, allies_and_self)
         has_ranged = self._has_ranged_attack(actor)
         is_adjacent_to_target = grid.adjacent(actor.position, target.position)
-        enemies = state.living_enemies_of(actor)
+        enemies = state.attackable_enemies_of(actor)
 
         if has_ranged and not is_adjacent_to_target:
             # In-range candidates: reachable, within weapon range, not adjacent, has LOS

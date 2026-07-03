@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { CombatEvent } from '../../api/types';
 import {
   buildCastVisualContext,
+  deathSaveLabelColor,
+  deathSaveOverlayFromEvent,
   filterVisibleLogEvents,
+  formatDeathSaveLabel,
   formatD20RollLabel,
   getSaveEventsForCast,
   getTurnEvents,
@@ -12,6 +15,7 @@ import {
   movementBlockEndIndex,
   needsAttackAnimation,
   needsBriefPause,
+  needsDeathSaveAnimation,
 } from './turnReplaySequence';
 
 function evt(
@@ -187,5 +191,32 @@ describe('formatD20RollLabel', () => {
     expect(formatD20RollLabel(7, 19)).toBe('1d20 + 7 = 19');
     expect(formatD20RollLabel(-1, 14)).toBe('1d20 - 1 = 14');
     expect(formatD20RollLabel(0, 12)).toBe('1d20 + 0 = 12');
+  });
+});
+
+describe('death save replay animation', () => {
+  it('detects death_save events with rolls for animation', () => {
+    const saveEvt = {
+      ...evt(1, 2, 3, 'death_save', { roll: 14, outcome: 'success' }),
+      actor_id: 5,
+    } as CombatEvent;
+    expect(needsDeathSaveAnimation(saveEvt)).toBe(true);
+    expect(needsBriefPause(saveEvt)).toBe(false);
+    expect(deathSaveOverlayFromEvent(saveEvt)).toEqual({
+      actorId: 5,
+      roll: 14,
+      outcome: 'success',
+    });
+  });
+
+  it('formats labels and colors by outcome', () => {
+    expect(formatDeathSaveLabel(14, 'success')).toBe('Death Save 14 — SUCCESS');
+    expect(formatDeathSaveLabel(3, 'failure')).toBe('Death Save 3 — FAIL');
+    expect(formatDeathSaveLabel(20, 'critical_success')).toBe(
+      'Death Save 20 — CRITICAL SUCCESS',
+    );
+    expect(deathSaveLabelColor('success')).toBe('#86efac');
+    expect(deathSaveLabelColor('failure')).toBe('#fca5a5');
+    expect(deathSaveLabelColor('critical_failure')).toBe('#ef4444');
   });
 });

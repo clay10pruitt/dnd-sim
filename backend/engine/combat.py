@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from engine import conditions
-from engine.combat_damage import apply_hp_change, resolve_death_save
+from engine.combat_damage import apply_hp_change, is_making_death_saves, resolve_death_save
 from engine.combat_helpers import (
     _apply_unarmored_defense,
     init_creature_resources,
@@ -181,6 +181,10 @@ class CombatState:
             return [c for c in living if c.team != actor.team and c.id != actor.id]
         return [c for c in living if c.id != actor.id]
 
+    def attackable_enemies_of(self, actor: CreatureState) -> list[CreatureState]:
+        """Living enemies that can be chosen as attack/spell targets."""
+        return [c for c in self.living_enemies_of(actor) if not is_making_death_saves(c)]
+
     def living_allies_of(self, actor: CreatureState) -> list[CreatureState]:
         if not actor.team:
             return []
@@ -332,15 +336,16 @@ class CombatRunner:
                     if not still_grappled:
                         actor.conditions.remove("grappled")
 
+                # Death save at turn start (before ongoing AoE ticks add failures)
+                resolve_death_save(self, state, actor, round_num, turn_pos)
+                if actor.is_dead:
+                    continue
+
                 # Apply ongoing AoE effects at start of turn
                 self._tick_active_effects(run, state, actor, round_num, turn_pos)
                 if actor.is_dead:
                     continue
 
-                # Death save then skip unconscious / incapacitated turns
-                resolve_death_save(self, state, actor, round_num, turn_pos)
-                if actor.is_dead:
-                    continue
                 if not conditions.can_take_turn(actor):
                     self._log_event(
                         run, round_num, turn_pos, actor.id, actor.name,
@@ -768,7 +773,7 @@ class CombatRunner:
         if spell.target_type == "ally":
             return is_ally or is_self
         if spell.target_type == "enemy":
-            return is_enemy
+            return is_enemy and not is_making_death_saves(target)
         if spell.target_type == "any":
             return True
         return False

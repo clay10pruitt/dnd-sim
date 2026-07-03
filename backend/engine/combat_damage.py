@@ -9,6 +9,17 @@ if TYPE_CHECKING:
     from engine.combat import CombatRunner, CombatState, CreatureState
 
 
+def is_making_death_saves(creature: CreatureState) -> bool:
+    """True when a PC is unconscious at 0 HP and rolling death saves."""
+    return (
+        creature.creature_type == "pc"
+        and not creature.is_dead
+        and not creature.is_stable
+        and creature.current_hp <= 0
+        and "unconscious" in creature.conditions
+    )
+
+
 def apply_hp_change(
     runner: CombatRunner,
     state: CombatState,
@@ -107,6 +118,8 @@ def resolve_death_save(
     roll = runner.roller.roll(20)
     conditions_removed: list[str] = []
     outcome: str
+    failures_before = actor.death_save_failures
+    successes_before = actor.death_save_successes
 
     if roll == 20:
         outcome = "critical_success"
@@ -137,9 +150,13 @@ def resolve_death_save(
             {"victim_id": actor.id, "victim_name": actor.name},
         )
 
+    failures_added = actor.death_save_failures - failures_before
+    successes_added = actor.death_save_successes - successes_before
     desc = (
         f"{actor.name} death save: {roll} "
-        f"({outcome}; successes {actor.death_save_successes}/3, "
+        f"({outcome}; "
+        f"+{successes_added} success, +{failures_added} failure; "
+        f"successes {actor.death_save_successes}/3, "
         f"failures {actor.death_save_failures}/3)."
     )
     runner._log_event(
@@ -150,6 +167,8 @@ def resolve_death_save(
             "roll": roll,
             "successes": actor.death_save_successes,
             "failures": actor.death_save_failures,
+            "successes_added": successes_added,
+            "failures_added": failures_added,
             "outcome": outcome,
             "target_hp": actor.current_hp,
             "conditions_removed": conditions_removed,

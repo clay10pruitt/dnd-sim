@@ -227,7 +227,7 @@ class CunningAction(BonusAction):
             d20_roll = runner.roller.roll(20)
             stealth_roll = d20_roll + stealth_mod
             spotted_by = []
-            for enemy in state.living_enemies_of(actor):
+            for enemy in state.attackable_enemies_of(actor):
                 passive_perc = 10 + enemy.wis_mod
                 e_profs = getattr(enemy.raw, "skill_proficiencies", {}) or {}
                 if "perception" in e_profs:

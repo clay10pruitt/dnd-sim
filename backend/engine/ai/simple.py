@@ -27,7 +27,7 @@ class SimpleAI(BaseAI):
         from engine.actions.standard import SkipAction
         from engine.combat_helpers import _attack_viable, _extra_attack_count, _pick_twf_offhand
 
-        if not state.living_enemies_of(actor):
+        if not state.attackable_enemies_of(actor):
             return [SkipAction()]
 
         forced_flee = self._try_forced_flee(actor, state)
