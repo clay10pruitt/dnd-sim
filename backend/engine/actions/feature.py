@@ -147,7 +147,7 @@ class TurnUndeadAction(UseFeatureAction):
         ctx.log("use_feature", desc, {"feature": self.feature_name, "grants": "turn_undead"})
 
         dc = 8 + actor.raw.proficiency_bonus + actor.wis_mod
-        for enemy in state.attackable_enemies_of(actor):
+        for enemy in state.enemies_of(actor):
             subtype = getattr(enemy.raw, "creature_subtype", "") or ""
             if "undead" not in subtype.lower():
                 continue

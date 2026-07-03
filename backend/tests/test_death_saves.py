@@ -4,7 +4,12 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from engine.combat import CombatRunner, CombatState
-from engine.combat_damage import apply_hp_change, is_making_death_saves, resolve_death_save
+from engine.combat_damage import (
+    apply_damage,
+    apply_healing,
+    is_making_death_saves,
+    resolve_death_save,
+)
 from engine.grid import GridMap
 from tests.conftest import make_creature_state
 
@@ -50,18 +55,18 @@ class TestAttackableEnemies:
         dying_pc.conditions.append("unconscious")
         standing_pc = make_creature_state(3, team="heroes", creature_type="pc")
         state = _state(attacker, dying_pc, standing_pc)
-        assert dying_pc in state.living_enemies_of(attacker)
-        assert dying_pc not in state.attackable_enemies_of(attacker)
-        assert standing_pc in state.attackable_enemies_of(attacker)
+        assert dying_pc in state.enemies_of(attacker, include_downed=True)
+        assert dying_pc not in state.enemies_of(attacker)
+        assert standing_pc in state.enemies_of(attacker)
 
 
-class TestApplyHpChange:
+class TestApplyDamageAndHealing:
     def test_pc_drops_to_unconscious_not_dead(self):
         runner = _runner()
         actor = make_creature_state(1, team="monsters", creature_type="monster")
         pc = make_creature_state(2, team="heroes", max_hp=20, current_hp=10)
         state = _state(actor, pc)
-        details = apply_hp_change(runner, state, actor, pc, 10)
+        details = apply_damage(runner, state, actor, pc, 10)
         assert pc.current_hp == 0
         assert pc.is_dead is False
         assert "unconscious" in pc.conditions
@@ -73,7 +78,7 @@ class TestApplyHpChange:
         actor = make_creature_state(1, team="heroes")
         monster = make_creature_state(2, team="monsters", creature_type="monster", max_hp=10, current_hp=5)
         state = _state(actor, monster)
-        details = apply_hp_change(runner, state, actor, monster, 5)
+        details = apply_damage(runner, state, actor, monster, 5)
         assert monster.current_hp == 0
         assert monster.is_dead is True
         assert details["target_dead"] is True
@@ -84,7 +89,7 @@ class TestApplyHpChange:
         pc = make_creature_state(2, team="heroes", max_hp=20, current_hp=0)
         pc.conditions.extend(["unconscious", "prone"])
         state = _state(actor, pc)
-        apply_hp_change(runner, state, actor, pc, 5)
+        apply_damage(runner, state, actor, pc, 5)
         assert pc.death_save_failures == 1
         assert pc.is_dead is False
 
@@ -94,15 +99,26 @@ class TestApplyHpChange:
         pc = make_creature_state(2, team="heroes", max_hp=20, current_hp=0)
         pc.conditions.append("unconscious")
         state = _state(actor, pc)
-        apply_hp_change(runner, state, actor, pc, 5, is_crit=True)
+        apply_damage(runner, state, actor, pc, 5, is_crit=True)
         assert pc.death_save_failures == 2
+
+    def test_three_failures_from_damage_marks_dead(self):
+        runner = _runner()
+        actor = make_creature_state(1, team="monsters", creature_type="monster")
+        pc = make_creature_state(2, team="heroes", max_hp=20, current_hp=0)
+        pc.conditions.append("unconscious")
+        pc.death_save_failures = 2
+        state = _state(actor, pc)
+        details = apply_damage(runner, state, actor, pc, 5)
+        assert pc.is_dead is True
+        assert details["target_dead"] is True
 
     def test_healing_wakes_unconscious_pc(self):
         runner = _runner()
         pc = make_creature_state(1, team="heroes", max_hp=20, current_hp=0)
         pc.conditions.append("unconscious")
         state = _state(pc)
-        details = apply_hp_change(runner, state, None, pc, -5)
+        details = apply_healing(runner, state, None, pc, 5)
         assert pc.current_hp == 5
         assert "unconscious" not in pc.conditions
         assert "unconscious" in details.get("target_conditions_removed", [])
@@ -143,4 +159,8 @@ class TestResolveDeathSave:
         state = _state(pc)
         resolve_death_save(runner, state, pc, 1, 0)
         assert pc.is_dead is True
-        assert runner._log_event.call_args_list[-1].args[7]["outcome"] == "died"
+        logged = runner._log_event.call_args_list
+        # death_save event is emitted before the death event (cause before effect)
+        assert logged[-2].args[5] == "death_save"
+        assert logged[-2].args[7]["outcome"] == "died"
+        assert logged[-1].args[5] == "death"

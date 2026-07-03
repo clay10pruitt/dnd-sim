@@ -8,6 +8,9 @@ from engine import conditions
 if TYPE_CHECKING:
     from engine.combat import CombatRunner, CombatState, CreatureState
 
+DEATH_SAVE_SUCCESS_LIMIT = 3
+DEATH_SAVE_FAILURE_LIMIT = 3
+
 
 def is_making_death_saves(creature: CreatureState) -> bool:
     """True when a PC is unconscious at 0 HP and rolling death saves."""
@@ -20,7 +23,7 @@ def is_making_death_saves(creature: CreatureState) -> bool:
     )
 
 
-def apply_hp_change(
+def apply_damage(
     runner: CombatRunner,
     state: CombatState,
     actor: CreatureState | None,
@@ -30,43 +33,26 @@ def apply_hp_change(
     is_crit: bool = False,
 ) -> dict[str, Any]:
     """
-    Apply positive damage or negative healing to target.
+    Apply positive damage to target.
 
-    Returns detail fragments for combat events (target_hp, target_dead, conditions_*).
+    Returns detail fragments for combat events (target_hp, target_dead,
+    target_conditions_added, death_save_failures).
     """
     details: dict[str, Any] = {
         "target_hp": target.current_hp,
         "target_dead": target.is_dead,
     }
-
-    if amount < 0:
-        heal = -amount
-        removed = []
-        if target.current_hp == 0 and "unconscious" in target.conditions:
-            removed = conditions.wake_from_unconscious(target)
-        target.current_hp = min(target.max_hp, target.current_hp + heal)
-        if removed:
-            details["target_conditions_removed"] = removed
-        details["target_hp"] = target.current_hp
-        details["target_dead"] = target.is_dead
-        return details
-
     if amount <= 0:
         return details
 
     if actor is not None:
         state.threat.record_damage(actor.id, target.id, amount)
 
-    # Damage to unconscious PC at 0 HP → death save failures
-    if (
-        target.creature_type == "pc"
-        and target.current_hp == 0
-        and "unconscious" in target.conditions
-        and not target.is_dead
-    ):
+    # Damage to a downed PC translates into death-save failures.
+    if is_making_death_saves(target):
         target.death_save_failures += 2 if is_crit else 1
-        if target.death_save_failures >= 3:
-            _mark_dead(runner, state, actor, target, details)
+        if target.death_save_failures >= DEATH_SAVE_FAILURE_LIMIT:
+            _mark_dead(state, actor, target)
         details["target_hp"] = target.current_hp
         details["target_dead"] = target.is_dead
         details["death_save_failures"] = target.death_save_failures
@@ -76,26 +62,52 @@ def apply_hp_change(
 
     if target.current_hp == 0 and not target.is_dead:
         if target.creature_type == "pc":
-            added = conditions.apply_unconscious_on_zero(target)
-            details["target_conditions_added"] = added
-            details["target_dead"] = False
+            details["target_conditions_added"] = conditions.apply_unconscious_on_zero(target)
         else:
-            _mark_dead(runner, state, actor, target, details)
+            _mark_dead(state, actor, target)
 
     details["target_hp"] = target.current_hp
     details["target_dead"] = target.is_dead
     return details
 
 
-def _mark_dead(
+def apply_healing(
     runner: CombatRunner,
+    state: CombatState,
+    healer: CreatureState | None,
+    target: CreatureState,
+    amount: int,
+) -> dict[str, Any]:
+    """
+    Apply positive healing to target, waking an unconscious PC if healed above 0.
+
+    Returns detail fragments for combat events (target_hp, target_conditions_removed).
+    """
+    details: dict[str, Any] = {
+        "target_hp": target.current_hp,
+        "target_dead": target.is_dead,
+    }
+    if amount <= 0:
+        return details
+
+    if target.current_hp == 0 and "unconscious" in target.conditions:
+        removed = conditions.wake_from_unconscious(target)
+        if removed:
+            details["target_conditions_removed"] = removed
+
+    target.current_hp = min(target.max_hp, target.current_hp + amount)
+    details["target_hp"] = target.current_hp
+    details["target_dead"] = target.is_dead
+    return details
+
+
+def _mark_dead(
     state: CombatState,
     actor: CreatureState | None,
     target: CreatureState,
-    details: dict[str, Any],
 ) -> None:
+    """Single place that flips a creature to dead and records the kill."""
     target.is_dead = True
-    details["target_dead"] = True
     if actor is not None:
         state.threat.record_kill(actor.id, target.id, target.team, state.round_number)
 
@@ -135,20 +147,16 @@ def resolve_death_save(
         outcome = "failure"
         actor.death_save_failures += 1
 
-    if outcome != "critical_success" and actor.death_save_successes >= 3:
+    if outcome != "critical_success" and actor.death_save_successes >= DEATH_SAVE_SUCCESS_LIMIT:
         outcome = "stable"
         actor.is_stable = True
         conditions_removed = conditions.wake_from_unconscious(actor)
 
-    if actor.death_save_failures >= 3 and not actor.is_dead:
+    died = False
+    if actor.death_save_failures >= DEATH_SAVE_FAILURE_LIMIT and not actor.is_dead:
         outcome = "died"
-        actor.is_dead = True
-        runner._log_event(
-            runner.run, round_num, turn_pos, actor.id, actor.name,
-            "death",
-            f"{actor.name} has died.",
-            {"victim_id": actor.id, "victim_name": actor.name},
-        )
+        died = True
+        _mark_dead(state, None, actor)
 
     failures_added = actor.death_save_failures - failures_before
     successes_added = actor.death_save_successes - successes_before
@@ -174,3 +182,13 @@ def resolve_death_save(
             "conditions_removed": conditions_removed,
         },
     )
+
+    # Emit the death event only after the death_save event so replay never
+    # shows the effect (death) before its cause (the failed save).
+    if died:
+        runner._log_event(
+            runner.run, round_num, turn_pos, actor.id, actor.name,
+            "death",
+            f"{actor.name} has died.",
+            {"victim_id": actor.id, "victim_name": actor.name},
+        )

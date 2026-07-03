@@ -75,7 +75,7 @@ class TacticalAI(BaseAI):
         from engine.actions.standard import SkipAction
         from engine.combat_helpers import _attack_viable, _extra_attack_count, _pick_twf_offhand
 
-        enemies = state.attackable_enemies_of(actor)
+        enemies = state.enemies_of(actor)
         if not enemies:
             return [SkipAction()]
 
@@ -512,7 +512,7 @@ class TacticalAI(BaseAI):
         sp = state.spells.get(spell_id)
         if not sp or not sp.aoe_size_ft:
             return 0
-        enemies = state.attackable_enemies_of(actor)
+        enemies = state.enemies_of(actor)
         best = 0
         for anchor in enemies:
             placement = find_best_aoe_placement(state, actor, sp, [anchor], avoid_allies=True)
@@ -643,7 +643,7 @@ class TacticalAI(BaseAI):
         state: CombatState,
     ) -> CreatureState | None:
         """Pick the living enemy with the highest threat score this turn."""
-        enemies = state.attackable_enemies_of(actor)
+        enemies = state.enemies_of(actor)
         if not enemies:
             return None
         best = max(enemies, key=lambda e: compute_threat_score(actor, e, state))

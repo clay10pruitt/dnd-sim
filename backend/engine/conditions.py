@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
     from engine.combat import CombatState, CreatureState
@@ -43,6 +43,8 @@ class ConditionDef:
     auto_fail_saves: frozenset[str] = field(default_factory=frozenset)
     save_dis_abilities: frozenset[str] = field(default_factory=frozenset)
     forced_movement: ForcedMovement | None = None
+    # Self-imposed stances that lapse at the start of the creature's own turn.
+    clears_at_turn_start: bool = False
 
 
 def _prone_target_contributions(
@@ -80,11 +82,13 @@ _CONDITION_LIST: list[ConditionDef] = [
         name="dodging",
         attacks_against_dis=True,
         attacks_against_dis_label="Dodge",
+        clears_at_turn_start=True,
     ),
     ConditionDef(
         name="reckless_attacking",
         attacks_against_adv=True,
         attacks_against_adv_label="Reckless Attack",
+        clears_at_turn_start=True,
     ),
     ConditionDef(name="grappled", speed_multiplier=0.5),
     ConditionDef(name="turned", forced_movement="flee_source"),
@@ -122,14 +126,10 @@ _CONDITION_LIST: list[ConditionDef] = [
 CONDITION_DEFS: dict[str, ConditionDef] = {d.name: d for d in _CONDITION_LIST}
 
 
-def _defn_for(creature: CreatureState, condition: str) -> ConditionDef | None:
-    return CONDITION_DEFS.get(condition)
-
-
 def _iter_active_defs(creature: CreatureState) -> list[ConditionDef]:
     out: list[ConditionDef] = []
     for cond in creature.conditions:
-        defn = _defn_for(creature, cond)
+        defn = CONDITION_DEFS.get(cond)
         if defn is not None:
             out.append(defn)
     return out
@@ -277,27 +277,30 @@ def movement_allowed(
     return True
 
 
-def save_roll_modifiers(
-    creature: CreatureState,
-    ability: str,
-) -> tuple[int, int, list[str], list[str]]:
-    adv_labels: list[str] = []
-    dis_labels: list[str] = []
+class SaveModifiers(NamedTuple):
+    """Outcome of aggregating condition effects on a saving throw.
+
+    No current condition grants save *advantage*, so only auto-fail and
+    disadvantage are modelled. Add an advantage field here if that changes.
+    """
+
+    auto_fail: bool
+    disadvantage: bool
+    labels: tuple[str, ...]
+
+
+def save_roll_modifiers(creature: CreatureState, ability: str) -> SaveModifiers:
+    labels: list[str] = []
     for defn in _iter_active_defs(creature):
         if ability in defn.auto_fail_saves:
-            return 0, 1, [], [f"{_label_for_attacker(defn)} (auto-fail)"]
+            return SaveModifiers(True, True, (f"{_label_for_attacker(defn)} (auto-fail)",))
         if ability in defn.save_dis_abilities:
-            dis_labels.append(_label_for_attacker(defn))
-    adv_n = 1 if adv_labels else 0
-    dis_n = 1 if dis_labels else 0
-    return adv_n, dis_n, adv_labels, dis_labels
+            labels.append(_label_for_attacker(defn))
+    return SaveModifiers(False, bool(labels), tuple(labels))
 
 
 def save_is_auto_fail(creature: CreatureState, ability: str) -> bool:
-    for defn in _iter_active_defs(creature):
-        if ability in defn.auto_fail_saves:
-            return True
-    return False
+    return save_roll_modifiers(creature, ability).auto_fail
 
 
 def add_condition(
@@ -336,30 +339,43 @@ def remove_condition(creature: CreatureState, name: str) -> None:
 
 
 def apply_unconscious_on_zero(creature: CreatureState) -> list[str]:
-    """PC drops to 0 HP: unconscious, not dead. Returns conditions_added."""
-    added: list[str] = []
-    if creature.creature_type != "pc":
-        creature.is_dead = True
-        return added
+    """PC drops to 0 HP: unconscious + prone, not dead. Returns conditions added.
+
+    Monsters are marked dead by ``combat_damage._mark_dead``; this is PC-only.
+    """
     creature.current_hp = 0
     creature.is_dead = False
     creature.death_save_successes = 0
     creature.death_save_failures = 0
     creature.is_stable = False
+    added: list[str] = []
     if add_condition(creature, "unconscious"):
         added.append("unconscious")
-    if "prone" not in creature.conditions:
-        add_condition(creature, "prone")
+    if add_condition(creature, "prone"):
         added.append("prone")
     return added
 
 
+def clear_turn_start_conditions(creature: CreatureState) -> list[str]:
+    """Remove conditions flagged to lapse at the start of the creature's turn.
+
+    Note: any roll-modifier side effects (e.g. Dodge/Reckless advantage) are
+    expired separately via ``roll_modifiers.expire_roll_modifiers``.
+    """
+    cleared: list[str] = []
+    for cond in list(creature.conditions):
+        defn = CONDITION_DEFS.get(cond)
+        if defn is not None and defn.clears_at_turn_start:
+            remove_condition(creature, cond)
+            cleared.append(cond)
+    return cleared
+
+
 def wake_from_unconscious(creature: CreatureState) -> list[str]:
     removed: list[str] = []
-    for cond in ("unconscious",):
-        if cond in creature.conditions:
-            remove_condition(creature, cond)
-            removed.append(cond)
+    if "unconscious" in creature.conditions:
+        remove_condition(creature, "unconscious")
+        removed.append("unconscious")
     creature.death_save_successes = 0
     creature.death_save_failures = 0
     creature.is_stable = False

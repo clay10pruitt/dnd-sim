@@ -11,7 +11,7 @@ from abc import abstractmethod
 from dataclasses import dataclass, field
 
 from engine.actions.base import Action, ActionContext
-from engine.combat_damage import apply_hp_change
+from engine.combat_damage import apply_damage
 
 
 class BonusAction(Action):
@@ -125,7 +125,7 @@ class OffHandAttackAction(BonusAction):
             roll_count = dice_count * 2 if crit else dice_count
             rolls = runner.roller.roll_dice(roll_count, dice_sides)
             damage = max(1, sum(rolls) + damage_mod)
-            hp_details = apply_hp_change(runner, state, actor, target, damage, is_crit=crit)
+            hp_details = apply_damage(runner, state, actor, target, damage, is_crit=crit)
             note = "CRIT! " if crit else ""
             desc = (
                 f"{note}{actor.name} off-hand {weapon_name} hits {target.name} "
@@ -227,7 +227,7 @@ class CunningAction(BonusAction):
             d20_roll = runner.roller.roll(20)
             stealth_roll = d20_roll + stealth_mod
             spotted_by = []
-            for enemy in state.attackable_enemies_of(actor):
+            for enemy in state.enemies_of(actor):
                 passive_perc = 10 + enemy.wis_mod
                 e_profs = getattr(enemy.raw, "skill_proficiencies", {}) or {}
                 if "perception" in e_profs:
@@ -291,7 +291,7 @@ class MartialArtsAction(BonusAction):
             dc, ds = runner._parse_dice(damage_dice)
             rolls_ma = runner.roller.roll_dice(dc * 2 if crit_ma else dc, ds)
             dmg_ma = max(1, sum(rolls_ma) + damage_mod)
-            hp_details = apply_hp_change(runner, state, actor, target, dmg_ma, is_crit=crit_ma)
+            hp_details = apply_damage(runner, state, actor, target, dmg_ma, is_crit=crit_ma)
             desc = (
                 f"{actor.name} Martial Arts bonus unarmed strike hits {target.name} "
                 f"for {dmg_ma} {damage_type} damage "
@@ -358,7 +358,7 @@ class GenericBonusAction(BonusAction):
             if total >= target.ac or roll == 20:
                 hit = True
                 dmg = runner.roller.parse_and_roll(damage_dice)
-                hp_details = apply_hp_change(runner, state, actor, target, dmg)
+                hp_details = apply_damage(runner, state, actor, target, dmg)
                 desc = f"{actor.name} uses bonus action {ba_name} and hits {target.name} for {dmg} damage."
             else:
                 hp_details = {}

@@ -254,7 +254,7 @@ class HideAction(Action):
         stealth_roll = d20_roll + stealth_mod
 
         spotted_by = []
-        for enemy in state.attackable_enemies_of(actor):
+        for enemy in state.enemies_of(actor):
             passive_perc = 10 + enemy.wis_mod
             e_profs = getattr(enemy.raw, "skill_proficiencies", {}) or {}
             if "perception" in e_profs:
@@ -308,7 +308,7 @@ class SearchAction(Action):
         perc_roll = runner.roller.roll(20) + perc_mod
 
         found = []
-        for enemy in state.attackable_enemies_of(actor):
+        for enemy in state.enemies_of(actor):
             if "hidden" not in enemy.conditions:
                 continue
             passive_stealth = 10 + enemy.dex_mod

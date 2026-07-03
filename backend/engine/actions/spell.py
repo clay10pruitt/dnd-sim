@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from engine.actions.base import Action, ActionContext
-from engine.combat_damage import apply_hp_change
+from engine.combat_damage import apply_damage, apply_healing
 from engine.spell_targeting import (
     cells_for_spell,
     has_spell_los,
@@ -50,7 +50,7 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
         else:
             healing = runner.roller.parse_and_roll(healing_dice)
             before_hp = target_obj.current_hp
-            hp_details = apply_hp_change(runner, state, actor, target_obj, -healing)
+            hp_details = apply_healing(runner, state, actor, target_obj, healing)
             healed = target_obj.current_hp - before_hp
             desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
                     f"on {target_name}, restoring {healed} HP.")
@@ -59,7 +59,7 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
         desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
                 f"at {target_name} for {damage} damage.")
         if target_obj and not target_obj.is_dead:
-            hp_details = apply_hp_change(runner, state, actor, target_obj, damage)
+            hp_details = apply_damage(runner, state, actor, target_obj, damage)
             if hp_details.get("target_dead"):
                 desc += f" {target_name} is dead!"
     else:

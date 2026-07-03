@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from engine import conditions
 from engine.actions.base import Action, ActionContext
-from engine.combat_damage import apply_hp_change
+from engine.combat_damage import apply_damage
 from engine.combat_helpers import (
     _cell_label,
     _extra_attack_count,
@@ -205,7 +205,7 @@ class AttackAction(Action):
                 )
 
             damage = apply_damage_modifiers(target, damage, damage_type)
-            hp_details = apply_hp_change(
+            hp_details = apply_damage(
                 runner, state, actor, target, damage, is_crit=crit,
             )
             result = (

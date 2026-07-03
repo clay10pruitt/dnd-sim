@@ -56,7 +56,7 @@ class TestCombatStateTeams:
         ally = make_creature_state(2, team="heroes", position=(1, 0))
         foe = make_creature_state(3, team="monsters", position=(2, 0))
         state = CombatState(grid=grid, creatures=[hero, ally, foe])
-        enemies = state.living_enemies_of(hero)
+        enemies = state.enemies_of(hero)
         assert [e.id for e in enemies] == [3]
 
     def test_living_allies_excludes_self(self):
@@ -72,7 +72,7 @@ class TestCombatStateTeams:
         hero = make_creature_state(1, team="heroes", position=(0, 0))
         foe = make_creature_state(2, team="monsters", position=(1, 0), is_dead=True)
         state = CombatState(grid=grid, creatures=[hero, foe])
-        assert state.living_enemies_of(hero) == []
+        assert state.enemies_of(hero) == []
 
 
 class TestCombatEndTeams:

@@ -263,16 +263,18 @@ class TestStep2ConditionAPIs:
         actor = make_creature_state(1)
         actor.conditions.append("unconscious")
         assert save_is_auto_fail(actor, "strength") is True
-        _, dis_n, _, dis_labels = save_roll_modifiers(actor, "strength")
-        assert dis_n == 1
-        assert any("auto-fail" in label.lower() for label in dis_labels)
+        mods = save_roll_modifiers(actor, "strength")
+        assert mods.auto_fail is True
+        assert mods.disadvantage is True
+        assert any("auto-fail" in label.lower() for label in mods.labels)
 
     def test_restrained_dex_save_disadvantage(self):
         actor = make_creature_state(1)
         actor.conditions.append("restrained")
-        _, dis_n, _, dis_labels = save_roll_modifiers(actor, "dexterity")
-        assert dis_n == 1
-        assert "Restrained" in dis_labels
+        mods = save_roll_modifiers(actor, "dexterity")
+        assert mods.auto_fail is False
+        assert mods.disadvantage is True
+        assert "Restrained" in mods.labels
 
     def test_frightened_blocks_moving_closer(self):
         from engine.grid import GridMap
