@@ -583,7 +583,7 @@ class TestConcentration:
         assert "concentrating" in caster.conditions
         events = [c.args[0] for c in runner.db.add.call_args_list]
         spell_events = [e for e in events if e.event_type == "spell_cast"]
-        assert spell_events[0].details.get("conditions_added") == ["concentrating"]
+        assert spell_events[0].details.get("actor_conditions_added") == ["concentrating"]
 
     def test_break_concentration_clears_conditions(self):
         sp = _spell(id=10, name="Hold Person", concentration=True, duration_rounds=-1)
@@ -614,11 +614,11 @@ class TestConcentration:
             runner.run,
             round_num=1,
             turn_pos=0,
-            info={"target_id": 1, "target_name": "Wizard", "dc": 10, "roll": 5},
+            info={"subject_id": 1, "subject_name": "Wizard", "dc": 10, "roll": 5},
         )
         events = [c.args[0] for c in runner.db.add.call_args_list]
         conc = next(e for e in events if e.event_type == "concentration_break")
-        assert conc.details.get("conditions_removed") == ["concentrating"]
+        assert conc.details.get("actor_conditions_removed") == ["concentrating"]
 
     def test_concentration_break_logged_after_spell_cast(self):
         sp = _spell(

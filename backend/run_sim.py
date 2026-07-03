@@ -117,7 +117,7 @@ def run_encounter(
                     continue
 
             if ev.event_type == "death" and ev.details:
-                victim = ev.details.get("victim_name", "?")
+                victim = ev.details.get("subject_name", "?")
                 killer = ev.actor_name or "?"
                 kills[killer].append(victim)
 

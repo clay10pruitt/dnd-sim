@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from engine import conditions
+from engine import conditions, events
 from engine.actions.base import Action, ActionContext
 from engine.combat_damage import apply_damage
 from engine.combat_helpers import (
@@ -213,7 +213,7 @@ class AttackAction(Action):
                 f"for {damage} {damage_type} damage ({dmg_breakdown}) "
                 f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {effective_ac})."
             )
-            if hp_details.get("target_dead"):
+            if hp_details.get(events.SUBJECT_DEAD):
                 result += f" {target.name} is dead!"
 
             conc_pending = None
@@ -230,7 +230,7 @@ class AttackAction(Action):
             conc_pending = None
 
         attack_details: dict = {
-                "target_id": target.id,
+                "subject_id": target.id,
                 "attack_mode": attack_mode,
                 "attack_bonus": attack_bonus,
                 "roll": roll,
@@ -243,8 +243,8 @@ class AttackAction(Action):
                 "damage_dice": damage_dice,
                 "damage_rolls": damage_rolls_list,
                 "damage_modifier": damage_mod,
-                "target_hp": target.current_hp,
-                "target_dead": target.is_dead,
+                "subject_hp": target.current_hp,
+                "subject_dead": target.is_dead,
                 "roll_mode": roll_result.mode,
                 "roll_syntax": roll_result.syntax,
                 "d20_rolls": roll_result.d20_rolls,
@@ -273,7 +273,7 @@ class AttackAction(Action):
             ctx.log(
                 "death",
                 f"{target.name} has died.",
-                {"victim_id": target.id, "victim_name": target.name},
+                events.death_details(target),
             )
 
         actor.attacks_this_action += 1

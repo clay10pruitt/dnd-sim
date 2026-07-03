@@ -10,6 +10,7 @@ from __future__ import annotations
 from abc import abstractmethod
 from dataclasses import dataclass, field
 
+from engine import events
 from engine.actions.base import Action, ActionContext
 from engine.combat_damage import apply_damage
 
@@ -132,7 +133,7 @@ class OffHandAttackAction(BonusAction):
                 f"for {damage} {damage_type} damage "
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
-            if hp_details.get("target_dead"):
+            if hp_details.get(events.SUBJECT_DEAD):
                 desc += f" {target.name} is dead!"
         else:
             fumble_note = "FUMBLE! " if fumble else ""
@@ -142,10 +143,10 @@ class OffHandAttackAction(BonusAction):
             )
 
         off_hand_event: dict = {
-            "target_id": target.id, "roll": roll, "total": total,
+            "subject_id": target.id, "roll": roll, "total": total,
             "hit": hit, "crit": crit, "fumble": fumble,
             "damage": damage, "damage_type": damage_type,
-            "target_hp": target.current_hp, "target_dead": target.is_dead,
+            "subject_hp": target.current_hp, "subject_dead": target.is_dead,
         }
         if hit:
             off_hand_event.update(hp_details)
@@ -158,7 +159,7 @@ class OffHandAttackAction(BonusAction):
             runner._log_event(
                 run, round_num, turn_pos, actor.id, actor.name,
                 "death", f"{target.name} has died.",
-                {"victim_id": target.id, "victim_name": target.name},
+                events.death_details(target),
             )
 
 
@@ -297,7 +298,7 @@ class MartialArtsAction(BonusAction):
                 f"for {dmg_ma} {damage_type} damage "
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
-            if hp_details.get("target_dead"):
+            if hp_details.get(events.SUBJECT_DEAD):
                 desc += f" {target.name} is dead!"
         else:
             desc = (
@@ -307,7 +308,7 @@ class MartialArtsAction(BonusAction):
 
         ma_event: dict = {
             "bonus_action": "Martial Arts",
-            "target_id": self.target_id,
+            "subject_id": self.target_id,
             "roll": roll, "total": total, "hit": hit_ma,
         }
         if hit_ma:
@@ -320,7 +321,7 @@ class MartialArtsAction(BonusAction):
             runner._log_event(
                 run, round_num, turn_pos, actor.id, actor.name,
                 "death", f"{target.name} has died.",
-                {"victim_id": target.id, "victim_name": target.name},
+                events.death_details(target),
             )
 
 
@@ -367,10 +368,10 @@ class GenericBonusAction(BonusAction):
             hp_details = {}
             desc = f"{actor.name} uses bonus action: {ba_name}."
 
-        bonus_details: dict = {"bonus_action": ba_name, "target_id": self.target_id}
+        bonus_details: dict = {"bonus_action": ba_name, "subject_id": self.target_id}
         if hit and target:
             bonus_details.update(hp_details)
-            bonus_details["target_hp"] = target.current_hp
+            bonus_details["subject_hp"] = target.current_hp
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,
             "bonus_action", desc, bonus_details,
@@ -471,9 +472,9 @@ class LayOnHandsAction(BonusAction):
             f"{actor.name} uses Lay on Hands on {target.name}: +{spend} HP.",
             {
                 "bonus_action": "Lay on Hands",
-                "target_id": target.id,
+                "subject_id": target.id,
                 "heal": spend,
-                "target_hp": target.current_hp,
+                "subject_hp": target.current_hp,
                 "resource_delta": {"hp_pools": {"Lay on Hands": -spend}},
             },
         )
@@ -575,7 +576,7 @@ class HuntersMarkAction(BonusAction):
             f"{actor.name} casts Hunter's Mark on {target.name}.",
             {
                 "bonus_action": "Hunter's Mark",
-                "target_id": target.id,
-                "conditions_added": ["concentrating"],
+                "subject_id": target.id,
+                "actor_conditions_added": ["concentrating"],
             },
         )

@@ -212,7 +212,7 @@ function resolveTurnOwnerId(
 
   // Opportunity attacks are logged before the mover's move event on the same turn.
   const oa = onTurn.find((e) => e.event_type === 'opportunity_attack');
-  if (oa?.details?.target_id != null) return oa.details.target_id as number;
+  if (oa?.details?.subject_id != null) return oa.details.subject_id as number;
 
   return onTurn.find((e) => e.actor_id != null)?.actor_id ?? null;
 }
@@ -236,7 +236,7 @@ function overlayFromEvent(evt: CombatEvent): CombatOverlay {
   const moverFrom = evt.details?.mover_from as [number, number] | undefined;
   return {
     actorId: evt.actor_id!,
-    targetId: (evt.details?.target_id as number | undefined) ?? null,
+    targetId: (evt.details?.subject_id as number | undefined) ?? null,
     hit: evt.details?.hit === true,
     crit: (evt.details?.crit as boolean | undefined) ?? false,
     fumble: (evt.details?.fumble as boolean | undefined) ?? false,
@@ -248,7 +248,7 @@ function overlayFromEvent(evt: CombatEvent): CombatOverlay {
     total,
     damage: (evt.details?.damage as number | undefined) ?? 0,
     healing: (evt.details?.healing as number | undefined) ?? 0,
-    targetDead: (evt.details?.target_dead as boolean | undefined) ?? false,
+    targetDead: (evt.details?.subject_dead as boolean | undefined) ?? false,
     isSpell,
     isRanged:
       attackMode === 'ranged' ||
@@ -900,8 +900,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         if (evt.event_type === 'move' && evt.details?.to) {
           if (evt.actor_id) positions.set(evt.actor_id, evt.details.to as [number, number]);
         }
-        if (evt.event_type === 'death' && evt.details?.victim_id) {
-          dead.add(evt.details.victim_id as number);
+        if (evt.event_type === 'death' && evt.details?.subject_id) {
+          dead.add(evt.details.subject_id as number);
         }
         if (evt.event_type === 'zone_created' && evt.details?.zone_id != null) {
           activeZones.set(evt.details.zone_id as number, {
@@ -957,7 +957,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         e.round_number === displayRound &&
         e.turn_order === displayTurn &&
         e.event_type === 'opportunity_attack' &&
-        (activePlacementId == null || e.details?.target_id === activePlacementId),
+        (activePlacementId == null || e.details?.subject_id === activePlacementId),
     );
 
     // Full walk path for step-accurate OA timing; smooth trail path otherwise.
@@ -1769,7 +1769,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         if (isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length === 0) {
           for (const r of spellTargetResults) {
             if (r.save_roll == null || r.dc == null) continue;
-            const pos = positions.get(r.target_id);
+            const pos = positions.get(r.subject_id);
             if (!pos) continue;
             const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
             const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
@@ -1778,19 +1778,19 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             const outcome = r.saved ? 'SUCCESS' : 'FAIL';
             const rollLabel = `${abbr} ${r.save_roll} vs ${r.dc} — ${outcome}`;
             const labelColor = r.saved ? '#86efac' : '#fca5a5';
-            pushLabel(r.target_id, tCx, tCy, tokenR, 0, rollLabel, labelColor, Math.max(8, cellSize * 0.18), !r.saved);
+            pushLabel(r.subject_id, tCx, tCy, tokenR, 0, rollLabel, labelColor, Math.max(8, cellSize * 0.18), !r.saved);
           }
         }
 
         if (isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length === 0 && elapsedSec > damageStartSec) {
           for (const r of spellTargetResults) {
             if (!r.damage || r.damage <= 0) continue;
-            const pos = positions.get(r.target_id);
+            const pos = positions.get(r.subject_id);
             if (!pos) continue;
             const tCx = GUTTER + pos[0] * cellSize + cellSize / 2;
             const tCy = GUTTER + pos[1] * cellSize + cellSize / 2;
             const tokenR = cellSize / 2 - 3;
-            pushLabel(r.target_id, tCx, tCy, tokenR, damageStartSec, `-${r.damage}`, '#f87171', Math.max(11, cellSize * 0.26), true);
+            pushLabel(r.subject_id, tCx, tCy, tokenR, damageStartSec, `-${r.damage}`, '#f87171', Math.max(11, cellSize * 0.26), true);
           }
         }
 

@@ -183,13 +183,13 @@ export function getTurnReplaySkipAction(
 }
 
 export type SpellTargetResult = {
-  target_id: number;
+  subject_id: number;
   save_roll?: number;
   dc?: number;
   saved?: boolean;
   damage?: number;
   healing?: number;
-  target_dead?: boolean;
+  subject_dead?: boolean;
 };
 
 export type CastVisualContext = {
@@ -240,7 +240,7 @@ export function buildCastVisualContext(
       : labelLingerMs;
 
   const spellKind = (evt.details?.spell_kind as string | undefined) ?? '';
-  const combatTargetId = (evt.details?.target_id as number | undefined) ?? null;
+  const combatTargetId = (evt.details?.subject_id as number | undefined) ?? null;
   const saveRoll = (evt.details?.save_roll as number | undefined) ?? null;
   const saveDc = (evt.details?.dc as number | undefined) ?? null;
   const saveSucceeded = (evt.details?.saved as boolean | undefined) ?? false;
@@ -254,13 +254,13 @@ export function buildCastVisualContext(
     : combatTargetId != null && (saveRoll != null || combatDamage > 0 || combatHealing > 0)
       ? [
           {
-            target_id: combatTargetId,
+            subject_id: combatTargetId,
             save_roll: saveRoll ?? undefined,
             dc: saveDc ?? undefined,
             saved: saveSucceeded,
             damage: combatDamage || undefined,
             healing: combatHealing || undefined,
-            target_dead: (evt.details?.target_dead as boolean | undefined) ?? false,
+            subject_dead: (evt.details?.subject_dead as boolean | undefined) ?? false,
           },
         ]
       : [];

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine import conditions
+from engine import conditions, events
 
 if TYPE_CHECKING:
     from engine.combat import CombatRunner, CombatState, CreatureState
@@ -35,15 +35,11 @@ def apply_damage(
     """
     Apply positive damage to target.
 
-    Returns detail fragments for combat events (target_hp, target_dead,
-    target_conditions_added, death_save_failures).
+    Returns a subject-channel detail fragment (subject_id/subject_hp/
+    subject_dead/subject_conditions_added, plus death_save_failures).
     """
-    details: dict[str, Any] = {
-        "target_hp": target.current_hp,
-        "target_dead": target.is_dead,
-    }
     if amount <= 0:
-        return details
+        return events.subject_state(target.id, hp=target.current_hp, dead=target.is_dead)
 
     if actor is not None:
         state.threat.record_damage(actor.id, target.id, amount)
@@ -53,22 +49,25 @@ def apply_damage(
         target.death_save_failures += 2 if is_crit else 1
         if target.death_save_failures >= DEATH_SAVE_FAILURE_LIMIT:
             _mark_dead(state, actor, target)
-        details["target_hp"] = target.current_hp
-        details["target_dead"] = target.is_dead
+        details = events.subject_state(target.id, hp=target.current_hp, dead=target.is_dead)
         details["death_save_failures"] = target.death_save_failures
         return details
 
     target.current_hp = max(0, target.current_hp - amount)
 
+    conditions_added: list[str] | None = None
     if target.current_hp == 0 and not target.is_dead:
         if target.creature_type == "pc":
-            details["target_conditions_added"] = conditions.apply_unconscious_on_zero(target)
+            conditions_added = conditions.apply_unconscious_on_zero(target)
         else:
             _mark_dead(state, actor, target)
 
-    details["target_hp"] = target.current_hp
-    details["target_dead"] = target.is_dead
-    return details
+    return events.subject_state(
+        target.id,
+        hp=target.current_hp,
+        dead=target.is_dead,
+        conditions_added=conditions_added,
+    )
 
 
 def apply_healing(
@@ -81,24 +80,25 @@ def apply_healing(
     """
     Apply positive healing to target, waking an unconscious PC if healed above 0.
 
-    Returns detail fragments for combat events (target_hp, target_conditions_removed).
+    Returns a subject-channel detail fragment (subject_id/subject_hp/
+    subject_dead/subject_conditions_removed).
     """
-    details: dict[str, Any] = {
-        "target_hp": target.current_hp,
-        "target_dead": target.is_dead,
-    }
     if amount <= 0:
-        return details
+        return events.subject_state(target.id, hp=target.current_hp, dead=target.is_dead)
 
+    conditions_removed: list[str] | None = None
     if target.current_hp == 0 and "unconscious" in target.conditions:
         removed = conditions.wake_from_unconscious(target)
         if removed:
-            details["target_conditions_removed"] = removed
+            conditions_removed = removed
 
     target.current_hp = min(target.max_hp, target.current_hp + amount)
-    details["target_hp"] = target.current_hp
-    details["target_dead"] = target.is_dead
-    return details
+    return events.subject_state(
+        target.id,
+        hp=target.current_hp,
+        dead=target.is_dead,
+        conditions_removed=conditions_removed,
+    )
 
 
 def _mark_dead(
@@ -167,20 +167,22 @@ def resolve_death_save(
         f"successes {actor.death_save_successes}/3, "
         f"failures {actor.death_save_failures}/3)."
     )
+    ds_details = {
+        "roll": roll,
+        "successes": actor.death_save_successes,
+        "failures": actor.death_save_failures,
+        "successes_added": successes_added,
+        "failures_added": failures_added,
+        "outcome": outcome,
+        **events.subject_state(
+            actor.id, hp=actor.current_hp, conditions_removed=conditions_removed or None,
+        ),
+    }
     runner._log_event(
         runner.run, round_num, turn_pos, actor.id, actor.name,
         "death_save",
         desc,
-        {
-            "roll": roll,
-            "successes": actor.death_save_successes,
-            "failures": actor.death_save_failures,
-            "successes_added": successes_added,
-            "failures_added": failures_added,
-            "outcome": outcome,
-            "target_hp": actor.current_hp,
-            "conditions_removed": conditions_removed,
-        },
+        ds_details,
     )
 
     # Emit the death event only after the death_save event so replay never
@@ -190,5 +192,5 @@ def resolve_death_save(
             runner.run, round_num, turn_pos, actor.id, actor.name,
             "death",
             f"{actor.name} has died.",
-            {"victim_id": actor.id, "victim_name": actor.name},
+            events.death_details(actor),
         )
