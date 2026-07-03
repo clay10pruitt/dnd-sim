@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from engine.combat import CombatState
 from engine.conditions import (
     add_condition,
     attack_roll_contributions,
@@ -20,7 +21,6 @@ from engine.conditions import (
     save_is_auto_fail,
     save_roll_modifiers,
 )
-from engine.combat import CombatState
 from tests.conftest import make_creature_state
 
 
@@ -211,7 +211,6 @@ class TestConditionAttackRollIntegration:
 
     def test_oa_against_dodging_target_uses_disadvantage(self):
         from engine.combat import CombatRunner, CombatState
-        from engine.grid import GridMap
         from tests.conftest import make_creature_raw, make_creature_state
         from tests.test_action_economy import _open_grid
 

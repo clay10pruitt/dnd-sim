@@ -5,8 +5,9 @@ Step 1: attack-roll hooks. Step 2: turn-skip, movement, saves, charm.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable, Literal
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from engine.combat import CombatState, CreatureState

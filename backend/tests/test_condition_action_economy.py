@@ -7,7 +7,7 @@ from engine import conditions
 from engine.actions.standard import SkipAction
 from engine.combat import CombatRunner, CombatState
 from engine.grid import GridMap
-from tests.conftest import make_creature_raw, make_creature_state
+from tests.conftest import make_creature_state
 
 
 def _runner() -> CombatRunner:

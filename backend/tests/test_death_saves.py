@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from engine.combat import CombatRunner, CombatState
 from engine.combat_damage import apply_hp_change, resolve_death_save
 from engine.grid import GridMap

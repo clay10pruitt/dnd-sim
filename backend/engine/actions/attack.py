@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from engine import conditions
 from engine.actions.base import Action, ActionContext
+from engine.combat_damage import apply_hp_change
 from engine.combat_helpers import (
     _cell_label,
     _extra_attack_count,
@@ -10,8 +12,6 @@ from engine.combat_helpers import (
     apply_damage_modifiers,
 )
 from engine.dice import format_damage_breakdown
-from engine import conditions
-from engine.combat_damage import apply_hp_change
 from engine.roll_modifiers import (
     add_reckless_attack_modifiers,
     format_roll_note,
