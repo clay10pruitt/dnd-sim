@@ -1,6 +1,7 @@
 import type { Creature } from '../../api/types';
 import { formatPreparedSpell, type PreparedSpellDisplay } from './preparedSpells';
 import type { ReplayCreatureState, ResourceRow } from './replayCreatureState';
+import { DeathSavePips } from './DeathSavePips';
 import { hpBarColor } from './replayCreatureStats';
 
 const ABILITIES = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] as const;
@@ -120,7 +121,7 @@ export function CreatureCard({
       )}
 
       {conditions.length > 0 && (
-        <div>
+        <div className="mb-3">
           <div className="text-xs font-semibold text-gray-400 mb-1">Conditions</div>
           <div className="flex flex-wrap gap-1">
             {conditions.map((c) => (
@@ -130,6 +131,23 @@ export function CreatureCard({
             ))}
           </div>
         </div>
+      )}
+
+      {creature.creature_type === 'pc' &&
+        replayState.conditions.includes('unconscious') &&
+        replayState.hp.current <= 0 &&
+        !replayState.isStable && (
+          <div className="mb-3">
+            <div className="text-xs font-semibold text-gray-400 mb-1">Death Saves</div>
+            <DeathSavePips
+              successes={replayState.deathSaveSuccesses}
+              failures={replayState.deathSaveFailures}
+            />
+          </div>
+        )}
+
+      {replayState.isStable && replayState.hp.current <= 0 && (
+        <div className="mb-3 text-xs text-teal-400">Stable at 0 HP</div>
       )}
     </div>
   );

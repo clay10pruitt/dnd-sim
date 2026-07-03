@@ -21,6 +21,8 @@ from abc import ABC, abstractmethod
 from statistics import mean
 from typing import TYPE_CHECKING, Any
 
+from engine import conditions
+
 if TYPE_CHECKING:
     from engine.actions.base import Action
     from engine.combat import CombatState, CreatureState
@@ -77,7 +79,7 @@ class BaseAI(ABC):
         Subclasses override this for smarter priority (e.g. finish near-dead,
         focus fire, threat protection).
         """
-        enemies = state.living_enemies_of(actor)
+        enemies = state.enemies_of(actor)
         grid = state.grid
         return min(enemies, key=lambda e: (grid.distance(actor.position, e.position), e.current_hp))
 
@@ -97,7 +99,7 @@ class BaseAI(ABC):
           3. Keep current      — persisted target_id target is still alive
           4. Pick new          — current target dead/unset; delegate to _pick_target
         """
-        enemies = state.living_enemies_of(actor)
+        enemies = state.enemies_of(actor)
         if not enemies:
             return None
 
@@ -170,7 +172,7 @@ class BaseAI(ABC):
 
         prev = from_pos
         for step in path[1:]:
-            for enemy in state.living_enemies_of(actor):
+            for enemy in state.enemies_of(actor, include_downed=True):
                 if enemy.reaction_used or enemy.is_dead:
                     continue
                 if any(c in enemy.conditions for c in ["incapacitated", "paralyzed"]):
@@ -288,6 +290,11 @@ class BaseAI(ABC):
         grid = state.grid
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
+        reachable = {
+            cell: cost
+            for cell, cost in reachable.items()
+            if conditions.movement_allowed(actor, cell, state)
+        }
 
         if not reachable:
             return None
@@ -337,7 +344,7 @@ class BaseAI(ABC):
         survivability = self._compute_survivability(actor, allies_and_self)
         has_ranged = self._has_ranged_attack(actor)
         is_adjacent_to_target = grid.adjacent(actor.position, target.position)
-        enemies = state.living_enemies_of(actor)
+        enemies = state.enemies_of(actor)
 
         if has_ranged and not is_adjacent_to_target:
             # In-range candidates: reachable, within weapon range, not adjacent, has LOS
@@ -403,3 +410,57 @@ class BaseAI(ABC):
 
         from engine.actions.move import MoveAction
         return MoveAction(destination=dest, cost=cost)
+
+    def _try_flee(
+        self,
+        actor: CreatureState,
+        state: CombatState,
+        enemies: list[CreatureState],
+    ) -> list[Any] | None:
+        from engine.actions.move import MoveAction
+        from engine.actions.standard import DisengageAction
+
+        if not enemies:
+            return None
+        grid = state.grid
+        occupied = {c.position for c in state.all_living() if c.id != actor.id}
+        reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
+        reachable = {
+            cell: cost
+            for cell, cost in reachable.items()
+            if conditions.movement_allowed(actor, cell, state)
+        }
+        if not reachable:
+            return None
+        best = max(
+            reachable.keys(),
+            key=lambda c: min(grid.distance(c, e.position) for e in enemies),
+            default=None,
+        )
+        if best and best != actor.position:
+            actions: list[Any] = []
+            if self._movement_provokes_oa(actor, actor.position, best, state):
+                actions.append(DisengageAction())
+            actions.append(MoveAction(destination=best, cost=reachable[best]))
+            return actions
+        return None
+
+    def _try_forced_flee(
+        self,
+        actor: CreatureState,
+        state: CombatState,
+    ) -> list[Any] | None:
+        flee_sources: list[CreatureState] = []
+        for cond in actor.conditions:
+            defn = conditions.CONDITION_DEFS.get(cond)
+            if defn is None or defn.forced_movement != "flee_source":
+                continue
+            source_id = conditions.condition_source_id(actor, cond)
+            if source_id is None:
+                continue
+            source = state.get_by_id(source_id)
+            if source is not None and not source.is_dead:
+                flee_sources.append(source)
+        if not flee_sources:
+            return None
+        return self._try_flee(actor, state, flee_sources)

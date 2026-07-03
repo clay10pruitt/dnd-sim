@@ -15,13 +15,15 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from engine import conditions
+from engine.combat_damage import apply_damage, is_making_death_saves, resolve_death_save
 from engine.combat_helpers import (
     _apply_unarmored_defense,
     init_creature_resources,
 )
 from engine.dice import SeededRoller, format_damage_breakdown
 from engine.grid import GridMap
-from engine.roll_modifiers import RollModifierSource, expire_roll_modifiers
+from engine.roll_modifiers import RollModifierSource, expire_roll_modifiers, resolve_attack_roll
 from engine.spell_targeting import (
     AOE_DIRECTIONS,
     gather_aoe_creature_targets,
@@ -80,6 +82,9 @@ class CreatureState:
     bonus_action_used: bool = False
     reaction_used: bool = False
     is_dead: bool = False
+    is_stable: bool = False
+    death_save_successes: int = 0
+    death_save_failures: int = 0
     is_concentrating: bool = False
     concentrating_spell_id: int | None = None
     conditions: list[str] = field(default_factory=list)
@@ -170,11 +175,24 @@ class CombatState:
     def all_living(self) -> list[CreatureState]:
         return [c for c in self.creatures if not c.is_dead]
 
-    def living_enemies_of(self, actor: CreatureState) -> list[CreatureState]:
+    def enemies_of(
+        self, actor: CreatureState, *, include_downed: bool = False,
+    ) -> list[CreatureState]:
+        """Living enemies of ``actor``.
+
+        By default this excludes downed PCs (those making death saves), so it is
+        the safe "valid attack/spell target" set. Pass ``include_downed=True``
+        only for physical-reach checks (opportunity attacks) and combat-end
+        detection, where a dying-but-alive body still counts as a combatant.
+        """
         living = self.all_living()
         if actor.team:
-            return [c for c in living if c.team != actor.team and c.id != actor.id]
-        return [c for c in living if c.id != actor.id]
+            enemies = [c for c in living if c.team != actor.team and c.id != actor.id]
+        else:
+            enemies = [c for c in living if c.id != actor.id]
+        if include_downed:
+            return enemies
+        return [c for c in enemies if not is_making_death_saves(c)]
 
     def living_allies_of(self, actor: CreatureState) -> list[CreatureState]:
         if not actor.team:
@@ -286,50 +304,28 @@ class CombatRunner:
             for turn_pos, actor in enumerate(initiative_order):
                 if actor.is_dead:
                     continue
-                if not state.living_enemies_of(actor):
+                if not state.enemies_of(actor, include_downed=True):
                     break
 
-                # Reset per-turn resources
-                actor.movement_remaining = float(actor.speed)
-                actor.action_used = False
-                actor.bonus_action_used = False
-                actor.reaction_used = False          # reactions recover at start of your turn
-                actor.attacks_this_action = 0
-                actor.sneak_attack_used = False
-                actor.disengaged = False
-                actor.shield_ac_bonus = 0
-                actor.zone_damage_this_turn = set()
+                self._begin_turn(actor, state)
 
-                # Dodge / Reckless Attack roll-modifier expiry at turn start
-                expire_roll_modifiers(actor, "turn_start")
-                if "dodging" in actor.conditions:
-                    actor.conditions.remove("dodging")
-                if "reckless_attacking" in actor.conditions:
-                    actor.conditions.remove("reckless_attacking")
-
-                tick_transformations(actor)
-                if actor.current_hp <= 0:
-                    clear_transformations(actor)
-
-                # Auto-stand from prone: costs half speed
-                if "prone" in actor.conditions:
-                    actor.conditions.remove("prone")
-                    stand_cost = actor.speed // 2
-                    actor.movement_remaining = max(0.0, actor.movement_remaining - stand_cost)
-
-                # Release grapple if the grappler died
-                if "grappled" in actor.conditions:
-                    still_grappled = any(
-                        actor.id in g.grappling
-                        for g in state.all_living()
-                        if not g.is_dead
-                    )
-                    if not still_grappled:
-                        actor.conditions.remove("grappled")
+                # Death save at turn start (before ongoing AoE ticks add failures)
+                resolve_death_save(self, state, actor, round_num, turn_pos)
+                if actor.is_dead:
+                    continue
 
                 # Apply ongoing AoE effects at start of turn
                 self._tick_active_effects(run, state, actor, round_num, turn_pos)
                 if actor.is_dead:
+                    continue
+
+                if not conditions.can_take_turn(actor):
+                    self._log_event(
+                        run, round_num, turn_pos, actor.id, actor.name,
+                        "skip",
+                        f"{actor.name} cannot take actions.",
+                        {"reason": "condition"},
+                    )
                     continue
 
                 self._execute_turn(run, state, actor, round_num, turn_pos)
@@ -366,15 +362,68 @@ class CombatRunner:
     # Turn execution
     # ------------------------------------------------------------------
 
+    def _begin_turn(self, actor: CreatureState, state: CombatState) -> None:
+        """Reset per-turn resources and resolve start-of-turn condition upkeep."""
+        actor.movement_remaining = float(conditions.effective_speed(actor))
+        actor.action_used = False
+        actor.bonus_action_used = False
+        actor.reaction_used = False          # reactions recover at start of your turn
+        actor.attacks_this_action = 0
+        actor.sneak_attack_used = False
+        actor.disengaged = False
+        actor.shield_ac_bonus = 0
+        actor.zone_damage_this_turn = set()
+
+        # Self-imposed stances (Dodge, Reckless) lapse at the start of your turn;
+        # their roll-modifier side effects expire separately.
+        expire_roll_modifiers(actor, "turn_start")
+        conditions.clear_turn_start_conditions(actor)
+
+        tick_transformations(actor)
+        if actor.current_hp <= 0:
+            clear_transformations(actor)
+
+        # Auto-stand from prone: costs half speed
+        if "prone" in actor.conditions:
+            conditions.remove_condition(actor, "prone")
+            stand_cost = actor.speed // 2
+            actor.movement_remaining = max(0.0, actor.movement_remaining - stand_cost)
+
+        # Release grapple if no living grappler still holds this creature
+        if "grappled" in actor.conditions:
+            still_grappled = any(
+                actor.id in g.grappling
+                for g in state.all_living()
+                if not g.is_dead
+            )
+            if not still_grappled:
+                conditions.remove_condition(actor, "grappled")
+
     def _execute_turn(self, run, state, actor, round_num, turn_pos):
         from engine.actions.base import ActionContext
+        from engine.ai.simple import SimpleAI
 
         ctx = ActionContext(
             run=run, state=state, actor=actor,
             round_num=round_num, turn_pos=turn_pos, runner=self,
         )
-        for action in self._get_ai(run).decide_turn(actor, state):
-            action.execute(ctx)
+
+        original_team = None
+        ai = self._get_ai(run)
+        if conditions.is_dominated_puppet(actor):
+            controller_id = conditions.charm_controller_id(actor)
+            controller = state.get_by_id(controller_id) if controller_id else None
+            if controller and not controller.is_dead:
+                ai = SimpleAI()
+                original_team = actor.team
+                actor.team = controller.team
+
+        try:
+            for action in ai.decide_turn(actor, state):
+                action.execute(ctx)
+        finally:
+            if original_team is not None:
+                actor.team = original_team
 
     # ------------------------------------------------------------------
     # Opportunity attacks
@@ -394,10 +443,10 @@ class CombatRunner:
         if mover.disengaged:
             return
         grid = state.grid
-        for enemy in list(state.living_enemies_of(mover)):
+        for enemy in list(state.enemies_of(mover, include_downed=True)):
             if enemy.reaction_used or enemy.is_dead:
                 continue
-            if any(c in enemy.conditions for c in ["incapacitated", "paralyzed"]):
+            if not conditions.can_take_reactions(enemy):
                 continue
             was_adjacent = grid.adjacent(from_cell, enemy.position)
             will_be_adjacent = grid.adjacent(to_cell, enemy.position)
@@ -442,10 +491,11 @@ class CombatRunner:
         damage_mod = self._resolve_damage_modifier(attacker, attack_info)
         weapon_name = self._attack_name(attack_info)
 
-        roll = self.roller.roll(20)
-        total_attack = roll + attack_bonus
-        crit = roll == 20
+        roll_result = resolve_attack_roll(attacker, target, "melee", self.roller)
+        roll = roll_result.roll_kept
+        crit = roll == 20 or conditions.melee_auto_crit(target, "melee")
         fumble = roll == 1
+        total_attack = roll + attack_bonus
         hit = crit or (not fumble and total_attack >= target.ac)
 
         damage = 0
@@ -454,17 +504,14 @@ class CombatRunner:
             roll_count = dice_count * 2 if crit else dice_count
             rolls = self.roller.roll_dice(roll_count, dice_sides)
             damage = max(1, sum(rolls) + damage_mod)
-            target.current_hp = max(0, target.current_hp - damage)
-            if target.current_hp == 0:
-                target.is_dead = True
-            state.threat.record_damage(attacker.id, target.id, damage)
-            if target.is_dead:
-                state.threat.record_kill(attacker.id, target.id, target.team, round_num)
+            hp_details = apply_damage(
+                self, state, attacker, target, damage, is_crit=crit,
+            )
             note = "CRIT! " if crit else ""
             desc = (f"OPPORTUNITY ATTACK: {note}{attacker.name} hits {target.name} with {weapon_name} "
                     f"for {damage} {damage_type} damage "
                     f"(roll {roll}+{attack_bonus}={total_attack} vs AC {target.ac}).")
-            if target.is_dead:
+            if hp_details.get("target_dead"):
                 desc += f" {target.name} is dead!"
         else:
             fumble_note = "FUMBLE! " if fumble else ""
@@ -736,7 +783,7 @@ class CombatRunner:
         if spell.target_type == "ally":
             return is_ally or is_self
         if spell.target_type == "enemy":
-            return is_enemy
+            return is_enemy and not is_making_death_saves(target)
         if spell.target_type == "any":
             return True
         return False
@@ -1002,22 +1049,11 @@ class CombatRunner:
             result["attack_bonus"] = attack_bonus
             result["target_ac"] = target.ac
 
-            # Advantage/disadvantage on spell attack
-            adv = any(c in target.conditions for c in ["blinded", "paralyzed", "restrained"])
-            dis = "blinded" in actor.conditions
-
-            if adv and not dis:
-                _, _, roll = self.roller.roll_advantage()
-            elif dis and not adv:
-                _, _, roll = self.roller.roll_disadvantage()
-            else:
-                roll = self.roller.roll(20)
-
-            crit = roll == 20
+            mode = spell.attack_type or "ranged_spell"
+            roll_result = resolve_attack_roll(actor, target, mode, self.roller)
+            roll = roll_result.roll_kept
             fumble = roll == 1
-            # Auto-crit for paralyzed in melee
-            if "paralyzed" in target.conditions and spell.attack_type == "melee_spell":
-                crit = True
+            crit = roll == 20 or conditions.melee_auto_crit(target, mode)
 
             total = roll + attack_bonus
             hit = crit or (not fumble and total >= target.ac)
@@ -1138,18 +1174,14 @@ class CombatRunner:
     ) -> None:
         """Append spell conditions to target and register as active effects."""
         for cond in (spell.conditions or []):
-            if cond not in target.conditions:
-                target.conditions.append(cond)
+            if conditions.add_condition(
+                target, cond,
+                source_actor_id=actor.id,
+                spell_id=getattr(spell, "id", None),
+                duration_rounds=spell.duration_rounds,
+                concentration=spell.concentration,
+            ):
                 result["conditions_applied"].append(cond)
-                if spell.duration_rounds != 0:
-                    target.active_effects.append({
-                        "type": "condition",
-                        "condition": cond,
-                        "source_actor_id": actor.id,
-                        "spell_id": getattr(spell, "id", None),
-                        "duration_rounds": spell.duration_rounds,
-                        "concentration": spell.concentration,
-                    })
 
     def _handle_special_effects(
         self,
@@ -1198,13 +1230,10 @@ class CombatRunner:
         target: CreatureState,
         damage: int,
         damage_type: str,
-    ) -> None:
-        target.current_hp = max(0, target.current_hp - damage)
-        if target.current_hp == 0:
-            target.is_dead = True
-        state.threat.record_damage(actor.id, target.id, damage)
-        if target.is_dead:
-            state.threat.record_kill(actor.id, target.id, target.team, state.round_number)
+        *,
+        is_crit: bool = False,
+    ) -> dict[str, Any]:
+        return apply_damage(self, state, actor, target, damage, is_crit=is_crit)
 
     def _try_concentration_break(
         self,
@@ -1281,8 +1310,8 @@ class CombatRunner:
                 creature.active_effects.remove(e)
                 if e.get("type") == "condition":
                     cond = e.get("condition")
-                    if cond and cond in creature.conditions:
-                        creature.conditions.remove(cond)
+                    if cond:
+                        conditions.remove_condition(creature, cond)
 
         # Remove global AoE effects from this caster
         zones_to_remove = [
@@ -1678,13 +1707,20 @@ class CombatRunner:
         return actor.raw.proficiency_bonus + self._spellcasting_mod(actor)
 
     def _roll_save(self, target: CreatureState, ability: str) -> int:
-        roll = self.roller.roll(20)
+        mods = conditions.save_roll_modifiers(target, ability)
+        if mods.auto_fail:
+            return 0
+
+        if mods.disadvantage:
+            _, _, roll = self.roller.roll_disadvantage()
+        else:
+            roll = self.roller.roll(20)
+
         mod = target.modifier(ability)
         profs = getattr(target.raw, "saving_throw_proficiencies", None) or []
         if ability in profs:
             mod += target.raw.proficiency_bonus
 
-        # Bless / Bane adjustments on the saving creature
         for eff in target.active_effects:
             if eff.get("type") == "bless_die":
                 roll += self.roller.roll(eff.get("sides", 4))

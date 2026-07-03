@@ -8,7 +8,7 @@ Run from the backend/ directory with the venv active:
 Creates:
   - ~75 PHB 2024 Spells (levels 0-6, combat-meaningful)
   - 4 tiered parties (same heroes at levels 1, 5, 9, 13)
-  - Monster templates: Goblins, Pirates, Cultists, Mummy Lord
+  - Monster templates: Goblins, Pirates, Giant Crocodile, Cultists, Mummy Lord
   - 4 Maps (Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern)
   - 4 Encounters (Tier I–IV) with descriptions
 """
@@ -1379,7 +1379,7 @@ _ENCOUNTER_CONFIGS = [
         "encounter_name": "Tier II",
         "map_name": "Dungeon Corridors",
         "level": 5,
-        "description": "Tier II (levels 5–8). The party clashes with pirates and their captain in tight corridors.",
+        "description": "Tier II (levels 5–8). The party clashes with pirates, their captain, and a giant crocodile in tight corridors.",
         "scatter_seed": 201,
         "roster_builder": "pirates",
     },
@@ -1501,6 +1501,30 @@ def _build_monsters(spell_id) -> dict[str, Creature]:
         ],
         traits=[
             {"name": "Multiattack", "description": "The pirate captain makes three Rapier or Pistol attacks."},
+        ],
+    )
+
+    giant_crocodile = Creature(
+        creature_type="monster",
+        name="Giant Crocodile",
+        max_hp=85, ac=14, speed=30,
+        strength=21, dexterity=10, constitution=17,
+        intelligence=2, wisdom=12, charisma=7,
+        proficiency_bonus=3,
+        saving_throw_proficiencies=[],
+        skill_proficiencies={"stealth": "proficient"},
+        reactions=[], bonus_actions=[],
+        senses={}, languages=[],
+        challenge_rating="5", experience_points=1800,
+        creature_size="Large", creature_subtype="beast",
+        hit_dice="9d12+27",
+        actions=[
+            {"name": "Bite", "attack_bonus": 8, "damage_dice": "3d10+5", "damage_type": "piercing", "range": "5ft"},
+            {"name": "Tail", "attack_bonus": 8, "damage_dice": "2d8+5", "damage_type": "bludgeoning", "range": "10ft"},
+        ],
+        traits=[
+            {"name": "Hold Breath", "description": "The crocodile can hold its breath for 30 minutes."},
+            {"name": "Multiattack", "description": "The crocodile makes two attacks: one with its bite and one with its tail."},
         ],
     )
 
@@ -1629,6 +1653,7 @@ def _build_monsters(spell_id) -> dict[str, Creature]:
         "goblin_boss": goblin_boss,
         "pirate": pirate,
         "pirate_captain": pirate_captain,
+        "giant_crocodile": giant_crocodile,
         "cultist": cultist,
         "fiend_cultist": fiend_cultist,
         "cultist_hierophant": cultist_hierophant,
@@ -1646,6 +1671,7 @@ def _enemy_roster(builder: str, monsters: dict[str, Creature]) -> list[tuple[Cre
         return (
             [(monsters["pirate"], "monsters")] * 4
             + [(monsters["pirate_captain"], "monsters")]
+            + [(monsters["giant_crocodile"], "monsters")]
         )
     if builder == "cultists":
         return (

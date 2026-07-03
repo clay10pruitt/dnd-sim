@@ -56,6 +56,64 @@ export function needsAttackAnimation(evt: CombatEvent): boolean {
   return ATTACK_ANIM_TYPES.has(evt.event_type);
 }
 
+export type DeathSaveOverlay = {
+  actorId: number;
+  roll: number;
+  outcome: string;
+};
+
+export function needsDeathSaveAnimation(evt: CombatEvent): boolean {
+  return evt.event_type === 'death_save' && evt.details?.roll != null;
+}
+
+export function deathSaveOverlayFromEvent(evt: CombatEvent): DeathSaveOverlay | null {
+  if (!needsDeathSaveAnimation(evt) || evt.actor_id == null) return null;
+  return {
+    actorId: evt.actor_id,
+    roll: evt.details!.roll as number,
+    outcome: (evt.details?.outcome as string | undefined) ?? 'failure',
+  };
+}
+
+const DEATH_SAVE_OUTCOME_LABELS: Record<string, string> = {
+  critical_success: 'CRITICAL SUCCESS',
+  success: 'SUCCESS',
+  failure: 'FAIL',
+  critical_failure: 'CRITICAL FAIL',
+  stable: 'STABLE',
+  died: 'DIED',
+};
+
+export function formatDeathSaveLabel(roll: number, outcome: string): string {
+  const label = DEATH_SAVE_OUTCOME_LABELS[outcome] ?? outcome.toUpperCase();
+  return `Death Save ${roll} — ${label}`;
+}
+
+export function deathSaveLabelColor(outcome: string): string {
+  switch (outcome) {
+    case 'critical_success':
+      return '#fbbf24';
+    case 'success':
+      return '#86efac';
+    case 'stable':
+      return '#2dd4bf';
+    case 'critical_failure':
+    case 'died':
+      return '#ef4444';
+    case 'failure':
+    default:
+      return '#fca5a5';
+  }
+}
+
+export function deathSaveLabelBold(outcome: string): boolean {
+  return (
+    outcome === 'critical_success' ||
+    outcome === 'critical_failure' ||
+    outcome === 'died'
+  );
+}
+
 const INSTANT_LOG_TYPES = new Set([
   'turn_start',
   'death',
@@ -68,6 +126,7 @@ const INSTANT_LOG_TYPES = new Set([
 
 export function needsBriefPause(evt: CombatEvent): boolean {
   if (INSTANT_LOG_TYPES.has(evt.event_type)) return false;
+  if (needsDeathSaveAnimation(evt)) return false;
   if (needsAttackAnimation(evt)) return false;
   if (isMovementPhaseEvent(evt)) return false;
   return true;

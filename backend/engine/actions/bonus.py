@@ -11,6 +11,7 @@ from abc import abstractmethod
 from dataclasses import dataclass, field
 
 from engine.actions.base import Action, ActionContext
+from engine.combat_damage import apply_damage
 
 
 class BonusAction(Action):
@@ -124,19 +125,14 @@ class OffHandAttackAction(BonusAction):
             roll_count = dice_count * 2 if crit else dice_count
             rolls = runner.roller.roll_dice(roll_count, dice_sides)
             damage = max(1, sum(rolls) + damage_mod)
-            target.current_hp = max(0, target.current_hp - damage)
-            if target.current_hp == 0:
-                target.is_dead = True
-            state.threat.record_damage(actor.id, target.id, damage)
-            if target.is_dead:
-                state.threat.record_kill(actor.id, target.id, target.team, round_num)
+            hp_details = apply_damage(runner, state, actor, target, damage, is_crit=crit)
             note = "CRIT! " if crit else ""
             desc = (
                 f"{note}{actor.name} off-hand {weapon_name} hits {target.name} "
                 f"for {damage} {damage_type} damage "
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
-            if target.is_dead:
+            if hp_details.get("target_dead"):
                 desc += f" {target.name} is dead!"
         else:
             fumble_note = "FUMBLE! " if fumble else ""
@@ -145,15 +141,17 @@ class OffHandAttackAction(BonusAction):
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
 
+        off_hand_event: dict = {
+            "target_id": target.id, "roll": roll, "total": total,
+            "hit": hit, "crit": crit, "fumble": fumble,
+            "damage": damage, "damage_type": damage_type,
+            "target_hp": target.current_hp, "target_dead": target.is_dead,
+        }
+        if hit:
+            off_hand_event.update(hp_details)
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,
-            "off_hand_attack", desc,
-            {
-                "target_id": target.id, "roll": roll, "total": total,
-                "hit": hit, "crit": crit, "fumble": fumble,
-                "damage": damage, "damage_type": damage_type,
-                "target_hp": target.current_hp, "target_dead": target.is_dead,
-            },
+            "off_hand_attack", desc, off_hand_event,
         )
 
         if hit and target.is_dead:
@@ -229,7 +227,7 @@ class CunningAction(BonusAction):
             d20_roll = runner.roller.roll(20)
             stealth_roll = d20_roll + stealth_mod
             spotted_by = []
-            for enemy in state.living_enemies_of(actor):
+            for enemy in state.enemies_of(actor):
                 passive_perc = 10 + enemy.wis_mod
                 e_profs = getattr(enemy.raw, "skill_proficiencies", {}) or {}
                 if "perception" in e_profs:
@@ -293,18 +291,13 @@ class MartialArtsAction(BonusAction):
             dc, ds = runner._parse_dice(damage_dice)
             rolls_ma = runner.roller.roll_dice(dc * 2 if crit_ma else dc, ds)
             dmg_ma = max(1, sum(rolls_ma) + damage_mod)
-            target.current_hp = max(0, target.current_hp - dmg_ma)
-            if target.current_hp == 0:
-                target.is_dead = True
-            state.threat.record_damage(actor.id, target.id, dmg_ma)
-            if target.is_dead:
-                state.threat.record_kill(actor.id, target.id, target.team, round_num)
+            hp_details = apply_damage(runner, state, actor, target, dmg_ma, is_crit=crit_ma)
             desc = (
                 f"{actor.name} Martial Arts bonus unarmed strike hits {target.name} "
                 f"for {dmg_ma} {damage_type} damage "
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
-            if target.is_dead:
+            if hp_details.get("target_dead"):
                 desc += f" {target.name} is dead!"
         else:
             desc = (
@@ -312,14 +305,16 @@ class MartialArtsAction(BonusAction):
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
 
+        ma_event: dict = {
+            "bonus_action": "Martial Arts",
+            "target_id": self.target_id,
+            "roll": roll, "total": total, "hit": hit_ma,
+        }
+        if hit_ma:
+            ma_event.update(hp_details)
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,
-            "bonus_action", desc,
-            {
-                "bonus_action": "Martial Arts",
-                "target_id": self.target_id,
-                "roll": roll, "total": total, "hit": hit_ma,
-            },
+            "bonus_action", desc, ma_event,
         )
         if hit_ma and target.is_dead:
             runner._log_event(
@@ -363,20 +358,18 @@ class GenericBonusAction(BonusAction):
             if total >= target.ac or roll == 20:
                 hit = True
                 dmg = runner.roller.parse_and_roll(damage_dice)
-                target.current_hp = max(0, target.current_hp - dmg)
-                if target.current_hp == 0:
-                    target.is_dead = True
-                state.threat.record_damage(actor.id, target.id, dmg)
-                if target.is_dead:
-                    state.threat.record_kill(actor.id, target.id, target.team, round_num)
+                hp_details = apply_damage(runner, state, actor, target, dmg)
                 desc = f"{actor.name} uses bonus action {ba_name} and hits {target.name} for {dmg} damage."
             else:
+                hp_details = {}
                 desc = f"{actor.name} uses bonus action {ba_name} and misses {target.name}."
         else:
+            hp_details = {}
             desc = f"{actor.name} uses bonus action: {ba_name}."
 
         bonus_details: dict = {"bonus_action": ba_name, "target_id": self.target_id}
         if hit and target:
+            bonus_details.update(hp_details)
             bonus_details["target_hp"] = target.current_hp
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,

@@ -6,10 +6,12 @@ import {
   damageDrainFraction,
   isDeferredDeathVisible,
   replayCreatureStats,
+  replayDeadPlacementIds,
   shouldApplyReplayEvent,
   sumTurnDamageBeforeEvent,
   ATTACK_HIT_FRAME_T,
 } from './replayCreatureStats';
+import { replayCreatureState } from './replayCreatureState';
 
 function evt(
   id: number,
@@ -285,5 +287,73 @@ describe('damageDrainFraction', () => {
 
   it('reaches one at the end of the attack phase', () => {
     expect(damageDrainFraction(1)).toBe(1);
+  });
+});
+
+describe('replayDeadPlacementIds', () => {
+  it('only marks creatures with death events, not unconscious at 0 HP', () => {
+    const run = {
+      initial_state: {
+        creatures: [
+          { id: 1, current_hp: 20, max_hp: 20, ac: 15 },
+          { id: 2, current_hp: 0, max_hp: 20, ac: 15, conditions: ['unconscious'] },
+        ],
+      },
+      events: [
+        evt(10, 1, 0, 'attack', {
+          target_id: 2,
+          target_hp: 0,
+          target_dead: false,
+          target_conditions_added: ['unconscious'],
+        }),
+        evt(11, 1, 1, 'death_save', { successes: 0, failures: 1, outcome: 'failure', target_hp: 0 }, 2),
+      ],
+    } as unknown as CombatRun;
+    const dead = replayDeadPlacementIds(run, 1, 1);
+    expect(dead.has(2)).toBe(false);
+  });
+
+  it('includes placement after death event', () => {
+    const run = {
+      initial_state: { creatures: [{ id: 2, current_hp: 10, max_hp: 10, ac: 12 }] },
+      events: [evt(20, 1, 2, 'death', { victim_id: 2 })],
+    } as unknown as CombatRun;
+    expect(replayDeadPlacementIds(run, 1, 2).has(2)).toBe(true);
+  });
+});
+
+describe('death save replay', () => {
+  it('updates save counts and nat-20 HP from death_save events', () => {
+    const run = {
+      initial_state: {
+        creatures: [{ id: 5, current_hp: 0, max_hp: 30, ac: 16, conditions: ['unconscious'] }],
+      },
+      events: [
+        evt(1, 1, 0, 'death_save', {
+          successes: 0,
+          failures: 1,
+          outcome: 'failure',
+          target_hp: 0,
+        }, 5),
+        evt(2, 1, 1, 'death_save', {
+          successes: 1,
+          failures: 1,
+          outcome: 'critical_success',
+          target_hp: 1,
+          conditions_removed: ['unconscious'],
+        }, 5),
+      ],
+    } as unknown as CombatRun;
+
+    const afterFirst = replayCreatureState(run, 1, 0);
+    expect(afterFirst.get(5)?.deathSaveFailures).toBe(1);
+
+    const afterWake = replayCreatureState(run, 1, 1);
+    expect(afterWake.get(5)?.deathSaveSuccesses).toBe(1);
+    expect(afterWake.get(5)?.hp.current).toBe(1);
+    expect(afterWake.get(5)?.conditions).not.toContain('unconscious');
+
+    const stats = replayCreatureStats(run, 1, 1);
+    expect(stats.get(5)?.current).toBe(1);
   });
 });

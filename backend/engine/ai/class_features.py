@@ -190,7 +190,7 @@ def suggest_class_features(
                 if _has_transformation(actor, "Rage"):
                     continue
                 if mode == "tactical":
-                    enemies = state.living_enemies_of(actor)
+                    enemies = state.enemies_of(actor)
                     if any(state.grid.adjacent(actor.position, e.position) for e in enemies):
                         continue
                 act = feature_to_action(f, actor, state)
@@ -308,7 +308,7 @@ def _pick_inspiration_target(
         return None
     if mode == "tactical":
         for ally in allies:
-            for enemy in state.living_enemies_of(actor):
+            for enemy in state.enemies_of(actor):
                 if state.grid.adjacent(ally.position, enemy.position):
                     return ally
         return None
@@ -316,7 +316,7 @@ def _pick_inspiration_target(
 
 
 def _undead_enemies_near(actor: CreatureState, state: CombatState) -> bool:
-    for enemy in state.living_enemies_of(actor):
+    for enemy in state.enemies_of(actor):
         subtype = getattr(enemy.raw, "creature_subtype", "") or ""
         if "undead" in subtype.lower():
             if state.grid.distance(actor.position, enemy.position) <= 6:

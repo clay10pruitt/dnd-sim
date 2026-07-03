@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from engine import conditions
 from engine.actions.base import Action, ActionContext
 from engine.combat_helpers import _cell_label
 
@@ -24,6 +25,12 @@ class MoveAction(Action):
         turn_pos = ctx.turn_pos
 
         if cost > actor.movement_remaining:
+            return
+
+        if not conditions.movement_allowed(actor, dest, state):
+            return
+
+        if conditions.effective_speed(actor) <= 0 and dest != actor.position:
             return
 
         old_pos = actor.position

@@ -86,7 +86,7 @@ class CombatRun(Base):
 class CombatEvent(Base):
     """
     One entry in the turn-by-turn combat log.
-    event_type examples: "initiative", "move", "attack", "damage", "death",
+    event_type examples: "initiative", "move", "attack", "damage", "death", "death_save",
                          "spell_cast", "saving_throw", "zone_created", "zone_removed",
                          "bonus_action", "reaction", "condition",
                          "round_start", "combat_end"

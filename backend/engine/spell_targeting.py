@@ -292,7 +292,7 @@ def count_enemies_in_aoe(
     origin: tuple[int, int],
     direction: tuple[int, int] | None = None,
 ) -> int:
-    enemies = state.living_enemies_of(actor)
+    enemies = state.enemies_of(actor)
     enemy_ids = {e.id for e in enemies}
     targets = gather_aoe_creature_targets(state, actor, spell, origin, direction)
     return sum(1 for t in targets if t.id in enemy_ids)
@@ -311,7 +311,7 @@ def find_best_aoe_placement(
         return None
     caster_pos = caster_position or actor.position
     must_hit_ids = {c.id for c in must_hit}
-    enemies = state.living_enemies_of(actor)
+    enemies = state.enemies_of(actor)
     enemy_ids = {e.id for e in enemies}
 
     best: tuple[tuple[int, int], tuple[int, int]] | None = None

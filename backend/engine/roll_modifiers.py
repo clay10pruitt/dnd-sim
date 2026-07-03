@@ -6,6 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from engine import conditions
+
 if TYPE_CHECKING:
     from engine.combat import CreatureState
     from engine.dice import SeededRoller
@@ -34,11 +36,6 @@ class RollResult:
     roll_kept: int
     advantage_sources: list[str] = field(default_factory=list)
     disadvantage_sources: list[str] = field(default_factory=list)
-
-
-CONDITION_ATTACK_ROLL_DIS = frozenset({"blinded", "poisoned", "frightened", "prone"})
-CONDITION_ATTACK_ROLL_ADV = frozenset({"hidden"})
-CONDITION_ATTACKS_AGAINST_ADV = frozenset({"blinded", "paralyzed", "restrained"})
 
 
 def net_roll_mode(adv_count: int, dis_count: int) -> RollMode:
@@ -95,43 +92,13 @@ def _count_in_scope(
     return adv_n if kind == "advantage" else dis_n
 
 
-def _condition_sources(
-    attacker: CreatureState,
-    target: CreatureState,
-    attack_mode: str,
-) -> tuple[list[str], list[str]]:
-    """Dynamic condition-derived source labels (not stored in roll_modifiers)."""
-    adv_labels: list[str] = []
-    dis_labels: list[str] = []
-
-    for cond in CONDITION_ATTACK_ROLL_DIS:
-        if cond in attacker.conditions:
-            dis_labels.append(cond.title())
-    for cond in CONDITION_ATTACK_ROLL_ADV:
-        if cond in attacker.conditions:
-            adv_labels.append(cond.title())
-
-    for cond in CONDITION_ATTACKS_AGAINST_ADV:
-        if cond in target.conditions:
-            adv_labels.append(f"Target {cond.title()}")
-
-    if "prone" in target.conditions:
-        if attack_mode == "melee":
-            adv_labels.append("Target Prone")
-        elif attack_mode in ("ranged", "thrown"):
-            dis_labels.append("Target Prone (ranged)")
-
-    if "reckless_attacking" in target.conditions:
-        adv_labels.append("Reckless Attack")
-
-    if "dodging" in target.conditions:
-        dis_labels.append("Dodge")
-
+def _effect_attack_roll_contributions(target: CreatureState) -> list[str]:
+    """Spell effect labels that modify attacks against the target."""
+    labels: list[str] = []
     for eff in target.active_effects:
         if eff.get("type") == "grant_advantage_attacks_against":
-            adv_labels.append(eff.get("label", "Marked"))
-
-    return adv_labels, dis_labels
+            labels.append(eff.get("label", "Marked"))
+    return labels
 
 
 def count_attack_roll_modifiers(
@@ -149,7 +116,9 @@ def count_attack_roll_modifiers(
         + _count_in_scope(target.roll_modifiers, "attacks_against", "disadvantage", attack_mode)
     )
 
-    cond_adv, cond_dis = _condition_sources(attacker, target, attack_mode)
+    cond_adv, cond_dis = conditions.attack_roll_contributions(attacker, target, attack_mode)
+    effect_adv = _effect_attack_roll_contributions(target)
+    cond_adv = cond_adv + effect_adv
     cond_adv_n = 1 if cond_adv else 0
     cond_dis_n = 1 if cond_dis else 0
 
@@ -202,11 +171,7 @@ def resolve_attack_roll(
         d20_rolls = [kept]
         syntax = "1d20"
 
-    if "hidden" in attacker.conditions and mode != "disadvantage":
-        remove_roll_modifier(attacker, "condition:hidden")
-        expire_roll_modifiers(attacker, "on_first_attack")
-        if "hidden" in attacker.conditions:
-            attacker.conditions.remove("hidden")
+    conditions.reveal_attacker_on_attack(attacker, mode)
 
     return RollResult(
         mode=mode,
@@ -228,22 +193,12 @@ def format_roll_note(result: RollResult) -> str:
 
 
 def sync_condition_roll_modifiers(creature: CreatureState, condition: str, added: bool) -> None:
-    """Keep roll_modifiers in sync when conditions are appended/removed."""
-    mapping: dict[str, tuple[str, str, ModifierKind, ModifierScope, ExpireWhen]] = {
-        "dodging": ("condition:dodging", "Dodge", "disadvantage", "attacks_against", "turn_start"),
-        "reckless_attacking": (
-            "reckless_attack_against", "Reckless Attack", "advantage", "attacks_against", "turn_start",
-        ),
-    }
-    if condition not in mapping:
-        return
-    sid, label, kind, scope, expires = mapping[condition]
-    if added:
-        add_roll_modifier(creature, RollModifierSource(
-            id=sid, label=label, kind=kind, scope=scope, expires=expires,
-        ))
-    else:
-        remove_roll_modifier(creature, sid)
+    """Keep roll_modifiers in sync when conditions are appended/removed.
+
+    Attack-roll conditions are read from creature.conditions via engine.conditions;
+    this hook remains for future non-attack-roll modifier sync.
+    """
+    _ = creature, condition, added
 
 
 def add_reckless_attack_modifiers(creature: CreatureState) -> None:
@@ -256,4 +211,3 @@ def add_reckless_attack_modifiers(creature: CreatureState) -> None:
     ))
     if "reckless_attacking" not in creature.conditions:
         creature.conditions.append("reckless_attacking")
-    sync_condition_roll_modifiers(creature, "reckless_attacking", True)

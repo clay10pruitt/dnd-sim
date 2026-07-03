@@ -11,7 +11,7 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 - **AI — deferred tactical trade-offs** — future suboptimal-action AI
 - **Excluded class features** — resource-pool features not on the roadmap
 
-**Last action-economy / combat-view update:** PR #30 on branch `cursor/resource-actions-ui` (Jun 2026). Class feature AI, combat replay timing, creature card UX, spell slot replay, Class Roster Test expansion. See **Completed (reference)** and **Frontend replay** below.
+**Last action-economy / combat-view update:** Conditions registry step 2 on branch `cursor/conditions-step-2` (Jun 2026). Turn-skip, movement/save hooks, centralized HP-at-zero, PC death saves (backend + CombatView replay UI). Step 1: `cursor/conditions-attack-rolls` / PR #32.
 
 **Action class hierarchy refactor (in progress, Jun 2026):** `backend/engine/actions/` package — `Action` ABC + `ActionContext`, seven action modules (`move`, `attack`, `spell`, `bonus`, `feature`, `standard`). `_execute_turn` is now a clean dispatch-free loop; AI returns `list[Action]`. Tests updated: `test_action_economy.py` and `test_class_features.py` construct Action objects directly; `test_execute_turn.py` added (42 new integration tests). **1110 passed, 12 xfailed** on `cursor/action-class-hierarchy`.
 
@@ -28,7 +28,7 @@ Prioritized backlog synthesized from the initial product prompt, agent handoffs,
 | 2D grid maps (5 ft cells), objects, difficult terrain | Done |
 | Encounters: place creatures on maps | Done |
 | Run encounters with D&D 5E-style rounds and initiative | Done |
-| Creatures die at 0 HP | Done (simplified — no PC death saves yet) |
+| Creatures die at 0 HP | Done — monsters instant death; PCs unconscious + death saves |
 | Seeded RNG for reproducible runs | Done |
 | Browser GUI: create/save creatures, maps, encounters | Done |
 | Turn-by-turn combat log after run completes | Done |
@@ -77,7 +77,7 @@ These spells **cast and store** `active_effects`; only some types change rolls:
 
 ### Control / utility spells — conditions without full behavior
 
-Save-based control (Hold Person, Banishment, etc.) **apply conditions on failed save** and concentration tracking works, but **P2 conditions system** still means most conditions don't alter rolls beyond a hardcoded subset (blinded, paralyzed, prone, dodging, frightened, poisoned on attacks).
+Save-based control (Hold Person, Banishment, etc.) **apply conditions on failed save** and concentration tracking works. Attack-roll modifiers are registry-driven in `engine/conditions.py` (weapon, spell attack, and OA paths). Control gaps remain **turn/movement/puppet** behavior (Slow, Web, charmed puppet, forced flee), not roll frozensets.
 
 | Spell | Gap |
 |-------|-----|
@@ -218,7 +218,9 @@ Scaling: feature-owned on action/passive classes in [`backend/engine/features/`]
 
 ### Conditions with mechanical effect (partial)
 
-`prone`, `hidden`, `dodging`, `reckless_attacking`, `grappled`, `blinded`, `poisoned`, `frightened`, `paralyzed`, `incapacitated` affect attacks or OAs. Most other stored conditions (Slow, Web, charmed puppet, etc.) do **not** yet change action economy.
+`engine/conditions.py` registry (Jun 2026): **step 1** attack-roll adv/dis, melee auto-crit (`paralyzed`), hidden reveal — unified across weapon/spell/OA via `resolve_attack_roll`. **step 2** turn-skip (`stunned`, `incapacitated`, `paralyzed`, `unconscious`), movement (`grappled` half speed, `restrained`/Web zero speed, frightened no-closer), save modifiers + auto-fail, charm blocks + Dominate puppet (`SimpleAI` team override), `add_condition`/`remove_condition` writers.
+
+**Still incomplete:** Slow 1-action cap (attack **or** spell per turn); replay audit for zones/conditions timing on tokens; some spell-specific condition writers still raw `.append`.
 
 ### Frontend replay
 
@@ -232,8 +234,9 @@ Move + attack/save animations; **zoom** (50–200%, redraw-only via `cellSizeRef
 - [x] **Spirit Guardians log order** — `spell_cast` logged before `zone_created` for persistent AoE.
 - [x] **Initiative sidebar scroll** — capped at 45% height with own scrollbar (Class Roster Test scale).
 - [x] **Creature card on initiative hover** — resources/prepared spells on card only, not inline on initiative chips.
-- [x] **Prepared spells on PC card** — `spell_list` resolved via spell catalogue API.
-
+- [x] **Death save replay UI** — initiative + creature card save pips; unconscious vs dead (`death` event only); `death_save` log styling.
+- [ ] **Spirit Guardians zone overlay flicker** — map overlay appears when cast, then vanishes partway through the turn; reappears at next turn start. Persistent AoE zones should remain visible until `zone_removed` (or combat end).
+- [ ] **Concentration break log order** — `"Spirit Guardians fades away (concentration)"` (zone teardown) appears **before** `"Orin the Cleric's concentration is broken!"` (`concentration_break`). Cause/effect order should be reversed: concentration break first, then zone fade.
 - [ ] **Animation pipeline audit** — other state changes (zones, conditions on tokens) may still apply before their trigger anim; extend turn-start / deferred pattern as needed.
 
 ### Not implemented — resource-pool / subsystem actions
@@ -272,8 +275,8 @@ Quick wins.
 
 Recurring across every agent handoff.
 
-- [ ] **Death saving throws for PCs** — PCs die at 0 HP like monsters; 5E gives 3 save/fail rolls before dying/stabilizing
-- [ ] **Conditions system (full)** — subset works on attacks/OAs (prone, hidden, dodging, frightened, …); Slow/Web/charmed puppet/etc. still incomplete
+- [x] **Death saving throws for PCs** — `combat_damage.apply_hp_change`; turn-start `death_save` events; CombatView unconscious vs dead + save tracker
+- [x] **Conditions system (step 2)** — turn-skip, movement gates, save modifiers, charm puppet, centralized HP-at-zero. **Partial:** Slow 1-action cap deferred; full conditions replay audit still open
 - [x] **Opportunity attacks** — step-by-step `walk_path`; `reaction_used`; mid-movement CombatView animation
 - [ ] **Reactions (full)** — OA, Shield, Uncanny Dodge, Deflect Attack implemented; **not** Counterspell, Hellish Rebuke, monster reactions, Fire Shield, … (Feats/Fighting Styles e.g. Protection — out of scope)
 - [ ] **Legendary actions** — stored in monster data; not in engine
@@ -284,12 +287,13 @@ Recurring across every agent handoff.
 
 Incremental rules depth. **Spell architecture (PR #27) addressed many items below** — see **Spell system — current state**.
 
-- [ ] Control spells: **full** condition behavior (Hold Person applies `paralyzed`; paralyzed works on attacks — but frightened/poisoned/slow/etc. still incomplete)
+- [x] Control spells: **condition action economy** — Hold Person skip-turn, Web restrained speed 0, Dominate charmed puppet, frightened/turned movement (partial Slow cap deferred)
 - [x] **AoE spell resolution** — templates, LOS, persistent zones, saving throws (Fireball, Wall of Fire, Spirit Guardians, …)
 - [x] **Saving throw resolution for spells** — per-target saves, half damage, `saving_throw` events
 - [ ] Saving throw resolution for **monster actions** (`save_dc` on stat-block actions — e.g. Mummy Dreadful Glare)
 - [ ] Damage resist / immunity / vulnerability (fields exist; never applied)
 - [x] **Concentration tracking and breaks** — one spell per caster; CON save on damage; zone/condition cleanup
+- [ ] **Combat event logging architecture review** — event ordering is ad hoc (e.g. `zone_removed` before `concentration_break`, prior Spirit Guardians `spell_cast`/`zone_created` fix). Re-evaluate logging pipeline end-to-end (emit order, replay contract, UI scrub) with a high-tier model before more spell/zone work.
 - [ ] Ranged **max-range** enforcement for **weapon** attacks (spell range enforced via `within_spell_range`)
 - [ ] Flanking **attack advantage** (flanking affects movement only today)
 - [ ] Inspiration / exhaustion (stored; unused)
@@ -425,6 +429,8 @@ Target switching expansion is **done** via threat scoring (PR #11).
 - [x] **Damage roll breakdown in logs** — `format_damage_breakdown`; spell/attack descriptions include `(8d6=28)` style text
 - [x] **Spell save floating labels** — per-target `saving_throw` events; staggered above tokens (initiative-style)
 - [x] **Persistent AoE map overlay** — `zone_created`/`zone_removed` replay in CombatView
+- [ ] **Spirit Guardians zone overlay flicker** — overlay disappears mid-turn after cast, returns next turn; should stay visible (see Frontend replay)
+- [ ] **Concentration break log order** — zone fade message precedes `concentration_break` in combat log (see Frontend replay)
 - [x] **Queued floating combat labels** — stack above prior popups at same anchor; snap down when earlier expires (PR #28)
 - [x] **Combat zoom** — percentage steps 50–200%; zoom redraws canvas without restarting turn animations (PR #28)
 - [x] **Creature card docked beside map** — shrink-wrap map row; card adjacent to grid (not viewport edge)
@@ -495,6 +501,8 @@ Per initial prompt: containerization planned but deferred during prototyping.
 - **Action economy + combat AI/view (PR #28):** full action/bonus/reaction loop (Extra Attack, OA, Grapple/Shove/Hide, TWF, Shield, Uncanny Dodge, Sneak Attack, Channel Divinity, etc.); Tactical AI reach/OA/disengage fixes; point-origin AoE self-damage; OA mid-movement replay; reaction log ordering; CombatView zoom/HP/label queue. **1049 passed, 12 xfailed** at time of PR.
 - **Resource actions UI + class feature AI (PR #30, branch `cursor/resource-actions-ui`):** feature-owned scaling + `feature_limits` snapshot; `engine/ai/class_features.py` wired to Simple/Tactical AI; Action Surge between attack batches; Sneak Attack setup (Hide before attack); spell `resource_delta` for slot replay; Spirit Guardians log order; creature card (prepared spells, remaining charges, initiative hover); combat replay timing (deferred death, turn-start HP, post-move position, label linger); initiative sidebar scroll; Class Roster Test +4 pirate captains. Vitest replay-helper tests in `replayCreatureStats.test.ts`.
 - **Action class hierarchy refactor (branch `cursor/action-class-hierarchy`):** `backend/engine/actions/` package with `Action` ABC + `ActionContext`; `_execute_turn` is now a dispatch-free `for action in ai.decide_turn(): action.execute(ctx)` loop; all four AI files return `list[Action]`; `combat_helpers.py` extracted for shared utilities; 9 unused `_apply_*` wrappers removed from `combat.py`; `test_execute_turn.py` added with 42 new integration + round-trip tests. **1110 passed, 12 xfailed**.
+- **Conditions registry step 1 (branch `cursor/conditions-attack-rolls`, Jun 2026):** `backend/engine/conditions.py` — `ConditionDef` registry + `attack_roll_contributions` / `melee_auto_crit` / `reveal_attacker_on_attack`; `roll_modifiers.py` delegates condition attack-roll logic; spell attack rolls and OAs use `resolve_attack_roll` (spell attacks now respect full attack-roll conditions; OA no longer plain d20); `test_conditions.py` (unit + integration). **1229 passed, 12 xfailed**.
+- **Conditions registry step 2 (branch `cursor/conditions-step-2`, Jun 2026):** `combat_damage.py` centralized HP + death saves; `ConditionDef` turn/movement/save fields; combat loop skip-turn + `effective_speed`; `_roll_save` condition integration; charmed Dominate puppet; CombatView death-save replay UI (initiative/card pips, unconscious vs dead).
 
 ### UI polish (formerly in handoff backlog)
 

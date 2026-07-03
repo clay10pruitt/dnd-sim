@@ -14,6 +14,9 @@ export type ReplayCreatureState = {
   spellSlots: Record<string, { current: number; max: number }>;
   conditions: string[];
   inspiration?: { remaining: number; die: string };
+  deathSaveSuccesses: number;
+  deathSaveFailures: number;
+  isStable: boolean;
 };
 
 type InitialCreature = {
@@ -97,6 +100,7 @@ function replayResourceEvents(
 
     applyResourceDelta(st, evt.details?.resource_delta as Record<string, unknown> | undefined);
 
+    // Actor-side conditions (e.g. concentrating, dodging — applied to the actor)
     const added = evt.details?.conditions_added as string[] | undefined;
     if (added) {
       for (const c of added) {
@@ -108,8 +112,40 @@ function replayResourceEvents(
       st.conditions = st.conditions.filter((c) => !removed.includes(c));
     }
 
+    // Target-side conditions (e.g. unconscious from dropping to 0 HP — applied to the target)
+    const targetId = evt.details?.target_id as number | undefined;
+    if (targetId != null) {
+      const targetSt = states.get(targetId);
+      if (targetSt) {
+        const targetAdded = evt.details?.target_conditions_added as string[] | undefined;
+        if (targetAdded) {
+          for (const c of targetAdded) {
+            if (!targetSt.conditions.includes(c)) targetSt.conditions.push(c);
+          }
+        }
+        const targetRemoved = evt.details?.target_conditions_removed as string[] | undefined;
+        if (targetRemoved) {
+          targetSt.conditions = targetSt.conditions.filter((c) => !targetRemoved.includes(c));
+        }
+      }
+    }
+
     if (evt.details?.actor_hp != null && states.has(actorId)) {
       st.hp.current = evt.details.actor_hp as number;
+    }
+
+    if (evt.event_type === 'death_save' && evt.details) {
+      const d = evt.details;
+      if (d.successes != null) st.deathSaveSuccesses = d.successes as number;
+      if (d.failures != null) st.deathSaveFailures = d.failures as number;
+      const outcome = d.outcome as string | undefined;
+      if (outcome === 'stable') st.isStable = true;
+      if (outcome === 'critical_success' || outcome === 'stable') {
+        st.isStable = outcome === 'stable' || st.isStable;
+      }
+      if (d.target_hp != null) {
+        st.hp.current = d.target_hp as number;
+      }
     }
   }
 }
@@ -152,6 +188,9 @@ export function replayCreatureState(
       spellSlots: { ...(c.spell_slots ?? {}) },
       conditions: [...(c.conditions ?? [])],
       inspiration: c.inspiration_pool ? { ...c.inspiration_pool } : undefined,
+      deathSaveSuccesses: 0,
+      deathSaveFailures: 0,
+      isStable: false,
     });
   }
 

@@ -75,9 +75,13 @@ class TacticalAI(BaseAI):
         from engine.actions.standard import SkipAction
         from engine.combat_helpers import _attack_viable, _extra_attack_count, _pick_twf_offhand
 
-        enemies = state.living_enemies_of(actor)
+        enemies = state.enemies_of(actor)
         if not enemies:
             return [SkipAction()]
+
+        forced_flee = self._try_forced_flee(actor, state)
+        if forced_flee:
+            return forced_flee
 
         allies = state.living_allies_of(actor)
         allies_and_self = allies + [actor]
@@ -508,7 +512,7 @@ class TacticalAI(BaseAI):
         sp = state.spells.get(spell_id)
         if not sp or not sp.aoe_size_ft:
             return 0
-        enemies = state.living_enemies_of(actor)
+        enemies = state.enemies_of(actor)
         best = 0
         for anchor in enemies:
             placement = find_best_aoe_placement(state, actor, sp, [anchor], avoid_allies=True)
@@ -529,8 +533,14 @@ class TacticalAI(BaseAI):
             return None
 
         grid = state.grid
+        from engine import conditions
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
+        reachable = {
+            cell: cost
+            for cell, cost in reachable.items()
+            if conditions.movement_allowed(actor, cell, state)
+        }
 
         best_cell: tuple[int, int] | None = None
         best_score = -1
@@ -633,7 +643,7 @@ class TacticalAI(BaseAI):
         state: CombatState,
     ) -> CreatureState | None:
         """Pick the living enemy with the highest threat score this turn."""
-        enemies = state.living_enemies_of(actor)
+        enemies = state.enemies_of(actor)
         if not enemies:
             return None
         best = max(enemies, key=lambda e: compute_threat_score(actor, e, state))
@@ -655,8 +665,14 @@ class TacticalAI(BaseAI):
         if not allies:
             return []
         grid = state.grid
+        from engine import conditions
         occupied = {c.position for c in state.all_living() if c.id != actor.id}
         reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
+        reachable = {
+            cell: cost
+            for cell, cost in reachable.items()
+            if conditions.movement_allowed(actor, cell, state)
+        }
 
         engaging = [a for a in allies if grid.distance(a.position, target.position) <= _FLANK_RADIUS]
         if not engaging:
@@ -673,32 +689,5 @@ class TacticalAI(BaseAI):
         ]
 
     # ------------------------------------------------------------------
-    # Flee
+    # Flee (inherited from BaseAI; flanking helpers below)
     # ------------------------------------------------------------------
-
-    def _try_flee(
-        self,
-        actor: CreatureState,
-        state: CombatState,
-        enemies: list[CreatureState],
-    ) -> list[Any] | None:
-        from engine.actions.move import MoveAction
-        from engine.actions.standard import DisengageAction
-
-        grid = state.grid
-        occupied = {c.position for c in state.all_living() if c.id != actor.id}
-        reachable = grid.reachable_cells(actor.position, actor.movement_remaining, occupied=occupied)
-        if not reachable:
-            return None
-        best = max(
-            reachable.keys(),
-            key=lambda c: min(grid.distance(c, e.position) for e in enemies),
-            default=None,
-        )
-        if best and best != actor.position:
-            actions: list[Any] = []
-            if self._movement_provokes_oa(actor, actor.position, best, state):
-                actions.append(DisengageAction())
-            actions.append(MoveAction(destination=best, cost=reachable[best]))
-            return actions
-        return None

@@ -1,4 +1,5 @@
 import type { ReplayCreatureState } from './replayCreatureState';
+import { DeathSavePips } from './DeathSavePips';
 import { hpBarColor } from './replayCreatureStats';
 
 type Props = {
@@ -8,6 +9,8 @@ type Props = {
   displayLevel: number | null;
   isActive: boolean;
   isDead: boolean;
+  isUnconscious: boolean;
+  isStable: boolean;
   isFocused: boolean;
   replayState: ReplayCreatureState | undefined;
   onHover: (id: number | null) => void;
@@ -20,23 +23,28 @@ export function InitiativeEntry({
   displayLevel,
   isActive,
   isDead,
+  isUnconscious,
+  isStable,
   isFocused,
   replayState,
   onHover,
 }: Props) {
   const stats = replayState?.hp;
   const hpRatio = stats && stats.max > 0 ? stats.current / stats.max : 1;
+  const showDeathSaves = isUnconscious && !isStable && !isDead;
 
   return (
     <div
       className={`rounded px-2 py-1 transition-colors ${
         isDead
           ? 'opacity-30 line-through bg-gray-700'
-          : isActive
-            ? 'bg-amber-900/50 ring-2 ring-amber-400 font-semibold'
-            : isFocused
-              ? 'bg-gray-600 ring-1 ring-gray-500'
-              : 'bg-gray-700'
+          : isUnconscious
+            ? 'opacity-75 bg-amber-950/40 ring-1 ring-amber-700/50'
+            : isActive
+              ? 'bg-amber-900/50 ring-2 ring-amber-400 font-semibold'
+              : isFocused
+                ? 'bg-gray-600 ring-1 ring-gray-500'
+                : 'bg-gray-700'
       }`}
       onMouseEnter={() => onHover(placementId)}
       onMouseLeave={() => onHover(null)}
@@ -44,6 +52,9 @@ export function InitiativeEntry({
       <div className="flex justify-between text-xs gap-2">
         <span className="truncate">
           {name}
+          {isStable && !isDead && (
+            <span className="ml-1 text-[10px] text-teal-400 font-normal">Stable</span>
+          )}
           {displayLevel != null && (
             <span className="ml-1.5 text-gray-400 font-normal">Lv {displayLevel}</span>
           )}
@@ -65,6 +76,12 @@ export function InitiativeEntry({
           </span>
           <span className="text-[10px] text-gray-400 whitespace-nowrap">AC {stats.ac}</span>
         </div>
+      )}
+      {showDeathSaves && replayState && (
+        <DeathSavePips
+          successes={replayState.deathSaveSuccesses}
+          failures={replayState.deathSaveFailures}
+        />
       )}
     </div>
   );

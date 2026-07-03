@@ -43,6 +43,7 @@ _EVENT_PREFIX: dict[str, str] = {
     "hide":                 "  [H]",
     "search":               "  [?]",
     "skip":                 "  .",
+    "death_save":           "  DS",
     "combat_end":           "===",
 }
 
