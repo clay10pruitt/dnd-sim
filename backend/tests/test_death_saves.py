@@ -36,7 +36,7 @@ class TestApplyHpChange:
         assert pc.is_dead is False
         assert "unconscious" in pc.conditions
         assert details["target_dead"] is False
-        assert "unconscious" in details.get("conditions_added", [])
+        assert "unconscious" in details.get("target_conditions_added", [])
 
     def test_monster_drops_to_dead(self):
         runner = _runner()
@@ -75,7 +75,7 @@ class TestApplyHpChange:
         details = apply_hp_change(runner, state, None, pc, -5)
         assert pc.current_hp == 5
         assert "unconscious" not in pc.conditions
-        assert "unconscious" in details.get("conditions_removed", [])
+        assert "unconscious" in details.get("target_conditions_removed", [])
 
 
 class TestResolveDeathSave:

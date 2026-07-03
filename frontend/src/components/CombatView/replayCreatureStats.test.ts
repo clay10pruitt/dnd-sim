@@ -304,7 +304,7 @@ describe('replayDeadPlacementIds', () => {
           target_id: 2,
           target_hp: 0,
           target_dead: false,
-          conditions_added: ['unconscious'],
+          target_conditions_added: ['unconscious'],
         }),
         evt(11, 1, 1, 'death_save', { successes: 0, failures: 1, outcome: 'failure', target_hp: 0 }, 2),
       ],

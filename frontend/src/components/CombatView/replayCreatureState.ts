@@ -100,6 +100,7 @@ function replayResourceEvents(
 
     applyResourceDelta(st, evt.details?.resource_delta as Record<string, unknown> | undefined);
 
+    // Actor-side conditions (e.g. concentrating, dodging — applied to the actor)
     const added = evt.details?.conditions_added as string[] | undefined;
     if (added) {
       for (const c of added) {
@@ -109,6 +110,24 @@ function replayResourceEvents(
     const removed = evt.details?.conditions_removed as string[] | undefined;
     if (removed) {
       st.conditions = st.conditions.filter((c) => !removed.includes(c));
+    }
+
+    // Target-side conditions (e.g. unconscious from dropping to 0 HP — applied to the target)
+    const targetId = evt.details?.target_id as number | undefined;
+    if (targetId != null) {
+      const targetSt = states.get(targetId);
+      if (targetSt) {
+        const targetAdded = evt.details?.target_conditions_added as string[] | undefined;
+        if (targetAdded) {
+          for (const c of targetAdded) {
+            if (!targetSt.conditions.includes(c)) targetSt.conditions.push(c);
+          }
+        }
+        const targetRemoved = evt.details?.target_conditions_removed as string[] | undefined;
+        if (targetRemoved) {
+          targetSt.conditions = targetSt.conditions.filter((c) => !targetRemoved.includes(c));
+        }
+      }
     }
 
     if (evt.details?.actor_hp != null && states.has(actorId)) {

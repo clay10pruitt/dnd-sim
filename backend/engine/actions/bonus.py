@@ -141,15 +141,17 @@ class OffHandAttackAction(BonusAction):
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
 
+        off_hand_event: dict = {
+            "target_id": target.id, "roll": roll, "total": total,
+            "hit": hit, "crit": crit, "fumble": fumble,
+            "damage": damage, "damage_type": damage_type,
+            "target_hp": target.current_hp, "target_dead": target.is_dead,
+        }
+        if hit:
+            off_hand_event.update(hp_details)
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,
-            "off_hand_attack", desc,
-            {
-                "target_id": target.id, "roll": roll, "total": total,
-                "hit": hit, "crit": crit, "fumble": fumble,
-                "damage": damage, "damage_type": damage_type,
-                "target_hp": target.current_hp, "target_dead": target.is_dead,
-            },
+            "off_hand_attack", desc, off_hand_event,
         )
 
         if hit and target.is_dead:
@@ -303,14 +305,16 @@ class MartialArtsAction(BonusAction):
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
 
+        ma_event: dict = {
+            "bonus_action": "Martial Arts",
+            "target_id": self.target_id,
+            "roll": roll, "total": total, "hit": hit_ma,
+        }
+        if hit_ma:
+            ma_event.update(hp_details)
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,
-            "bonus_action", desc,
-            {
-                "bonus_action": "Martial Arts",
-                "target_id": self.target_id,
-                "roll": roll, "total": total, "hit": hit_ma,
-            },
+            "bonus_action", desc, ma_event,
         )
         if hit_ma and target.is_dead:
             runner._log_event(
@@ -354,15 +358,18 @@ class GenericBonusAction(BonusAction):
             if total >= target.ac or roll == 20:
                 hit = True
                 dmg = runner.roller.parse_and_roll(damage_dice)
-                apply_hp_change(runner, state, actor, target, dmg)
+                hp_details = apply_hp_change(runner, state, actor, target, dmg)
                 desc = f"{actor.name} uses bonus action {ba_name} and hits {target.name} for {dmg} damage."
             else:
+                hp_details = {}
                 desc = f"{actor.name} uses bonus action {ba_name} and misses {target.name}."
         else:
+            hp_details = {}
             desc = f"{actor.name} uses bonus action: {ba_name}."
 
         bonus_details: dict = {"bonus_action": ba_name, "target_id": self.target_id}
         if hit and target:
+            bonus_details.update(hp_details)
             bonus_details["target_hp"] = target.current_hp
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,

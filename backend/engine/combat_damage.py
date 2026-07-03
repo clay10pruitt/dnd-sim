@@ -35,7 +35,7 @@ def apply_hp_change(
             removed = conditions.wake_from_unconscious(target)
         target.current_hp = min(target.max_hp, target.current_hp + heal)
         if removed:
-            details["conditions_removed"] = removed
+            details["target_conditions_removed"] = removed
         details["target_hp"] = target.current_hp
         details["target_dead"] = target.is_dead
         return details
@@ -66,7 +66,7 @@ def apply_hp_change(
     if target.current_hp == 0 and not target.is_dead:
         if target.creature_type == "pc":
             added = conditions.apply_unconscious_on_zero(target)
-            details["conditions_added"] = added
+            details["target_conditions_added"] = added
             details["target_dead"] = False
         else:
             _mark_dead(runner, state, actor, target, details)

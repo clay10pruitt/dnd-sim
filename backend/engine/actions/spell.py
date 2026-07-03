@@ -42,6 +42,7 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
     damage_dice = spell_dict.get("damage_dice")
     healing_dice = spell_dict.get("healing_dice")
 
+    hp_details: dict = {}
     if healing_dice and target_obj and not target_obj.is_dead:
         if target_obj.current_hp >= target_obj.max_hp:
             desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
@@ -49,7 +50,7 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
         else:
             healing = runner.roller.parse_and_roll(healing_dice)
             before_hp = target_obj.current_hp
-            apply_hp_change(runner, state, actor, target_obj, -healing)
+            hp_details = apply_hp_change(runner, state, actor, target_obj, -healing)
             healed = target_obj.current_hp - before_hp
             desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
                     f"on {target_name}, restoring {healed} HP.")
@@ -70,6 +71,8 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
         "target_id": target_id,
         "aoe": action.get("aoe", False),
     }
+    if hp_details:
+        spell_details.update(hp_details)
     if target_obj and (damage_dice or healing_dice):
         spell_details["target_hp"] = target_obj.current_hp
     if spell_dict.get("concentration"):
