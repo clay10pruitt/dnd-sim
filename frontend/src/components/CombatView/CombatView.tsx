@@ -18,7 +18,7 @@ import {
   replayPositions,
 } from './replayCreatureState';
 import { CreatureCard } from './CreatureCard';
-import { deathSavePipLabels } from './DeathSavePips';
+import { deathSavePipLabels } from './deathSavePipLabels';
 import { resolvePreparedSpells } from './preparedSpells';
 import { InitiativeEntry } from './InitiativeEntry';
 import { getDisplayLevel } from '../../utils/displayLevel';
