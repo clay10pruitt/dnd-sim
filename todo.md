@@ -234,7 +234,10 @@ Move + attack/save animations; **zoom** (50–200%, redraw-only via `cellSizeRef
 - [x] **Spirit Guardians log order** — `spell_cast` logged before `zone_created` for persistent AoE.
 - [x] **Initiative sidebar scroll** — capped at 45% height with own scrollbar (Class Roster Test scale).
 - [x] **Creature card on initiative hover** — resources/prepared spells on card only, not inline on initiative chips.
-- [x] **Death save replay UI** — initiative + creature card save pips; unconscious vs dead (`death` event only); `death_save` log styling. — other state changes (zones, conditions on tokens) may still apply before their trigger anim; extend turn-start / deferred pattern as needed.
+- [x] **Death save replay UI** — initiative + creature card save pips; unconscious vs dead (`death` event only); `death_save` log styling.
+- [ ] **Spirit Guardians zone overlay flicker** — map overlay appears when cast, then vanishes partway through the turn; reappears at next turn start. Persistent AoE zones should remain visible until `zone_removed` (or combat end).
+- [ ] **Concentration break log order** — `"Spirit Guardians fades away (concentration)"` (zone teardown) appears **before** `"Orin the Cleric's concentration is broken!"` (`concentration_break`). Cause/effect order should be reversed: concentration break first, then zone fade.
+- [ ] **Animation pipeline audit** — other state changes (zones, conditions on tokens) may still apply before their trigger anim; extend turn-start / deferred pattern as needed.
 
 ### Not implemented — resource-pool / subsystem actions
 
@@ -290,6 +293,7 @@ Incremental rules depth. **Spell architecture (PR #27) addressed many items belo
 - [ ] Saving throw resolution for **monster actions** (`save_dc` on stat-block actions — e.g. Mummy Dreadful Glare)
 - [ ] Damage resist / immunity / vulnerability (fields exist; never applied)
 - [x] **Concentration tracking and breaks** — one spell per caster; CON save on damage; zone/condition cleanup
+- [ ] **Combat event logging architecture review** — event ordering is ad hoc (e.g. `zone_removed` before `concentration_break`, prior Spirit Guardians `spell_cast`/`zone_created` fix). Re-evaluate logging pipeline end-to-end (emit order, replay contract, UI scrub) with a high-tier model before more spell/zone work.
 - [ ] Ranged **max-range** enforcement for **weapon** attacks (spell range enforced via `within_spell_range`)
 - [ ] Flanking **attack advantage** (flanking affects movement only today)
 - [ ] Inspiration / exhaustion (stored; unused)
@@ -425,6 +429,8 @@ Target switching expansion is **done** via threat scoring (PR #11).
 - [x] **Damage roll breakdown in logs** — `format_damage_breakdown`; spell/attack descriptions include `(8d6=28)` style text
 - [x] **Spell save floating labels** — per-target `saving_throw` events; staggered above tokens (initiative-style)
 - [x] **Persistent AoE map overlay** — `zone_created`/`zone_removed` replay in CombatView
+- [ ] **Spirit Guardians zone overlay flicker** — overlay disappears mid-turn after cast, returns next turn; should stay visible (see Frontend replay)
+- [ ] **Concentration break log order** — zone fade message precedes `concentration_break` in combat log (see Frontend replay)
 - [x] **Queued floating combat labels** — stack above prior popups at same anchor; snap down when earlier expires (PR #28)
 - [x] **Combat zoom** — percentage steps 50–200%; zoom redraws canvas without restarting turn animations (PR #28)
 - [x] **Creature card docked beside map** — shrink-wrap map row; card adjacent to grid (not viewport edge)
