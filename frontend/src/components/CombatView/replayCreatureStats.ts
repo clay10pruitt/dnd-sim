@@ -1,7 +1,6 @@
 import type { CombatEvent, CombatRun } from '../../api/types';
 import {
   replayState,
-  shouldApplyReplayEvent,
   type CreatureStats,
   type ReplayOptions,
 } from './replayState';
