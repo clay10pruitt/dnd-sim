@@ -1,13 +1,11 @@
+import { formatDeathSavePipRow } from './deathSavePipLabels';
+
 type Props = {
   successes: number;
   failures: number;
   layout?: 'horizontal' | 'stacked';
   size?: 'sm' | 'md';
 };
-
-function pipRow(filled: number, empty: number): string {
-  return `${'●'.repeat(filled)}${'○'.repeat(Math.max(0, empty))}`;
-}
 
 export function DeathSavePips({
   successes,
@@ -22,10 +20,10 @@ export function DeathSavePips({
     return (
       <div className={`mt-1 flex flex-col ${gapClass} ${textClass} font-mono leading-none`}>
         <span className="text-emerald-400" title="Death save successes">
-          S {pipRow(successes, 3 - successes)}
+          S {formatDeathSavePipRow(successes, 3 - successes)}
         </span>
         <span className="text-rose-400" title="Death save failures">
-          F {pipRow(failures, 3 - failures)}
+          F {formatDeathSavePipRow(failures, 3 - failures)}
         </span>
       </div>
     );
@@ -34,22 +32,11 @@ export function DeathSavePips({
   return (
     <div className={`mt-1 flex gap-3 ${textClass} font-mono leading-none`}>
       <span className="text-emerald-400" title="Death save successes">
-        S {pipRow(successes, 3 - successes)}
+        S {formatDeathSavePipRow(successes, 3 - successes)}
       </span>
       <span className="text-rose-400" title="Death save failures">
-        F {pipRow(failures, 3 - failures)}
+        F {formatDeathSavePipRow(failures, 3 - failures)}
       </span>
     </div>
   );
-}
-
-/** Canvas label fragments for map tokens (success above failure). */
-export function deathSavePipLabels(successes: number, failures: number): {
-  success: string;
-  failure: string;
-} {
-  return {
-    success: `S ${pipRow(successes, 3 - successes)}`,
-    failure: `F ${pipRow(failures, 3 - failures)}`,
-  };
 }
