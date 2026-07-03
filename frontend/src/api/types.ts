@@ -149,6 +149,46 @@ export interface EncounterCreate {
 
 export type RunStatus = 'pending' | 'running' | 'complete';
 
+/**
+ * State-mutation fields on a combat event's `details`, following the backend
+ * two-channel convention (see backend/engine/events.py):
+ *   - `subject_*`: effects on the creature acted upon.
+ *   - `actor_*`:   self-effects on the event's `actor_id`.
+ * AoE spells carry one subject block per target inside `results`.
+ */
+export interface SubjectStateFields {
+  subject_id?: number;
+  subject_name?: string;
+  subject_hp?: number;
+  subject_dead?: boolean;
+  subject_conditions_added?: string[];
+  subject_conditions_removed?: string[];
+}
+
+export interface ActorStateFields {
+  actor_hp?: number;
+  actor_conditions_added?: string[];
+  actor_conditions_removed?: string[];
+  resource_delta?: Record<string, unknown>;
+}
+
+export interface SubjectResult extends SubjectStateFields {
+  damage?: number;
+  healing?: number;
+  hit?: boolean;
+  saved?: boolean;
+}
+
+export interface CombatEventDetails extends SubjectStateFields, ActorStateFields {
+  results?: SubjectResult[];
+  outcome?: string;
+  successes?: number;
+  failures?: number;
+  to?: [number, number];
+  /** Descriptor fields (roll, damage, spell metadata, …) are read ad hoc. */
+  [key: string]: unknown;
+}
+
 export interface CombatEvent {
   id: number;
   run_id: number;
@@ -159,7 +199,7 @@ export interface CombatEvent {
   actor_name?: string;
   event_type: string;
   description: string;
-  details?: Record<string, unknown>;
+  details?: CombatEventDetails;
 }
 
 export interface CombatRun {

@@ -59,17 +59,17 @@ describe('replayCreatureStats', () => {
     },
     events: [
       evt(10, 1, 5, 'attack', {
-        target_id: 13,
-        target_hp: 30,
+        subject_id: 13,
+        subject_hp: 30,
         hit: true,
         damage: 14,
       }),
       evt(11, 1, 5, 'attack', {
-        target_id: 13,
-        target_hp: 0,
+        subject_id: 13,
+        subject_hp: 0,
         hit: true,
         damage: 30,
-        target_dead: true,
+        subject_dead: true,
       }),
     ],
   } as unknown as CombatRun;
@@ -102,20 +102,20 @@ describe('replayCreatureStats', () => {
       },
       events: [
         evt(10, 1, 5, 'opportunity_attack', {
-          target_id: 13,
-          target_hp: 39,
+          subject_id: 13,
+          subject_hp: 39,
           hit: true,
           damage: 5,
         }, 20),
         evt(11, 1, 5, 'attack', {
-          target_id: 20,
-          target_hp: 20,
+          subject_id: 20,
+          subject_hp: 20,
           hit: true,
           damage: 10,
         }, 13),
         evt(12, 1, 5, 'attack', {
-          target_id: 20,
-          target_hp: 10,
+          subject_id: 20,
+          subject_hp: 10,
           hit: true,
           damage: 10,
         }, 13),
@@ -141,9 +141,9 @@ describe('replayCreatureStats', () => {
 describe('collectDeferredDeathIds', () => {
   it('collects victims from death events and killing attacks on the turn', () => {
     const events = [
-      evt(10, 1, 5, 'attack', { target_id: 13, target_dead: false, hit: true, damage: 14 }),
-      evt(11, 1, 5, 'attack', { target_id: 13, target_dead: true, hit: true, damage: 16 }),
-      evt(12, 1, 5, 'death', { victim_id: 13 }),
+      evt(10, 1, 5, 'attack', { subject_id: 13, subject_dead: false, hit: true, damage: 14 }),
+      evt(11, 1, 5, 'attack', { subject_id: 13, subject_dead: true, hit: true, damage: 16 }),
+      evt(12, 1, 5, 'death', { subject_id: 13 }),
     ];
     const ids = collectDeferredDeathIds(events, 1, 5);
     expect([...ids]).toEqual([13]);
@@ -156,14 +156,14 @@ describe('collectDeferredDeathEventIds', () => {
       evt(10, 1, 5, 'spell_cast', {
         spell_kind: 'save',
         results: [
-          { target_id: 20, target_dead: true },
-          { target_id: 21, target_dead: true },
+          { subject_id: 20, subject_dead: true },
+          { subject_id: 21, subject_dead: true },
         ],
       }),
-      evt(11, 1, 5, 'saving_throw', { target_dead: true, damage: 18, target_hp: 0 }, 20),
-      evt(12, 1, 5, 'saving_throw', { target_dead: true, damage: 22, target_hp: 0 }, 21),
-      evt(13, 1, 5, 'death', { victim_id: 20 }),
-      evt(14, 1, 5, 'death', { victim_id: 21 }),
+      evt(11, 1, 5, 'saving_throw', { subject_dead: true, damage: 18, subject_hp: 0 }, 20),
+      evt(12, 1, 5, 'saving_throw', { subject_dead: true, damage: 22, subject_hp: 0 }, 21),
+      evt(13, 1, 5, 'death', { subject_id: 20 }),
+      evt(14, 1, 5, 'death', { subject_id: 21 }),
     ];
     const byPlacement = collectDeferredDeathEventIds(events, 1, 5);
     expect(byPlacement.get(20)).toBe(11);
@@ -172,8 +172,8 @@ describe('collectDeferredDeathEventIds', () => {
 
   it('maps attack kills to the attack event id', () => {
     const events = [
-      evt(11, 1, 5, 'attack', { target_id: 13, target_dead: true, hit: true, damage: 16 }),
-      evt(12, 1, 5, 'death', { victim_id: 13 }),
+      evt(11, 1, 5, 'attack', { subject_id: 13, subject_dead: true, hit: true, damage: 16 }),
+      evt(12, 1, 5, 'death', { subject_id: 13 }),
     ];
     const byPlacement = collectDeferredDeathEventIds(events, 1, 5);
     expect(byPlacement.get(13)).toBe(11);
@@ -186,8 +186,8 @@ describe('isDeferredDeathVisible', () => {
 
   it('reveals death at the save hit frame during a multi-target spell cast', () => {
     const saveEvents = [
-      evt(11, 1, 5, 'saving_throw', { target_dead: true, damage: 18 }, 20),
-      evt(12, 1, 5, 'saving_throw', { target_dead: true, damage: 22 }, 21),
+      evt(11, 1, 5, 'saving_throw', { subject_dead: true, damage: 18 }, 20),
+      evt(12, 1, 5, 'saving_throw', { subject_dead: true, damage: 22 }, 21),
     ];
     const beforeHit = {
       turnReplaySettled: false,
@@ -248,9 +248,9 @@ describe('isDeferredDeathVisible', () => {
 describe('sumTurnDamageBeforeEvent', () => {
   it('sums earlier attack damage on the same target', () => {
     const events = [
-      evt(10, 1, 5, 'attack', { target_id: 13, hit: true, damage: 14 }),
-      evt(11, 1, 5, 'attack', { target_id: 13, hit: true, damage: 14 }),
-      evt(12, 1, 5, 'attack', { target_id: 13, hit: true, damage: 16 }),
+      evt(10, 1, 5, 'attack', { subject_id: 13, hit: true, damage: 14 }),
+      evt(11, 1, 5, 'attack', { subject_id: 13, hit: true, damage: 14 }),
+      evt(12, 1, 5, 'attack', { subject_id: 13, hit: true, damage: 16 }),
     ];
     expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 11)).toBe(14);
     expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 12)).toBe(28);
@@ -258,7 +258,7 @@ describe('sumTurnDamageBeforeEvent', () => {
 
   it('includes saving_throw damage before a later event', () => {
     const events = [
-      evt(10, 1, 5, 'spell_cast', { target_id: 13 }),
+      evt(10, 1, 5, 'spell_cast', { subject_id: 13 }),
       evt(11, 1, 5, 'saving_throw', { damage: 18 }, 13),
       evt(12, 1, 5, 'saving_throw', { damage: 9 }, 14),
     ];
@@ -268,9 +268,9 @@ describe('sumTurnDamageBeforeEvent', () => {
 
   it('counts OA damage only against the OA victim, not the attacker', () => {
     const events = [
-      evt(10, 1, 5, 'opportunity_attack', { target_id: 13, hit: true, damage: 5 }, 20),
-      evt(11, 1, 5, 'attack', { target_id: 20, hit: true, damage: 10 }, 13),
-      evt(12, 1, 5, 'attack', { target_id: 20, hit: true, damage: 10 }, 13),
+      evt(10, 1, 5, 'opportunity_attack', { subject_id: 13, hit: true, damage: 5 }, 20),
+      evt(11, 1, 5, 'attack', { subject_id: 20, hit: true, damage: 10 }, 13),
+      evt(12, 1, 5, 'attack', { subject_id: 20, hit: true, damage: 10 }, 13),
     ];
     expect(sumTurnDamageBeforeEvent(events, 1, 5, 13, 11)).toBe(5);
     expect(sumTurnDamageBeforeEvent(events, 1, 5, 20, 11)).toBe(0);
@@ -301,12 +301,18 @@ describe('replayDeadPlacementIds', () => {
       },
       events: [
         evt(10, 1, 0, 'attack', {
-          target_id: 2,
-          target_hp: 0,
-          target_dead: false,
-          target_conditions_added: ['unconscious'],
+          subject_id: 2,
+          subject_hp: 0,
+          subject_dead: false,
+          subject_conditions_added: ['unconscious'],
         }),
-        evt(11, 1, 1, 'death_save', { successes: 0, failures: 1, outcome: 'failure', target_hp: 0 }, 2),
+        evt(11, 1, 1, 'death_save', {
+          subject_id: 2,
+          successes: 0,
+          failures: 1,
+          outcome: 'failure',
+          subject_hp: 0,
+        }, 2),
       ],
     } as unknown as CombatRun;
     const dead = replayDeadPlacementIds(run, 1, 1);
@@ -316,7 +322,7 @@ describe('replayDeadPlacementIds', () => {
   it('includes placement after death event', () => {
     const run = {
       initial_state: { creatures: [{ id: 2, current_hp: 10, max_hp: 10, ac: 12 }] },
-      events: [evt(20, 1, 2, 'death', { victim_id: 2 })],
+      events: [evt(20, 1, 2, 'death', { subject_id: 2 })],
     } as unknown as CombatRun;
     expect(replayDeadPlacementIds(run, 1, 2).has(2)).toBe(true);
   });
@@ -330,17 +336,19 @@ describe('death save replay', () => {
       },
       events: [
         evt(1, 1, 0, 'death_save', {
+          subject_id: 5,
           successes: 0,
           failures: 1,
           outcome: 'failure',
-          target_hp: 0,
+          subject_hp: 0,
         }, 5),
         evt(2, 1, 1, 'death_save', {
+          subject_id: 5,
           successes: 1,
           failures: 1,
           outcome: 'critical_success',
-          target_hp: 1,
-          conditions_removed: ['unconscious'],
+          subject_hp: 1,
+          subject_conditions_removed: ['unconscious'],
         }, 5),
       ],
     } as unknown as CombatRun;

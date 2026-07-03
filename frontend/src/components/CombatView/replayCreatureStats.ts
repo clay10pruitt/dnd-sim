@@ -1,131 +1,15 @@
 import type { CombatEvent, CombatRun } from '../../api/types';
+import {
+  replayState,
+  shouldApplyReplayEvent,
+  type CreatureStats,
+  type ReplayOptions,
+} from './replayState';
 
-export type CreatureStats = {
-  current: number;
-  max: number;
-  ac: number;
-};
+export type { CreatureStats, ReplayOptions } from './replayState';
+export { shouldApplyReplayEvent } from './replayState';
 
-export type ReplayOptions = {
-  /** When false, omit events on the current turn (turn-start snapshot). Default true. */
-  includeCurrentTurn?: boolean;
-  /** During sequential replay, apply only current-turn events with id <= this value. */
-  currentTurnUpToEventId?: number;
-};
-
-/** Whether a replay event should be applied at the given scrub position. */
-export function shouldApplyReplayEvent(
-  evt: CombatEvent,
-  displayRound: number,
-  displayTurn: number | null,
-  includeCurrentTurn = true,
-  currentTurnUpToEventId?: number,
-): boolean {
-  if (displayRound !== -1) {
-    if (evt.round_number === -1) return false;
-    if (evt.round_number > displayRound) return false;
-    if (
-      evt.round_number === displayRound &&
-      evt.turn_order != null &&
-      displayTurn != null
-    ) {
-      if (evt.turn_order > displayTurn) return false;
-      if (evt.turn_order === displayTurn) {
-        if (currentTurnUpToEventId != null) {
-          if (evt.id > currentTurnUpToEventId) return false;
-        } else if (!includeCurrentTurn) {
-          return false;
-        }
-      }
-    }
-  }
-  return true;
-}
-
-function applyTargetHp(
-  stats: Map<number, CreatureStats>,
-  targetId: number,
-  targetHp: number,
-): void {
-  const existing = stats.get(targetId);
-  if (existing) {
-    stats.set(targetId, { ...existing, current: targetHp });
-  }
-}
-
-function replayEvents(
-  events: CombatEvent[],
-  stats: Map<number, CreatureStats>,
-  displayRound: number,
-  displayTurn: number | null,
-  includeCurrentTurn: boolean,
-  currentTurnUpToEventId?: number,
-): void {
-  for (const evt of events) {
-    if (
-      !shouldApplyReplayEvent(
-        evt,
-        displayRound,
-        displayTurn,
-        includeCurrentTurn,
-        currentTurnUpToEventId,
-      )
-    ) {
-      if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
-        break;
-      }
-      continue;
-    }
-
-    if (
-      (evt.event_type === 'attack' ||
-        evt.event_type === 'spell_cast' ||
-        evt.event_type === 'bonus_action' ||
-        evt.event_type === 'opportunity_attack') &&
-      evt.details?.target_id != null &&
-      evt.details?.target_hp != null
-    ) {
-      applyTargetHp(
-        stats,
-        evt.details.target_id as number,
-        evt.details.target_hp as number,
-      );
-    }
-
-    if (evt.event_type === 'spell_cast' && Array.isArray(evt.details?.results)) {
-      for (const r of evt.details.results as { target_id?: number; target_hp?: number }[]) {
-        if (r.target_id != null && r.target_hp != null) {
-          applyTargetHp(stats, r.target_id, r.target_hp);
-        }
-      }
-    }
-
-    if (
-      evt.event_type === 'saving_throw' &&
-      evt.actor_id != null &&
-      evt.details?.target_hp != null
-    ) {
-      applyTargetHp(stats, evt.actor_id, evt.details.target_hp as number);
-    }
-
-    if (
-      evt.event_type === 'aoe_damage' &&
-      evt.actor_id != null &&
-      evt.details?.target_hp != null
-    ) {
-      applyTargetHp(stats, evt.actor_id, evt.details.target_hp as number);
-    }
-
-    if (
-      evt.event_type === 'death_save' &&
-      evt.actor_id != null &&
-      evt.details?.target_hp != null
-    ) {
-      applyTargetHp(stats, evt.actor_id, evt.details.target_hp as number);
-    }
-  }
-}
-
+/** HP/AC per creature at the scrub position — a thin selector over `replayState`. */
 export function replayCreatureStats(
   run: CombatRun | undefined,
   displayRound: number,
@@ -133,30 +17,8 @@ export function replayCreatureStats(
   options: ReplayOptions = {},
 ): Map<number, CreatureStats> {
   const stats = new Map<number, CreatureStats>();
-  const includeCurrentTurn = options.includeCurrentTurn ?? true;
-  const currentTurnUpToEventId = options.currentTurnUpToEventId;
-
-  if (!run) return stats;
-
-  if (run.initial_state?.creatures) {
-    for (const c of run.initial_state.creatures as {
-      id: number;
-      current_hp: number;
-      max_hp: number;
-      ac: number;
-    }[]) {
-      stats.set(c.id, { current: c.current_hp, max: c.max_hp, ac: c.ac });
-    }
-  }
-
-  replayEvents(
-    run.events,
-    stats,
-    displayRound,
-    displayTurn,
-    includeCurrentTurn,
-    currentTurnUpToEventId,
-  );
+  const { creatures } = replayState(run, displayRound, displayTurn, options);
+  for (const [id, st] of creatures) stats.set(id, st.hp);
   return stats;
 }
 
@@ -167,30 +29,7 @@ export function replayDeadPlacementIds(
   displayTurn: number | null,
   options: ReplayOptions = {},
 ): Set<number> {
-  const dead = new Set<number>();
-  if (!run?.events) return dead;
-  const includeCurrentTurn = options.includeCurrentTurn ?? true;
-  const currentTurnUpToEventId = options.currentTurnUpToEventId;
-  for (const evt of run.events) {
-    if (
-      !shouldApplyReplayEvent(
-        evt,
-        displayRound,
-        displayTurn,
-        includeCurrentTurn,
-        currentTurnUpToEventId,
-      )
-    ) {
-      if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
-        break;
-      }
-      continue;
-    }
-    if (evt.event_type === 'death' && evt.details?.victim_id != null) {
-      dead.add(evt.details.victim_id as number);
-    }
-  }
-  return dead;
+  return replayState(run, displayRound, displayTurn, options).dead;
 }
 
 export function hpBarColor(ratio: number): string {
@@ -233,16 +72,16 @@ export function collectDeferredDeathEventIds(
   for (const evt of turnEvents) {
     if (
       DAMAGE_EVENT_TYPES.has(evt.event_type) &&
-      evt.details?.target_dead === true &&
-      evt.details?.target_id != null
+      evt.details?.subject_dead === true &&
+      evt.details?.subject_id != null
     ) {
-      byPlacement.set(evt.details.target_id as number, evt.id);
+      byPlacement.set(evt.details.subject_id, evt.id);
     }
 
-    if (evt.event_type === 'spell_cast' && Array.isArray(evt.details?.results)) {
-      for (const r of evt.details.results as { target_id?: number; target_dead?: boolean }[]) {
-        if (r.target_dead && r.target_id != null && !byPlacement.has(r.target_id)) {
-          byPlacement.set(r.target_id, evt.id);
+    if (Array.isArray(evt.details?.results)) {
+      for (const r of evt.details.results) {
+        if (r.subject_dead && r.subject_id != null && !byPlacement.has(r.subject_id)) {
+          byPlacement.set(r.subject_id, evt.id);
         }
       }
     }
@@ -252,15 +91,15 @@ export function collectDeferredDeathEventIds(
     if (
       evt.event_type === 'saving_throw' &&
       evt.actor_id != null &&
-      evt.details?.target_dead === true
+      evt.details?.subject_dead === true
     ) {
       byPlacement.set(evt.actor_id, evt.id);
     }
   }
 
   for (const evt of turnEvents) {
-    if (evt.event_type !== 'death' || evt.details?.victim_id == null) continue;
-    const victimId = evt.details.victim_id as number;
+    if (evt.event_type !== 'death' || evt.details?.subject_id == null) continue;
+    const victimId = evt.details.subject_id;
     if (byPlacement.has(victimId)) continue;
 
     const idx = turnEvents.findIndex((e) => e.id === evt.id);
@@ -270,7 +109,7 @@ export function collectDeferredDeathEventIds(
         byPlacement.set(victimId, prev.id);
         break;
       }
-      if (DAMAGE_EVENT_TYPES.has(prev.event_type) && prev.details?.target_id === victimId) {
+      if (DAMAGE_EVENT_TYPES.has(prev.event_type) && prev.details?.subject_id === victimId) {
         byPlacement.set(victimId, prev.id);
         break;
       }
@@ -314,7 +153,7 @@ export type DeferredDeathVisibilityContext = {
   phaseT: number;
   attackEventId?: number;
   saveEvents?: CombatEvent[];
-  spellTargetResults?: { target_id: number; target_dead?: boolean }[];
+  spellTargetResults?: { subject_id: number; subject_dead?: boolean }[];
   overlayTargetId?: number | null;
   overlayTargetDead?: boolean;
   labelStaggerMs: number;
@@ -351,7 +190,7 @@ export function isDeferredDeathVisible(
         return damageDrainFraction(ctx.phaseT) > 0;
       }
       const embeddedKill = ctx.spellTargetResults?.some(
-        (r) => r.target_id === placementId && r.target_dead,
+        (r) => r.subject_id === placementId && r.subject_dead,
       );
       if (embeddedKill) {
         return damageDrainFraction(ctx.phaseT) > 0;
@@ -379,18 +218,15 @@ export function sumTurnDamageBeforeEvent(
 
     if (
       DAMAGE_EVENT_TYPES.has(evt.event_type) &&
-      evt.details?.target_id === targetId &&
+      evt.details?.subject_id === targetId &&
       evt.details?.hit === true
     ) {
       total += (evt.details.damage as number | undefined) ?? 0;
     }
 
-    if (evt.event_type === 'spell_cast' && Array.isArray(evt.details?.results)) {
-      for (const r of evt.details.results as {
-        target_id?: number;
-        damage?: number;
-      }[]) {
-        if (r.target_id === targetId && r.damage && r.damage > 0) {
+    if (Array.isArray(evt.details?.results)) {
+      for (const r of evt.details.results) {
+        if (r.subject_id === targetId && r.damage && r.damage > 0) {
           total += r.damage;
         }
       }
