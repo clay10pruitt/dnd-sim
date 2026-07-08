@@ -1251,12 +1251,15 @@ class CombatRunner:
         if "constitution" in profs:
             con_roll += target.raw.proficiency_bonus
         if con_roll < dc:
-            self._break_concentration(state, target, run, round_num, turn_pos)
+            zones_removed = self._break_concentration(
+                state, target, run, round_num, turn_pos, log_zone_removals=False,
+            )
             return {
                 "subject_id": target.id,
                 "subject_name": target.name,
                 "dc": dc,
                 "roll": con_roll,
+                "zones_removed": zones_removed,
             }
         return None
 
@@ -1276,6 +1279,8 @@ class CombatRunner:
             f"{name}'s concentration is broken! (CON save {con_roll} vs DC {dc}).",
             {"dc": dc, "roll": con_roll, "actor_conditions_removed": ["concentrating"]},
         )
+        for geff in info.get("zones_removed") or []:
+            self._log_zone_removed(run, round_num, turn_pos, geff, "concentration")
 
     @staticmethod
     def _add_concentrating_condition(actor: CreatureState) -> None:
@@ -1294,7 +1299,9 @@ class CombatRunner:
         run: CombatRun | None = None,
         round_num: int | None = None,
         turn_pos: int | None = None,
-    ) -> None:
+        *,
+        log_zone_removals: bool = True,
+    ) -> list[dict[str, Any]]:
         """End the actor's concentration and remove sourced conditions/effects."""
         actor.is_concentrating = False
         actor.concentrating_spell_id = None
@@ -1318,13 +1325,14 @@ class CombatRunner:
             e for e in state.global_effects
             if e.get("concentration") and e.get("source_actor_id") == actor.id
         ]
-        if run is not None:
+        if log_zone_removals and run is not None:
             for geff in zones_to_remove:
                 self._log_zone_removed(run, round_num, turn_pos, geff, "concentration")
         state.global_effects = [
             e for e in state.global_effects
             if not (e.get("concentration") and e.get("source_actor_id") == actor.id)
         ]
+        return zones_to_remove
 
     # ------------------------------------------------------------------
     # Persistent zone helpers
@@ -1418,6 +1426,8 @@ class CombatRunner:
                 "spell_id": geff.get("spell_id"),
                 "source_actor_id": geff.get("source_actor_id"),
                 "aoe_type": geff.get("aoe_type"),
+                "aoe_size_ft": geff.get("aoe_size_ft"),
+                "is_aura": geff.get("is_aura", False),
                 "cells": geff.get("cells", []),
                 "damage_type": geff.get("damage_type"),
             },

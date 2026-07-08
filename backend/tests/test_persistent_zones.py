@@ -189,6 +189,38 @@ class TestZoneLogOrder:
         assert "casts Spirit Guardians" in events[cast_idx].description
         assert "appears on the battlefield" in events[zone_idx].description
 
+    def test_concentration_break_logged_before_zone_removed(self):
+        spell = _wall_of_fire_spell()
+        caster = make_caster(position=(0, 0))
+        victim = make_target(position=(5, 0), save_ability="dexterity")
+        state = CombatState(
+            grid=GridMap(20, 20, set(), set()),
+            creatures=[caster, victim],
+            spells={spell.id: spell},
+        )
+        runner = make_runner()
+        _cast_wall(runner, state, caster, spell, origin=(3, 0), direction=(1, 0))
+        geff = next(g for g in state.global_effects if g["spell_id"] == spell.id)
+        zone_id = geff["zone_id"]
+
+        # Force concentration break via CON save failure path
+        caster.raw.constitution = 6
+        conc = runner._try_concentration_break(
+            state, caster, damage=30, run=runner.run, round_num=2, turn_pos=0,
+        )
+        assert conc is not None
+        runner._log_concentration_break(runner.run, 2, 0, conc)
+
+        events = _logged_events(runner)
+        conc_idx = next(i for i, e in enumerate(events) if e.event_type == "concentration_break")
+        zone_idx = next(
+            i for i, e in enumerate(events)
+            if e.event_type == "zone_removed" and e.details.get("zone_id") == zone_id
+        )
+        assert conc_idx < zone_idx, (
+            "concentration_break must precede zone_removed (cause before effect)"
+        )
+
 
 class TestSavingThrowEvents:
     def test_multi_target_save_logs_separate_events(self):

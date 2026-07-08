@@ -8,9 +8,11 @@ import {
   damageDrainFraction,
   replayCreatureStats,
   replayDeadPlacementIds,
+  replayZones,
   shouldApplyReplayEvent,
   sumTurnDamageBeforeEvent,
 } from './replayCreatureStats';
+import { resolveZoneCells, zoneReplayOptions } from './replayState';
 import {
   formatEventDescription,
   getResourceRows,
@@ -40,6 +42,7 @@ import {
   needsAttackAnimation,
   needsBriefPause,
   needsDeathSaveAnimation,
+  revealUpToEventIdFor,
 } from './turnReplaySequence';
 
 const GUTTER = 20; // px reserved along the top and left for grid labels
@@ -808,6 +811,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     renderFrameRef.current?.(phaseRef.current);
   }, [creatureByPlacementId, mapData]);
 
+  // Redraw when replay scrub advances so zone overlays stay in sync with animations.
+  useEffect(() => {
+    if (!mapData) return;
+    renderFrameRef.current?.(phaseRef.current);
+  }, [turnReplaySettled, revealedUpToEventId, mapData]);
+
   // ---------------------------------------------------------------------------
   // Canvas: draw grid + tokens + animations
   // ---------------------------------------------------------------------------
@@ -829,7 +838,10 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     canvas.width = mapData.width * cellSizeRef.current + GUTTER;
     canvas.height = mapData.height * cellSizeRef.current + GUTTER;
     const ctx = canvas.getContext('2d')!;
-    const markTurnSettled = () => markTurnReplaySettledRef.current(true);
+    const markTurnSettled = () => {
+      turnReplaySettledRef.current = true;
+      markTurnReplaySettledRef.current(true);
+    };
 
     // -------------------------------------------------------------------------
     // Build base scene state by replaying events up to current view position
@@ -842,13 +854,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     const placementName: Record<number, string> = {};
     const placementTeam: Record<number, string> = {};
     const placementCreature: Record<number, number> = {};
-
-    type ActiveZone = {
-      cells: [number, number][];
-      damage_type?: string;
-      spell_name?: string;
-    };
-    const activeZones = new Map<number, ActiveZone>();
 
     for (const cp of creaturePlacements) {
       positions.set(cp.id, [cp.start_x, cp.start_y]);
@@ -875,20 +880,17 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
     if (run) {
       for (const evt of run.events) {
-        const isMoveOrZone =
-          evt.event_type === 'move' ||
-          evt.event_type === 'zone_created' ||
-          evt.event_type === 'zone_removed';
-        const includeEvt =
-          isMoveOrZone || evt.event_type === 'death'
-            ? shouldApplyReplayEvent(
-                evt,
-                displayRound,
-                displayTurn,
-                turnReplaySettled,
-                turnReplaySettled ? undefined : revealedUpToEventIdRef.current,
-              )
-            : false;
+        const isMoveOrDeath =
+          evt.event_type === 'move' || evt.event_type === 'death';
+        const includeEvt = isMoveOrDeath
+          ? shouldApplyReplayEvent(
+              evt,
+              displayRound,
+              displayTurn,
+              turnReplaySettled,
+              turnReplaySettled ? undefined : revealedUpToEventIdRef.current,
+            )
+          : false;
 
         if (!includeEvt) {
           if (displayRound !== -1 && evt.round_number != null && evt.round_number > displayRound) {
@@ -902,16 +904,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         }
         if (evt.event_type === 'death' && evt.details?.subject_id) {
           dead.add(evt.details.subject_id as number);
-        }
-        if (evt.event_type === 'zone_created' && evt.details?.zone_id != null) {
-          activeZones.set(evt.details.zone_id as number, {
-            cells: (evt.details.cells as [number, number][]) ?? [],
-            damage_type: evt.details.damage_type as string | undefined,
-            spell_name: evt.details.spell_name as string | undefined,
-          });
-        }
-        if (evt.event_type === 'zone_removed' && evt.details?.zone_id != null) {
-          activeZones.delete(evt.details.zone_id as number);
         }
       }
     }
@@ -1008,12 +1000,30 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     const renderFrame = (phase: AnimPhase) => {
       phaseRef.current = phase;
       const cellSize = cellSizeRef.current;
-      const frameProgressStats = turnReplaySettled
+      const settled = turnReplaySettledRef.current;
+      const revealedUpTo = revealedUpToEventIdRef.current;
+      const frameProgressStats = settled
         ? creatureStats
         : replayCreatureStats(run ?? undefined, displayRound, displayTurn, {
             includeCurrentTurn: false,
-            currentTurnUpToEventId: revealedUpToEventIdRef.current,
+            currentTurnUpToEventId: revealedUpTo,
           });
+      const activeZones = replayZones(
+        run ?? undefined,
+        displayRound,
+        displayTurn,
+        {
+          includeCurrentTurn: settled,
+          currentTurnUpToEventId: settled ? undefined : revealedUpTo,
+        },
+        zoneReplayOptions(
+          run?.events ?? [],
+          displayRound,
+          displayTurn,
+          settled,
+          revealedUpTo,
+        ),
+      );
       // Background + gutter
       ctx.fillStyle = '#111827';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1076,10 +1086,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
       // Persistent zone overlay (Wall of Fire, Spirit Guardians, etc.)
       for (const zone of activeZones.values()) {
+        const zoneCells = resolveZoneCells(
+          zone,
+          positions,
+          mapData.width,
+          mapData.height,
+        );
         const zoneAlpha = 0.22;
-        const zoneColor = aoeColorForDamageType(zone.damage_type, zoneAlpha);
+        const zoneColor = aoeColorForDamageType(zone.damageType, zoneAlpha);
         ctx.fillStyle = zoneColor;
-        for (const [gx, gy] of zone.cells) {
+        for (const [gx, gy] of zoneCells) {
           ctx.fillRect(
             GUTTER + gx * cellSize,
             GUTTER + gy * cellSize,
@@ -1087,10 +1103,10 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
             cellSize,
           );
         }
-        ctx.strokeStyle = aoeColorForDamageType(zone.damage_type, 0.45);
+        ctx.strokeStyle = aoeColorForDamageType(zone.damageType, 0.45);
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 3]);
-        for (const [gx, gy] of zone.cells) {
+        for (const [gx, gy] of zoneCells) {
           ctx.strokeRect(
             GUTTER + gx * cellSize + 1,
             GUTTER + gy * cellSize + 1,
@@ -2039,7 +2055,11 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
     };
 
     const revealEvent = (evt: CombatEvent) => {
-      revealedUpToEventIdRef.current = Math.max(revealedUpToEventIdRef.current, evt.id);
+      revealedUpToEventIdRef.current = revealUpToEventIdFor(
+        turnEvents,
+        evt,
+        revealedUpToEventIdRef.current,
+      );
       setRevealedUpToEventId(revealedUpToEventIdRef.current);
     };
 

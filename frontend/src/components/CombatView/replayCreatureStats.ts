@@ -31,6 +31,17 @@ export function replayDeadPlacementIds(
   return replayState(run, displayRound, displayTurn, options).dead;
 }
 
+/** Active persistent AoE zones at the scrub position. */
+export function replayZones(
+  run: CombatRun | undefined,
+  displayRound: number,
+  displayTurn: number | null,
+  options: ReplayOptions = {},
+  zoneOptions?: ReplayOptions,
+) {
+  return replayState(run, displayRound, displayTurn, options, zoneOptions).zones;
+}
+
 export function hpBarColor(ratio: number): string {
   if (ratio > 0.5) return 'bg-green-500';
   if (ratio > 0.25) return 'bg-yellow-500';
