@@ -2,7 +2,7 @@
 
 Prioritized backlog synthesized from the initial product prompt, agent handoffs, completed PRs, and codebase audit (Jun 2026).
 
-**Agents:** see also `.cursor/rules/dnd-sim.mdc` for architecture and conventions.
+**Agents:** see also `.cursor/rules/dnd-sim.mdc` for architecture and conventions; **`wiki/index.md`** (LLM Wiki compiled from this file + codebase).
 
 **Start here for backlog:** This file (`todo.md`) is the source of truth. Key sections for combat work:
 - **Spell system — current state** — what's implemented vs stubbed for spells

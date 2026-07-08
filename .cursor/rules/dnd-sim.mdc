@@ -62,6 +62,10 @@ Four jobs: `backend-unit`, `backend-lint`, `backend-smoke`, `frontend`. Smoke te
 - Push when opening a PR for CI or when the user asks
 - **Reseed the DB** (`python seed.py --reset`) after seed/schema work — agent responsibility, not user prompt
 
+## LLM Wiki
+
+Compiled knowledge: **`wiki/index.md`** (backlog from `todo.md`, concepts, entities). **Agents auto-update `wiki/` in the same session as any implementation work** — see `.cursor/rules/llm-wiki.mdc`. Raw source: `raw/todo.md`.
+
 ## Known bugs (see `todo.md`)
 
-P0 correctness bugs fixed Jun 2026 (spell slots, class feature uses, no-team combat end, healing spells, Dodge clearing). See **`todo.md`** for remaining backlog.
+P0 correctness bugs fixed Jun 2026 (spell slots, class feature uses, no-team combat end, healing spells, Dodge clearing). See **`todo.md`** / **`wiki/backlog/open-priorities.md`** for remaining backlog.

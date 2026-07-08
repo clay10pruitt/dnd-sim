@@ -1,0 +1,83 @@
+---
+description: LLM Wiki — read, maintain, and query compiled project knowledge
+alwaysApply: true
+---
+
+# LLM Wiki
+
+This repo uses [Karpathy's LLM Wiki pattern](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f): a **persistent, compounding** knowledge base maintained by agents.
+
+## Layers
+
+| Layer | Path | Rule |
+|-------|------|------|
+| Raw sources | `raw/` | Read only — never edit |
+| Wiki | `wiki/` | Agent read + write |
+| Schema | `wiki/SCHEMA.md` | Ingest / query / lint workflows |
+
+`raw/todo.md` symlinks to root `todo.md` — **always include** in backlog context.
+
+## Before deep work
+
+1. Read `wiki/index.md` (catalog, not every page).
+2. Open relevant concept/entity/backlog pages.
+3. Use `raw/todo.md` + `wiki/backlog/open-priorities.md` for open work.
+4. Use `.cursor/rules/dnd-sim.mdc` for short ops reference (stack, paths, reseed).
+
+For current-state questions, prefer `wiki/synthesis.md` over re-scanning the whole codebase.
+
+## Automatic wiki updates (required)
+
+**Update the wiki yourself in the same session as any implementation work.** Do not wait for the user to ask. Do not finish the task until wiki pages reflect the new state.
+
+### Triggers — update when you change any of:
+
+- `todo.md` (checkboxes, priorities, current-state sections)
+- Combat engine, actions, AI, spells, conditions, grid/pathfinding
+- Frontend replay / CombatView behavior
+- Seed data, API routes, or architecture conventions
+- Anything that would make `wiki/synthesis.md` or a concept/entity page stale
+
+### Minimum update (every triggered session)
+
+1. Edit **all affected** pages under `wiki/concepts/`, `wiki/entities/`, `wiki/backlog/` (use `wiki/index.md` to find them).
+2. Bump `updated` in YAML frontmatter on touched pages.
+3. Append one entry to `wiki/log.md` (`## [YYYY-MM-DD] ingest | …`).
+4. If cross-cutting state changed → revise `wiki/synthesis.md`.
+5. If `todo.md` changed → refresh `wiki/backlog/open-priorities.md` (required, not optional).
+6. If new subsystem worth linking → add `wiki/entities/` or `wiki/concepts/` page + row in `wiki/index.md`.
+
+### Scope shortcuts
+
+| Change type | Wiki pages to touch |
+|-------------|---------------------|
+| `todo.md` only | `backlog/open-priorities.md`, `sources/todo-summary.md`, maybe `synthesis.md` |
+| Spell / targeting | `concepts/spell-system.md`, `entities/spell-targeting.md`, backlog if items closed |
+| Actions / economy | `concepts/action-economy.md`, `entities/action-hierarchy.md` |
+| AI | `concepts/ai-and-targeting.md` |
+| Conditions | `entities/conditions-registry.md`, `concepts/spell-system.md` if control spells |
+| Combat loop / events | `entities/combat-runner.md`, `concepts/combat-model.md` |
+| CombatView / replay | `concepts/frontend-replay.md` |
+| Dev / CI / stack | `concepts/dev-workflow.md`, `overview.md` |
+
+### Exemptions (no wiki edit)
+
+- Typo-only, comment-only, or pure test changes with **zero** behavior/doc impact
+- User explicitly said question-only / no code changes
+
+When in doubt, update the wiki.
+
+## Query workflow
+
+Answer from wiki pages first; verify implementation claims against code (`path:line`). File valuable answers as new `wiki/` pages and link from `wiki/index.md`.
+
+## Lint
+
+After large refactors or when wiki may be stale: contradictions vs `raw/todo.md`, orphan pages, stale synthesis — fix in the same session; log to `wiki/log.md`.
+
+## Do not
+
+- Duplicate entire `todo.md` into wiki — compile and link.
+- Edit files in `raw/` (except `raw/MANIFEST.md` when adding new source symlinks).
+- Let wiki drift: backlog conflicts resolve in favor of `raw/todo.md`.
+- Leave implementation work done without a matching `wiki/log.md` entry.
