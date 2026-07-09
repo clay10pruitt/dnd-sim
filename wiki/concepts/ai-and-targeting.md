@@ -18,6 +18,25 @@ sources: [dnd-sim.mdc, todo.md]
 
 Files: `backend/engine/ai/{simple,tactical,base,threat,planner,class_features}.py`.
 
+### BaseAI shared helpers (`base.py`)
+
+- `_choose_move` — candidate pool (adjacent, A* guide, Dijkstra top-5, flee/ranged weights)
+- `_pick_target` / `_refresh_target` — closest enemy, persist target, last attacker
+- `_maybe_prepend_disengage_ba` — BA Disengage when movement provokes OA
+- `_try_forced_flee` — frightened/turned condition movement
+
+### Threat scoring (`threat.py`)
+
+`compute_threat_score(actor, enemy, state)` — weighted: proximity (3.0), low HP (1.0), damage dealt (2.0), revenge for ally kills (2.5, decays ~6 rounds). Uses `CombatState.threat` ledger filled by `combat_damage.apply_damage`.
+
+### ActionPlanner (`planner.py`)
+
+TacticalAI only. Multi-turn spell pursuit via `actor.ai_intent`. `generate_plans` / `pick_best` scores move+cast and AoE hit counts. `DELAY_PENALTY = 3.0` for deferred casts. `best_move_toward_spell_los` for LOS pursuit.
+
+### Class features (`class_features.py`)
+
+See [[entities/features-registry]]. Phased suggestions integrated into both AIs' turn plans.
+
 ## Tactical highlights
 
 - **Threat scoring** (PR #11) for target selection; persistent targets across turns

@@ -6,6 +6,13 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-08] ingest | Deep architecture review
+
+- **Sources:** Full codebase read (backend engine, API, models, frontend CombatView/replay modules)
+- **Created:** `concepts/system-architecture`, `data-model`, `event-schema`, `frontend-architecture`, `combat-replay-pipeline`, `coupling-and-invariants`, `testing`; `entities/fastapi-layer`, `grid-map`, `features-registry`, `seed-data`
+- **Expanded:** `combat-runner`, `action-hierarchy`, `overview`, `synthesis`, `index`, `raw/MANIFEST.md`
+- **Notes:** Wiki now suitable as primary onboarding for agents; verify test counts with `pytest` when stale
+
 ## [2026-07-08] ingest | Initial bootstrap
 
 - **Sources:** `raw/todo.md`, `raw/dnd-sim.mdc`, `raw/README.md`, `raw/MANIFEST.md`

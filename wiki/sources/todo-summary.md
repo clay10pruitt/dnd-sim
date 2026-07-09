@@ -2,9 +2,13 @@
 type: source
 title: todo.md summary
 description: Structure and role of the project backlog source
-tags: [source, backlog, todo]
+tags:
+  - source
+  - backlog
+  - todo
 updated: 2026-07-08
-sources: [todo.md]
+sources:
+  - todo.md
 ---
 
 # Source: todo.md
