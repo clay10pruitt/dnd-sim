@@ -61,7 +61,7 @@ AoE spells: one `subject_*` block per target inside `details.results[]`.
 | Rolls | `roll`, `total`, `attack_bonus`, `hit`, `crit`, `fumble`, `roll_mode`, `d20_rolls` |
 | Damage | `damage`, `healing`, `damage_type`, `target_hp` |
 | Movement | `from`, `to`, `path`, `walk_path`, `mover_from`, `mover_to` |
-| Spells | `spell_kind`, `affected_cells`, `aoe_origin`, `save_roll`, `dc`, `saved`, `resource_delta` |
+| Spells | `spell_kind` (`attack`/`save`/`heal`/`auto_hit`/`utility`), `affected_cells`, `aoe_origin`, `save_roll`, `dc`, `saved`, `resource_delta`, `auto_hit` |
 | Zones | `zone_id`, `cells`, `source_actor_id`, `is_aura`, `aoe_size_ft` |
 | Resources | `resource_delta.spell_slots`, class feature uses, pools |
 

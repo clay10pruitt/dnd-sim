@@ -12,6 +12,12 @@ grep "^## \[" log.md | tail -5   # last 5 entries
 - **Updated:** `entities/seed-data.md`, `concepts/seed-test-encounters.md` (new), `concepts/dev-workflow.md`, `index.md`, `log.md`
 - **Notes:** Phase 1.1 CombatView verification encounter. Smoke with `-e "Damage Modifiers Lab" -s 40 -d 2`. Magic Missile auto_hit still unimplemented — lab uses Spiritual Weapon for force immune.
 
+## [2026-07-12] ingest | Post-merge sync rule + Magic Missile auto_hit kind
+
+- **Sources:** `.cursor/rules/post-merge-sync.mdc`; `_spell_kind` → `auto_hit`; CombatView floating damage for auto_hit
+- **Updated:** `dnd-sim.mdc`, `concepts/dev-workflow.md`, `concepts/event-schema.md`, `log.md`
+- **Notes:** After merge, agents checkout main and pull. Magic Missile emits `spell_kind: auto_hit` so canvas shows damage labels without a fake d20.
+
 ## [2026-07-12] ingest | Magic Missile auto_hit + lab swap
 
 - **Sources:** `combat.py` auto_hit branch; `seed.py` Damage Modifiers Lab; `todo.md` 1.3 partial

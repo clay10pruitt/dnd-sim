@@ -808,6 +808,8 @@ class CombatRunner:
             return "save"
         if spell.healing_dice:
             return "heal"
+        if any(e.get("type") == "auto_hit" for e in (spell.effects or [])):
+            return "auto_hit"
         return "utility"
 
     def _format_spell_cast_description(

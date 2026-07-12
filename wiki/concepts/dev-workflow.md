@@ -46,6 +46,7 @@ For a **new verification encounter** (mechanic lab), follow [[concepts/seed-test
 - Pytest for engine changes
 - Branch `cursor/*`; PR for CI/review
 - **Before merge:** Bugbot + architecture review agents (`.cursor/rules/pre-merge-review.mdc`) — not required when only opening a PR
+- **After merge:** checkout `main` + `git pull` (`.cursor/rules/post-merge-sync.mdc`)
 - Commits: user-requested only (see user rules); workspace rule allows agent commits during implementation
 
 ## Wiki maintenance
