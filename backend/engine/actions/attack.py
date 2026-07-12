@@ -10,6 +10,7 @@ from engine.combat_helpers import (
     _extra_attack_count,
     _resolve_attack_mode,
     apply_damage_modifiers,
+    format_damage_modifier_note,
 )
 from engine.dice import format_damage_breakdown
 from engine.roll_modifiers import (
@@ -204,7 +205,11 @@ class AttackAction(Action):
                     {"feature": "Deflect Attack", "reduction": reduction},
                 )
 
+            pre_mod = damage
             damage = apply_damage_modifiers(target, damage, damage_type)
+            mod_note = format_damage_modifier_note(pre_mod, damage)
+            if mod_note:
+                dmg_breakdown += f", {mod_note}"
             hp_details = apply_damage(
                 runner, state, actor, target, damage, is_crit=crit,
             )
@@ -253,6 +258,7 @@ class AttackAction(Action):
                 "disadvantage_sources": roll_result.disadvantage_sources,
             }
         if hit:
+            attack_details["damage_breakdown"] = dmg_breakdown
             attack_details.update(hp_details)
         ctx.log(
             "attack",

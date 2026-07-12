@@ -3,13 +3,15 @@ type: concept
 title: Event schema contract
 description: CombatEvent details — backend producers and frontend replay
 tags: [events, replay, contract]
-updated: 2026-07-08
+updated: 2026-07-11
 sources: [events.py, api/types.ts, replayState.ts]
 ---
 
 # Event schema contract
 
 The combat log is the **replay API** between backend and frontend. Breaking `details` shape or channel semantics requires coordinated changes in `backend/engine/events.py`, action/spell producers, and `frontend/src/components/CombatView/replayState.ts`.
+
+**Honesty:** `description` and `details.damage` / `subject_hp` must agree with canvas HP and floating damage at the current scrub — see [[concepts/coupling-and-invariants]] (combat log ↔ canvas).
 
 ## Two-channel state mutation
 
@@ -59,7 +61,7 @@ AoE spells: one `subject_*` block per target inside `details.results[]`.
 | Rolls | `roll`, `total`, `attack_bonus`, `hit`, `crit`, `fumble`, `roll_mode`, `d20_rolls` |
 | Damage | `damage`, `healing`, `damage_type`, `target_hp` |
 | Movement | `from`, `to`, `path`, `walk_path`, `mover_from`, `mover_to` |
-| Spells | `spell_kind`, `affected_cells`, `aoe_origin`, `save_roll`, `dc`, `saved`, `resource_delta` |
+| Spells | `spell_kind` (`attack`/`save`/`heal`/`auto_hit`/`utility`), `affected_cells`, `aoe_origin`, `save_roll`, `dc`, `saved`, `resource_delta`, `auto_hit` |
 | Zones | `zone_id`, `cells`, `source_actor_id`, `is_aura`, `aoe_size_ft` |
 | Resources | `resource_delta.spell_slots`, class feature uses, pools |
 

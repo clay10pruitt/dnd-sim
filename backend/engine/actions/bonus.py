@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from engine import events
 from engine.actions.base import Action, ActionContext
 from engine.combat_damage import apply_damage
+from engine.combat_helpers import apply_damage_modifiers, format_damage_modifier_note
 
 
 class BonusAction(Action):
@@ -121,16 +122,23 @@ class OffHandAttackAction(BonusAction):
         hit = crit or (not fumble and total >= target.ac)
 
         damage = 0
+        mod_note: str | None = None
         if hit:
             dice_count, dice_sides = runner._parse_dice(damage_dice)
             roll_count = dice_count * 2 if crit else dice_count
             rolls = runner.roller.roll_dice(roll_count, dice_sides)
             damage = max(1, sum(rolls) + damage_mod)
+            pre_mod = damage
+            damage = apply_damage_modifiers(target, damage, damage_type)
+            mod_note = format_damage_modifier_note(pre_mod, damage)
             hp_details = apply_damage(runner, state, actor, target, damage, is_crit=crit)
             note = "CRIT! " if crit else ""
+            dmg_text = f"for {damage} {damage_type} damage"
+            if mod_note:
+                dmg_text += f" ({mod_note})"
             desc = (
                 f"{note}{actor.name} off-hand {weapon_name} hits {target.name} "
-                f"for {damage} {damage_type} damage "
+                f"{dmg_text} "
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
             if hp_details.get(events.SUBJECT_DEAD):
@@ -148,6 +156,8 @@ class OffHandAttackAction(BonusAction):
             "damage": damage, "damage_type": damage_type,
             "subject_hp": target.current_hp, "subject_dead": target.is_dead,
         }
+        if mod_note:
+            off_hand_event["damage_breakdown"] = mod_note
         if hit:
             off_hand_event.update(hp_details)
         runner._log_event(
@@ -292,10 +302,16 @@ class MartialArtsAction(BonusAction):
             dc, ds = runner._parse_dice(damage_dice)
             rolls_ma = runner.roller.roll_dice(dc * 2 if crit_ma else dc, ds)
             dmg_ma = max(1, sum(rolls_ma) + damage_mod)
+            pre_mod = dmg_ma
+            dmg_ma = apply_damage_modifiers(target, dmg_ma, damage_type)
+            mod_note = format_damage_modifier_note(pre_mod, dmg_ma)
             hp_details = apply_damage(runner, state, actor, target, dmg_ma, is_crit=crit_ma)
+            dmg_text = f"for {dmg_ma} {damage_type} damage"
+            if mod_note:
+                dmg_text += f" ({mod_note})"
             desc = (
                 f"{actor.name} Martial Arts bonus unarmed strike hits {target.name} "
-                f"for {dmg_ma} {damage_type} damage "
+                f"{dmg_text} "
                 f"(roll {roll}+{attack_bonus}={total} vs AC {target.ac})."
             )
             if hp_details.get(events.SUBJECT_DEAD):
@@ -312,6 +328,10 @@ class MartialArtsAction(BonusAction):
             "roll": roll, "total": total, "hit": hit_ma,
         }
         if hit_ma:
+            ma_event["damage"] = dmg_ma
+            ma_event["damage_type"] = damage_type
+            if mod_note:
+                ma_event["damage_breakdown"] = mod_note
             ma_event.update(hp_details)
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,
@@ -350,6 +370,9 @@ class GenericBonusAction(BonusAction):
 
         damage_dice = ba.get("damage_dice")
         hit = False
+        dmg = 0
+        mod_note: str | None = None
+        damage_type = ba.get("damage_type", "bludgeoning")
         if damage_dice and target and not target.is_dead:
             attack_bonus = ba.get(
                 "attack_bonus", actor.str_mod + actor.raw.proficiency_bonus
@@ -359,8 +382,17 @@ class GenericBonusAction(BonusAction):
             if total >= target.ac or roll == 20:
                 hit = True
                 dmg = runner.roller.parse_and_roll(damage_dice)
+                pre_mod = dmg
+                dmg = apply_damage_modifiers(target, dmg, damage_type)
+                mod_note = format_damage_modifier_note(pre_mod, dmg)
                 hp_details = apply_damage(runner, state, actor, target, dmg)
-                desc = f"{actor.name} uses bonus action {ba_name} and hits {target.name} for {dmg} damage."
+                dmg_text = f"for {dmg} damage"
+                if mod_note:
+                    dmg_text += f" ({mod_note})"
+                desc = (
+                    f"{actor.name} uses bonus action {ba_name} and hits "
+                    f"{target.name} {dmg_text}."
+                )
             else:
                 hp_details = {}
                 desc = f"{actor.name} uses bonus action {ba_name} and misses {target.name}."
@@ -372,6 +404,10 @@ class GenericBonusAction(BonusAction):
         if hit and target:
             bonus_details.update(hp_details)
             bonus_details["subject_hp"] = target.current_hp
+            bonus_details["damage"] = dmg
+            bonus_details["damage_type"] = damage_type
+            if mod_note:
+                bonus_details["damage_breakdown"] = mod_note
         runner._log_event(
             run, round_num, turn_pos, actor.id, actor.name,
             "bonus_action", desc, bonus_details,

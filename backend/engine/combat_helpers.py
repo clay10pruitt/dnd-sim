@@ -138,6 +138,17 @@ def apply_damage_modifiers(
     return damage
 
 
+def format_damage_modifier_note(before: int, after: int) -> str | None:
+    """Combat-log suffix when resist / vuln / immune changed the rolled amount."""
+    if before == after:
+        return None
+    if after == 0:
+        return "immune"
+    if after > before:
+        return "vulnerable"
+    return "resisted"
+
+
 def init_creature_resources(cs: CreatureState) -> None:
     """Initialize pool fields and feature limits from feature classes at actor level."""
     from engine.features.registry import init_pools

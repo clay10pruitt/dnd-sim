@@ -256,7 +256,7 @@ function overlayFromEvent(evt: CombatEvent): CombatOverlay {
     isRanged:
       attackMode === 'ranged' ||
       attackMode === 'thrown' ||
-      (isSpell && spellKind === 'attack'),
+      (isSpell && (spellKind === 'attack' || spellKind === 'auto_hit')),
     moverHoldCell: evt.event_type === 'opportunity_attack' ? moverFrom : undefined,
   };
 }
@@ -1731,14 +1731,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           }
         }
 
-        if (targetPos && elapsedSec > damageStartSec && ov.isSpell && spellKind === 'attack') {
+        if (targetPos && elapsedSec > damageStartSec && ov.isSpell && (spellKind === 'attack' || spellKind === 'auto_hit')) {
           const tCx = GUTTER + targetPos[0] * cellSize + cellSize / 2;
           const tCy = GUTTER + targetPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
           if (ov.hit && ov.damage > 0) {
             pushLabel(targetId, tCx, tCy, tokenR, damageStartSec, `-${ov.damage}`, '#f87171', Math.max(11, cellSize * 0.26), true);
-          } else if (!ov.hit) {
+          } else if (!ov.hit && spellKind === 'attack') {
             pushLabel(targetId, tCx, tCy, tokenR, damageStartSec, 'MISS', '#9ca3af', Math.max(9, cellSize * 0.2), false);
+          } else if (ov.hit && ov.damage === 0 && spellKind === 'auto_hit') {
+            pushLabel(targetId, tCx, tCy, tokenR, damageStartSec, '0', '#9ca3af', Math.max(9, cellSize * 0.2), false);
           }
         }
 

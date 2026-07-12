@@ -19,6 +19,8 @@ from engine import conditions, events
 from engine.combat_damage import apply_damage, is_making_death_saves, resolve_death_save
 from engine.combat_helpers import (
     _apply_unarmored_defense,
+    apply_damage_modifiers,
+    format_damage_modifier_note,
     init_creature_resources,
 )
 from engine.dice import SeededRoller, format_damage_breakdown
@@ -499,17 +501,24 @@ class CombatRunner:
         hit = crit or (not fumble and total_attack >= target.ac)
 
         damage = 0
+        mod_note: str | None = None
         if hit:
             dice_count, dice_sides = self._parse_dice(damage_dice)
             roll_count = dice_count * 2 if crit else dice_count
             rolls = self.roller.roll_dice(roll_count, dice_sides)
             damage = max(1, sum(rolls) + damage_mod)
+            pre_mod = damage
+            damage = apply_damage_modifiers(target, damage, damage_type)
+            mod_note = format_damage_modifier_note(pre_mod, damage)
             hp_details = apply_damage(
                 self, state, attacker, target, damage, is_crit=crit,
             )
             note = "CRIT! " if crit else ""
+            dmg_text = f"for {damage} {damage_type} damage"
+            if mod_note:
+                dmg_text += f" ({mod_note})"
             desc = (f"OPPORTUNITY ATTACK: {note}{attacker.name} hits {target.name} with {weapon_name} "
-                    f"for {damage} {damage_type} damage "
+                    f"{dmg_text} "
                     f"(roll {roll}+{attack_bonus}={total_attack} vs AC {target.ac}).")
             if hp_details.get(events.SUBJECT_DEAD):
                 desc += f" {target.name} is dead!"
@@ -518,13 +527,17 @@ class CombatRunner:
             desc = (f"OPPORTUNITY ATTACK: {fumble_note}{attacker.name} misses {target.name} with {weapon_name} "
                     f"(roll {roll}+{attack_bonus}={total_attack} vs AC {target.ac}).")
 
+        oa_details: dict[str, Any] = {
+            "subject_id": target.id, "roll": roll, "total": total_attack,
+            "hit": hit, "crit": crit, "fumble": fumble,
+            "damage": damage, "damage_type": damage_type,
+            "subject_hp": target.current_hp, "subject_dead": target.is_dead,
+            "mover_from": list(from_cell), "mover_to": list(to_cell),
+        }
+        if mod_note:
+            oa_details["damage_breakdown"] = mod_note
         self._log_event(run, round_num, turn_pos, attacker.id, attacker.name,
-                        "opportunity_attack", desc,
-                        {"subject_id": target.id, "roll": roll, "total": total_attack,
-                         "hit": hit, "crit": crit, "fumble": fumble,
-                         "damage": damage, "damage_type": damage_type,
-                         "subject_hp": target.current_hp, "subject_dead": target.is_dead,
-                         "mover_from": list(from_cell), "mover_to": list(to_cell)})
+                        "opportunity_attack", desc, oa_details)
 
         if hit:
             target.last_attacker_id = attacker.id
@@ -795,6 +808,8 @@ class CombatRunner:
             return "save"
         if spell.healing_dice:
             return "heal"
+        if any(e.get("type") == "auto_hit" for e in (spell.effects or [])):
+            return "auto_hit"
         return "utility"
 
     def _format_spell_cast_description(
@@ -841,9 +856,9 @@ class CombatRunner:
             saved = result.get("saved", False)
             ability = spell.save_ability[:3].upper()
             outcome = "success" if saved else "fail"
-            if result.get("damage"):
+            if result.get("damage") or result.get("damage_breakdown"):
                 breakdown = result.get("damage_breakdown")
-                dmg_text = f"for {result['damage']} {dmg_type} damage"
+                dmg_text = f"for {result.get('damage', 0)} {dmg_type} damage"
                 if breakdown:
                     dmg_text += f" ({breakdown})"
                 desc = (
@@ -861,6 +876,16 @@ class CombatRunner:
                 desc = f"{base} on {target_label}, restoring {healing} HP."
             else:
                 desc = f"{base} on {target_label}, but {target_label} is already at full health."
+        elif result.get("auto_hit") or (
+            result.get("hit") and (result.get("damage") or result.get("damage_breakdown"))
+            and not spell.attack_type and not spell.save_ability
+        ):
+            damage = result.get("damage", 0)
+            breakdown = result.get("damage_breakdown")
+            dmg_text = f"for {damage} {dmg_type} damage"
+            if breakdown:
+                dmg_text += f" ({breakdown})"
+            desc = f"{base} hits {target_label} {dmg_text} (auto-hit)."
         else:
             desc = f"{base} targeting {target_label}."
 
@@ -972,7 +997,9 @@ class CombatRunner:
                 details["crit"] = True
             if r.get("fumble"):
                 details["fumble"] = True
-            if r.get("damage"):
+            if r.get("auto_hit"):
+                details["auto_hit"] = True
+            if "damage" in r:
                 details["damage"] = r["damage"]
             if r.get("damage_dice"):
                 details["damage_dice"] = r["damage_dice"]
@@ -1066,13 +1093,19 @@ class CombatRunner:
             if hit:
                 dmg_info = self._roll_spell_damage(actor, spell, crit=crit)
                 damage = dmg_info["total"]
-                result["damage"] = damage
                 result["damage_dice"] = dmg_info["dice_expr"]
                 result["damage_rolls"] = dmg_info["rolls"]
                 result["damage_modifier"] = dmg_info["modifier"]
-                result["damage_breakdown"] = dmg_info["breakdown"]
+                breakdown = dmg_info["breakdown"]
                 result["damage_crit"] = crit
-                self._deal_damage(state, actor, target, damage, spell.damage_type or "force")
+                hp = self._deal_damage(
+                    state, actor, target, damage, spell.damage_type or "force",
+                )
+                damage = hp.get("damage", damage)
+                result["damage"] = damage
+                if hp.get("damage_modifier_note"):
+                    breakdown = f"{breakdown}, {hp['damage_modifier_note']}"
+                result["damage_breakdown"] = breakdown
 
                 if target.is_concentrating and damage > 0:
                     conc = self._try_concentration_break(
@@ -1090,8 +1123,11 @@ class CombatRunner:
                 # Secondary damage (e.g. Acid Arrow)
                 if spell.secondary_damage_dice:
                     sec_dmg = self.roller.parse_and_roll(spell.secondary_damage_dice)
-                    self._deal_damage(state, actor, target, sec_dmg, spell.secondary_damage_type or "acid")
-                    result["damage"] += sec_dmg
+                    sec_hp = self._deal_damage(
+                        state, actor, target, sec_dmg,
+                        spell.secondary_damage_type or "acid",
+                    )
+                    result["damage"] += sec_hp.get("damage", sec_dmg)
 
         elif spell.save_ability:
             # Saving throw spell
@@ -1121,7 +1157,6 @@ class CombatRunner:
                         damage = full_damage
 
                 if damage > 0:
-                    result["damage"] = damage
                     result["damage_dice"] = dmg_info["dice_expr"]
                     result["damage_rolls"] = dmg_info["rolls"]
                     result["damage_modifier"] = dmg_info["modifier"]
@@ -1131,12 +1166,18 @@ class CombatRunner:
                         breakdown = f"{breakdown}, halved (Evasion)" if has_evasion else f"{breakdown}, halved"
                     elif saved and has_evasion:
                         breakdown = f"{breakdown} (Evasion, no damage)"
+                    hp = self._deal_damage(
+                        state, actor, target, damage, spell.damage_type or "force",
+                    )
+                    damage = hp.get("damage", damage)
+                    result["damage"] = damage
+                    if hp.get("damage_modifier_note"):
+                        breakdown = f"{breakdown}, {hp['damage_modifier_note']}"
                     result["damage_breakdown"] = breakdown
-                    self._deal_damage(state, actor, target, damage, spell.damage_type or "force")
                     if target.is_concentrating and damage > 0:
                         conc = self._try_concentration_break(
-                        state, target, damage, run, round_num, turn_pos,
-                    )
+                            state, target, damage, run, round_num, turn_pos,
+                        )
                         if conc:
                             result["_concentration_pending"] = conc
 
@@ -1155,8 +1196,45 @@ class CombatRunner:
                 result["healing"] = target.current_hp - before
                 result["hit"] = True
 
+        elif any(e.get("type") == "auto_hit" for e in (spell.effects or [])):
+            # Magic Missile — always hits; roll darts (or fall back to damage_dice).
+            auto = next(e for e in (spell.effects or []) if e.get("type") == "auto_hit")
+            darts = max(1, int(auto.get("darts") or 1))
+            dice_per = auto.get("dice_per_dart") or spell.damage_dice or "1d4+1"
+            dart_totals: list[int] = []
+            all_rolls: list[int] = []
+            for _ in range(darts):
+                part, part_rolls = self.roller.parse_and_roll_detailed(dice_per)
+                dart_totals.append(part)
+                all_rolls.extend(part_rolls)
+            damage = sum(dart_totals)
+            breakdown = (
+                f"{darts}×{dice_per} [{', '.join(str(r) for r in all_rolls)}]"
+                f"={damage}, auto-hit"
+            )
+            result["hit"] = True
+            result["auto_hit"] = True
+            result["damage_dice"] = f"{darts}×{dice_per}"
+            result["damage_rolls"] = all_rolls
+            result["damage_modifier"] = 0
+            hp = self._deal_damage(
+                state, actor, target, damage, spell.damage_type or "force",
+            )
+            damage = hp.get("damage", damage)
+            result["damage"] = damage
+            if hp.get("damage_modifier_note"):
+                breakdown = f"{breakdown}, {hp['damage_modifier_note']}"
+            result["damage_breakdown"] = breakdown
+            if target.is_concentrating and damage > 0:
+                conc = self._try_concentration_break(
+                    state, target, damage, run, round_num, turn_pos,
+                )
+                if conc:
+                    result["_concentration_pending"] = conc
+            self._handle_special_effects(state, actor, spell, target, damage)
+
         else:
-            # Utility / buff spell (no attack/save/heal)
+            # Utility / buff spell (no attack/save/heal/auto-hit)
             self._handle_special_effects(state, actor, spell, target, 0)
             result["hit"] = True
 
@@ -1233,7 +1311,14 @@ class CombatRunner:
         *,
         is_crit: bool = False,
     ) -> dict[str, Any]:
-        return apply_damage(self, state, actor, target, damage, is_crit=is_crit)
+        pre_mod = damage
+        damage = apply_damage_modifiers(target, damage, damage_type)
+        details = apply_damage(self, state, actor, target, damage, is_crit=is_crit)
+        details["damage"] = damage
+        note = format_damage_modifier_note(pre_mod, damage)
+        if note:
+            details["damage_modifier_note"] = note
+        return details
 
     def _try_concentration_break(
         self,
@@ -1471,21 +1556,21 @@ class CombatRunner:
         damage_type = result.get("damage_type", "damage")
         ability = save_ability[:3].upper()
         outcome = "success" if saved else "fail"
-        if damage > 0:
+        breakdown = result.get("damage_breakdown")
+        if damage > 0 or breakdown:
             desc = (
                 f"{subject_name} makes a {ability} save: {save_roll} vs DC {dc} "
                 f"({outcome}), takes {damage} {damage_type} damage."
             )
+            if breakdown:
+                desc = desc.replace(
+                    f"takes {damage} {damage_type} damage.",
+                    f"takes {damage} {damage_type} damage ({breakdown}).",
+                )
         else:
             desc = (
                 f"{subject_name} makes a {ability} save: {save_roll} vs DC {dc} "
                 f"({outcome})."
-            )
-        breakdown = result.get("damage_breakdown")
-        if breakdown and damage > 0:
-            desc = desc.replace(
-                f"takes {damage} {damage_type} damage.",
-                f"takes {damage} {damage_type} damage ({breakdown}).",
             )
         details: dict[str, Any] = {
             "save_roll": save_roll,
@@ -1573,7 +1658,17 @@ class CombatRunner:
             breakdown = dmg_info["breakdown"]
 
         if damage > 0:
-            self._deal_damage(state, source, actor, damage, damage_type)
+            hp = self._deal_damage(state, source, actor, damage, damage_type)
+            damage = hp.get("damage", damage)
+            if hp.get("damage_modifier_note"):
+                breakdown = (
+                    f"{breakdown}, {hp['damage_modifier_note']}"
+                    if breakdown
+                    else hp["damage_modifier_note"]
+                )
+            dealt = True
+        else:
+            dealt = False
 
         result: dict[str, Any] = {
             "save_roll": save_roll if geff.get("save_ability") else None,
@@ -1597,15 +1692,20 @@ class CombatRunner:
                 result=result,
                 source="zone",
             )
-        elif damage > 0:
+        elif dealt:
+            # Log even when post-mod damage is 0 (e.g. immunity) so the tick is visible.
+            dmg_text = f"{damage} {damage_type} damage"
+            if breakdown:
+                dmg_text += f" ({breakdown})"
             self._log_event(
                 run, round_num, turn_pos, actor.id, actor.name,
                 "aoe_damage",
-                f"{actor.name} takes {damage} {damage_type} "
-                f"damage from {geff.get('spell_name', 'spell')}.",
+                f"{actor.name} takes {dmg_text} "
+                f"from {geff.get('spell_name', 'spell')}.",
                 {
                     "damage": damage,
                     "damage_type": damage_type,
+                    "damage_breakdown": breakdown or None,
                     **events.subject_state(
                         actor.id, hp=actor.current_hp, dead=actor.is_dead,
                     ),

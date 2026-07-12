@@ -9,8 +9,9 @@ Creates:
   - ~75 PHB 2024 Spells (levels 0-6, combat-meaningful)
   - 4 tiered parties (same heroes at levels 1, 5, 9, 13)
   - Monster templates: Goblins, Pirates, Giant Crocodile, Cultists, Mummy Lord
-  - 4 Maps (Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern)
-  - 4 Encounters (Tier I–IV) with descriptions
+  - Damage Modifiers Lab templates (Lab Caster + Ember/Ashen dummies)
+  - 5 Maps (Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern, Lab Floor)
+  - Encounters: Tier I–IV, Class Roster Test, Damage Modifiers Lab
 """
 import argparse
 import os
@@ -1259,6 +1260,110 @@ def _build_party(level: int, spell_id) -> dict[str, Creature]:
     return {"fighter": fighter, "wizard": wizard, "rogue": rogue, "cleric": cleric}
 
 
+def _build_damage_mod_lab_creatures(spell_id) -> dict[str, Creature]:
+    """Minimal templates for verifying resist / vuln / immune in CombatView.
+
+    Immobile dummies at long range. Levelled spells include Magic Missile
+    (auto-hit force) so TacticalAI can show resisted / vulnerable / immune.
+    """
+    lab_caster = Creature(
+        creature_type="pc",
+        name="Lab Caster",
+        max_hp=40, ac=15, speed=0,
+        strength=8, dexterity=14, constitution=14,
+        intelligence=18, wisdom=12, charisma=10,
+        proficiency_bonus=3,
+        saving_throw_proficiencies=["intelligence", "wisdom"],
+        skill_proficiencies={"arcana": "proficient"},
+        reactions=[], bonus_actions=[],
+        senses={}, languages=["Common"],
+        pc_class="Wizard", pc_subclass="School of Evocation", level=5,
+        race="Human", background="Sage", alignment="Neutral",
+        spell_slots={
+            "1": {"max": 4, "current": 4},
+            "2": {"max": 3, "current": 3},
+        },
+        spell_list=[
+            spell_id("Scorching Ray"),     # fire → resist / vuln
+            spell_id("Magic Missile"),     # force auto-hit → immune
+            spell_id("Ray of Sickness"),   # poison → immune
+            spell_id("Fire Bolt"),
+            spell_id("Chill Touch"),       # necrotic → immune
+            spell_id("Poison Spray"),
+        ],
+        equipment=[
+            {"name": "Arcane Focus", "type": "focus", "equipped": True},
+        ],
+        class_features=[],
+        inspiration=False, exhaustion_level=0,
+    )
+
+    weak_punch = {
+        "name": "Punch",
+        "attack_bonus": 0,
+        "damage_dice": "1",
+        "damage_type": "bludgeoning",
+        "range": "5ft",
+    }
+
+    ember_dummy = Creature(
+        creature_type="monster",
+        name="Ember Dummy (Resist Fire / Immune Poison+Necrotic+Force)",
+        max_hp=18, ac=12, speed=0,
+        strength=10, dexterity=10, constitution=12,
+        intelligence=3, wisdom=8, charisma=3,
+        proficiency_bonus=2,
+        saving_throw_proficiencies=[],
+        skill_proficiencies={},
+        damage_resistances=["fire"],
+        damage_immunities=["poison", "necrotic", "force"],
+        condition_immunities=["poisoned"],
+        reactions=[], bonus_actions=[],
+        senses={}, languages=["Common"],
+        challenge_rating="0", experience_points=0,
+        creature_size="Medium", creature_subtype="construct",
+        hit_dice="3d8+3",
+        actions=[weak_punch],
+        traits=[
+            {
+                "name": "Lab Target",
+                "description": (
+                    "Fire resistance; poison, necrotic, and force immunity "
+                    "(Scorching Ray / Ray of Sickness / Chill Touch / Magic Missile)."
+                ),
+            },
+        ],
+    )
+
+    ashen_dummy = Creature(
+        creature_type="monster",
+        name="Ashen Dummy (Vuln Fire)",
+        max_hp=12, ac=12, speed=0,
+        strength=10, dexterity=8, constitution=12,
+        intelligence=3, wisdom=8, charisma=3,
+        proficiency_bonus=2,
+        saving_throw_proficiencies=[],
+        skill_proficiencies={},
+        damage_vulnerabilities=["fire"],
+        reactions=[], bonus_actions=[],
+        senses={}, languages=["Common"],
+        challenge_rating="0", experience_points=0,
+        creature_size="Medium", creature_subtype="undead",
+        hit_dice="2d8+2",
+        actions=[weak_punch],
+        traits=[
+            {"name": "Lab Target", "description": "Fire vulnerability — Scorching Ray / Fire Bolt deal double."},
+        ],
+    )
+
+    return {
+        "lab_caster": lab_caster,
+        "ember_dummy": ember_dummy,
+        "ashen_dummy": ashen_dummy,
+    }
+
+
+
 # ---------------------------------------------------------------------------
 # Map helpers
 # ---------------------------------------------------------------------------
@@ -1764,6 +1869,12 @@ def _create_maps(db) -> tuple[dict[str, Map], dict[str, set[tuple[int, int]]]]:
     maps["Chaotic Cavern"] = chaotic_cavern
     blocked_by_name["Chaotic Cavern"] = cc_blocked
 
+    lab_floor = Map(name="Lab Floor", width=8, height=8)
+    db.add(lab_floor)
+    db.flush()
+    maps["Lab Floor"] = lab_floor
+    blocked_by_name["Lab Floor"] = set()
+
     db.flush()
     return maps, blocked_by_name
 
@@ -1880,11 +1991,35 @@ def _seed(db):
         blocked_by_name["Open Field"], 501,
     )
 
+    # Damage Modifiers Lab — short fight to verify resist / vuln / immune in replay
+    lab = _build_damage_mod_lab_creatures(spell_id)
+    db.add_all(lab.values())
+    db.flush()
+
+    lab_map = maps["Lab Floor"]
+    lab_encounter = Encounter(
+        name="Damage Modifiers Lab",
+        description=(
+            "Phase 1.1 verification: Lab Caster vs two immobile dummies — "
+            "fire resistance + poison/necrotic/force immunity, and fire vulnerability. "
+            "Watch log notes resisted / vulnerable / immune."
+        ),
+        map_id=lab_map.id,
+    )
+    db.add(lab_encounter)
+    db.flush()
+    # Fixed long-range placements: dummies are speed 0; caster stays at cantrip/spell range.
+    _add_placements(db, lab_encounter.id, [
+        (lab["lab_caster"], 0, 4, "players"),
+        (lab["ember_dummy"], 7, 2, "monsters"),
+        (lab["ashen_dummy"], 7, 6, "monsters"),
+    ])
+
     print("  Created: 4 tiered parties (levels 1, 5, 9, 13)")
-    print(f"  Created: {len(monsters)} monster templates")
+    print(f"  Created: {len(monsters)} monster templates + {len(lab) - 1} lab dummies + Lab Caster")
     print("  Created: 7 additional class PC templates (Barbarian–Warlock)")
-    print("  Created: Maps — Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern")
-    print("  Created: Encounters — Tier I–IV, Class Roster Test")
+    print("  Created: Maps — Open Field, Dungeon Corridors, Castle Gate, Chaotic Cavern, Lab Floor")
+    print("  Created: Encounters — Tier I–IV, Class Roster Test, Damage Modifiers Lab")
 
 
 if __name__ == "__main__":

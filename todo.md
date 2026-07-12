@@ -54,14 +54,14 @@ Architecture → `wiki/synthesis.md`, `wiki/concepts/`.
 
 Wire mechanics that **already exist in seed data or fields** but are ignored by the engine.
 
-- [ ] **1.1 Damage resist / immunity / vulnerability on all damage paths**  
+- [x] **1.1 Damage resist / immunity / vulnerability on all damage paths**  
   Apply `apply_damage_modifiers` in spell `_deal_damage`, zone ticks, OA, and bonus damage (not only weapon attacks).
 
 - [ ] **1.2 Monster save actions**  
   Resolve `save_dc` + `save_ability` (Pirate Panache / Captain's Charm, Mummy Dreadful Glare). AI must select these.
 
 - [ ] **1.3 High-frequency spell stubs**  
-  Magic Missile (`auto_hit`), Eldritch Blast / Scorching Ray (`multi_ray`), Thunderwave (`push`), Misty Step (`teleport`), Sleep (`sleep_hp_pool`) + Fog Cloud (`heavily_obscured`).
+  Magic Missile (`auto_hit`) **done**; remaining: Eldritch Blast / Scorching Ray (`multi_ray`), Thunderwave (`push`), Misty Step (`teleport`), Sleep (`sleep_hp_pool`) + Fog Cloud (`heavily_obscured`).
 
 - [ ] **1.4 Wire stored debuff effects that already cast**  
   `speed_reduction_ft`, `prevent_healing`, `disadvantage_on_next_attack`, `disadvantage_on_str_attacks`, `save_penalty_die`, `attack_penalty_die`, `bestow_curse`.
@@ -191,7 +191,7 @@ Do **not** prioritize these until the prototype exit above is true.
 
 ## Suggested next PR
 
-**Phase 1.1** — damage modifiers on all paths. Then **1.2** monster saves.
+**Phase 1.2** — monster save actions (`save_dc` / `save_ability`) + AI selection. Then **1.3** high-frequency spell stubs.
 
 ---
 

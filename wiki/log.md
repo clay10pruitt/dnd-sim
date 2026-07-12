@@ -6,6 +6,42 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-12] ingest | Damage Modifiers Lab seed encounter
+
+- **Sources:** `backend/seed.py` (Lab Floor map, Lab Caster + Ember/Ashen dummies, encounter wiring); `backend/engine/ai/planner.py` (cantrip score floor 1.5)
+- **Updated:** `entities/seed-data.md`, `concepts/seed-test-encounters.md` (new), `concepts/dev-workflow.md`, `index.md`, `log.md`
+- **Notes:** Phase 1.1 CombatView verification encounter. Smoke with `-e "Damage Modifiers Lab" -s 40 -d 2`. Magic Missile auto_hit still unimplemented — lab uses Spiritual Weapon for force immune.
+
+## [2026-07-12] ingest | Post-merge sync rule + Magic Missile auto_hit kind
+
+- **Sources:** `.cursor/rules/post-merge-sync.mdc`; `_spell_kind` → `auto_hit`; CombatView floating damage for auto_hit
+- **Updated:** `dnd-sim.mdc`, `concepts/dev-workflow.md`, `concepts/event-schema.md`, `log.md`
+- **Notes:** After merge, agents checkout main and pull. Magic Missile emits `spell_kind: auto_hit` so canvas shows damage labels without a fake d20.
+
+## [2026-07-12] ingest | Magic Missile auto_hit + lab swap
+
+- **Sources:** `combat.py` auto_hit branch; `seed.py` Damage Modifiers Lab; `todo.md` 1.3 partial
+- **Updated:** `concepts/spell-system.md`, `concepts/seed-test-encounters.md`, `entities/seed-data.md`, `backlog/open-priorities.md`, `log.md`
+- **Notes:** Magic Missile darts auto-deal force damage (modifiers applied). Lab uses Magic Missile instead of Spiritual Weapon. Phase 1.3 Magic Missile checked off inline; other 1.3 stubs remain. Next PR still 1.2.
+
+## [2026-07-11] ingest | Zone immunity still logs aoe_damage
+
+- **Sources:** Bugbot finding on PR #46 — no-save zone ticks skipped events when immunity zeroed damage
+- **Updated:** `combat.py` `_apply_zone_damage` / `_log_saving_throw` / spell save descriptions; tests
+- **Notes:** Post-mod 0 damage still emits log with `immune` note so combat log matches the scrubbed tick.
+
+## [2026-07-11] ingest | Pre-merge Bugbot + architecture review rule
+
+- **Sources:** `.cursor/rules/pre-merge-review.mdc` (new); `dnd-sim.mdc` pointer
+- **Updated:** `concepts/dev-workflow.md`, `log.md`
+- **Notes:** Before merging a PR, agents must run Bugbot and a separate architecture review against coupling invariants. Not required at PR open.
+
+## [2026-07-11] ingest | Phase 1.1 damage modifiers all paths
+
+- **Sources:** codebase (`combat_helpers.apply_damage_modifiers`, `_deal_damage`, OA, bonus, spells/zones); `todo.md` 1.1 checked
+- **Updated:** `backlog/open-priorities.md`, `synthesis.md`, `concepts/coupling-and-invariants.md`, `concepts/event-schema.md`, `concepts/frontend-replay.md`, `concepts/spell-system.md`
+- **Notes:** Resist/vuln/immune now on spell, zone, OA, and bonus damage (not weapons-only). Log/details use post-mod amounts + notes. Documented combat log ↔ canvas honesty invariant. Next: Phase 1.2 monster saves.
+
 ## [2026-07-11] ingest | Prototype = full combat first
 
 - **Sources:** `raw/todo.md` (reprioritize: full combat + local UX in prototype; Docker/Postgres post-prototype)

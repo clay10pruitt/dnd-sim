@@ -1,0 +1,34 @@
+---
+description: Require Bugbot + architecture review before merging a PR
+alwaysApply: true
+---
+
+# Pre-merge review gate
+
+Before **merging** a PR (not required when only *opening* a PR), agents must run both reviews below and report findings to the user. Do not merge until the user has seen the results (or explicitly waived them).
+
+## 1. Bugbot
+
+Follow the `review-bugbot` skill: launch one `bugbot` subagent (`readonly: true`) with `Diff: branch changes` against the PR branch vs base (`main` unless told otherwise).
+
+## 2. Architecture review
+
+Launch one **separate** read-only agent (`Task`, `subagent_type: generalPurpose` or `explore`, `readonly: true`) that reviews **branch changes** for architectural faults — not a full product rewrite.
+
+Prompt it to check against:
+
+- `wiki/concepts/coupling-and-invariants.md` (placement IDs, event channels, pure replay fold, **combat log ↔ canvas honesty**, seeded rolls, batch sim)
+- `wiki/concepts/event-schema.md` and related concept pages for the touched area
+- Double-application / missed call sites for shared helpers
+- Accidental coupling breaks (engine ↔ CombatView replay contract)
+
+Ask for a short severity-ordered list of issues (or “no glaring faults”).
+
+## Timing
+
+| Moment | Required? |
+|--------|-----------|
+| Opening / pushing a PR for CI | No |
+| Before merge (or when user asks to merge) | **Yes — both reviews** |
+
+If the user says merge/ship/land the PR and reviews have not run this session, run them first, summarize, then proceed only if they confirm (or if both come back clean and they already asked to merge).

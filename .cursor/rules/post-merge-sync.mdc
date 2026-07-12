@@ -1,0 +1,17 @@
+---
+description: After merging a PR, pull and switch back to local main
+alwaysApply: true
+---
+
+# Post-merge local sync
+
+After a PR is **merged** (by you or confirmed merged), sync the local workspace before starting unrelated work:
+
+1. `git checkout main` (or the repo default base branch)
+2. `git pull` (fast-forward to the merge commit / updated remote main)
+3. Confirm clean working tree / up-to-date with `origin/main`
+4. Optionally delete the merged feature branch locally: `git branch -d cursor/…` (only if fully merged)
+
+Do **not** keep working on the old feature branch after merge unless the user explicitly asks for follow-up commits on that branch.
+
+If checkout/pull is blocked by local uncommitted changes, ask before stashing or discarding.

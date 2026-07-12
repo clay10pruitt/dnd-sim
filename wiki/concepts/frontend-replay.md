@@ -3,7 +3,7 @@ type: concept
 title: Frontend replay
 description: CombatView scrubber, animations, HP and zones
 tags: [frontend, replay, ui]
-updated: 2026-07-08
+updated: 2026-07-11
 sources: [todo.md]
 ---
 
@@ -18,6 +18,8 @@ No live combat — UI replays precomputed `run.events` by round/turn. State help
 - `replayCreatureStats.ts` — HP from combat events
 - `replayState.ts` — zones, animation pipeline
 - `turnReplaySequence.ts` — turn ordering
+
+The sidebar combat log (`filterVisibleLogEvents`) and the canvas share the same scrub/animation cursor. Event text and `details` must stay honest with what the map shows — [[concepts/coupling-and-invariants]].
 
 ## Implemented UX
 
@@ -48,4 +50,5 @@ Most bonus actions and `use_feature` (Cunning Action Hide, Channel Divinity, Gra
 ## Related
 
 - [[concepts/combat-model]] — event types
-- [[backlog/open-priorities#P5 — Frontend / UX]]
+- [[concepts/coupling-and-invariants]] — log ↔ canvas honesty
+- [[backlog/open-priorities]]
