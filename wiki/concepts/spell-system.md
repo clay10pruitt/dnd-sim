@@ -4,7 +4,7 @@ title: Spell system
 description: Catalogue, engine paths, gaps, priorities
 tags: [spells, magic, combat]
 updated: 2026-07-12
-sources: [todo.md]
+sources: [todo.md, wiki/backlog/catalog-spells.md]
 ---
 
 # Spell system
@@ -42,14 +42,16 @@ Save-based control applies conditions + concentration. Gaps: forced flee, Slow a
 
 ## Not seeded (2024 PHB backlog)
 
-Haste, Polymorph, Hex, smites, summons, Counterspell, Absorb Elements, etc. — see `todo.md` **Spell system backlog — 2024 PHB exclusions**.
+Full name checklist: [[backlog/catalog-spells]]. Priority examples: Haste, Polymorph, Hex, smites, summons, Counterspell, Absorb Elements. Pure social/exploration → `OOS` in that catalog.
 
 ## Roadmap placement
 
-Near-term: Phases **1–4**. Full combat catalogue (Counterspell, Hex, Haste, summons, Metamagic, …) is **prototype Phase 5** — in scope before Docker/infra. Pure social/exploration spells stay out of scope.
+Near-term: Phases **1–4**. Full combat catalogue is **prototype Phase 5** (systems 5.1–5.8, seeding 5.13) — in scope before Docker/infra. Engine blockers: [[backlog/engine-capabilities]].
 
 ## Related
 
 - [[concepts/action-economy]] — cast spell as action/BA
 - [[concepts/ai-and-targeting]] — `can_cast_spell_at`, AoE placement
+- [[backlog/catalog-spells]]
+- [[backlog/rules-coverage]]
 - [[backlog/open-priorities]]

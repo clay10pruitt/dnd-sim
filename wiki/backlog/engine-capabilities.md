@@ -1,0 +1,92 @@
+---
+type: backlog
+title: Engine capabilities
+description: Systems required for full 2024 combat coverage; feasibility notes
+tags: [backlog, rules-coverage, engine]
+updated: 2026-07-12
+sources: [todo.md]
+---
+
+# Engine capabilities
+
+Spine of Phase 5. Catalog rows reference **IDs** in the first column. Feasibility notes live here (not duplicated on every spell/monster).
+
+Status: `Missing` | `Partial` | `Done` | `Exception`
+
+## Core effect & condition systems
+
+| ID | Capability | Status | Blocks | Notes |
+|----|------------|--------|--------|-------|
+| `cap.damage_modifiers` | Resist / immune / vulnerable on all damage paths | Done | spells, traits, items | Applied via `apply_damage_modifiers` (Phase 1.1) |
+| `cap.stored_debuffs` | Wire stored effect fields on rolls/heals/attacks | Partial | spells | Phase 1.4: speed_reduction, prevent_healing, penalty dice, bestow_curse, etc. |
+| `cap.special_effects` | Spell `effects[].type` handlers (teleport, push, multi_ray, …) | Partial | spells | Magic Missile `auto_hit` Done; stubs remain — see Phase 1.3 / 4.2 |
+| `cap.conditions_full` | Registry for every combat condition + exhaustion | Partial | spells, monsters | Missing: banished, confused, cursed, heavily_obscured, deafened, petrified, exhaustion levels |
+| `cap.repeat_saves` | End-of-turn / end-of-duration repeat saves | Missing | control spells | Hold Person, Web, etc. (Phase 2.1) |
+| `cap.slow_action_cap` | Slow: one attack **or** spell per turn | Missing | Slow spell | Phase 2.2; action-economy gate in turn loop |
+| `cap.dominate` | Dominated creature fights for caster team full duration | Partial | Dominate Person | Charmed + SimpleAI override exists; full puppet incomplete |
+
+## Monster & trait systems
+
+| ID | Capability | Status | Blocks | Notes |
+|----|------------|--------|--------|-------|
+| `cap.monster_save_actions` | Resolve `save_dc` + `save_ability` on monster actions | Missing | monsters | Phase 1.2; AI must select |
+| `cap.traits` | Generic trait hooks (Pack Tactics, Magic Resistance, Legendary Resistance, weapon riders) | Missing | monsters, items | Prefer data-driven flags over per-monster code |
+| `cap.monster_reactions` | Monster reaction actions (Redirect, Whirlwind, …) | Missing | monsters | Reuse reaction timing; not only PC reactions |
+| `cap.legendary` | Post-turn legendary action budget + AI picks | Missing | high-CR MM | Schema seeded on Mummy Lord; **no engine loop** |
+| `cap.lair` | Lair action phase (initiative 20 / round rules as designed) | Missing | lair monsters | No model field yet — add + loop |
+| `cap.recharge` | Recharge N–6 abilities | Missing | many MM | Track last use; roll at turn start |
+| `cap.flanking` | Optional flanking / Pack Tactics advantage | Missing | Tier I identity | Phase 3.1 |
+| `cap.weapon_range` | Enforce weapon max range | Missing | ranged | Phase 3.6 |
+
+## Spell & action-economy systems
+
+| ID | Capability | Status | Blocks | Notes |
+|----|------------|--------|--------|-------|
+| `cap.reaction_spells` | General reaction/interrupt spell framework | Partial | Counterspell, Absorb Elements, Rebuke, Fire Shield | Shield is special-cased; generalize interrupt points in attack/cast pipeline — **feasible** |
+| `cap.economy_transformers` | Extra actions, Mirror Image, Blink, Enlarge/Reduce, … | Missing | Haste, Blink, … | Haste needs extra limited action; Mirror Image needs attack absorption layer |
+| `cap.summons` | Summoned creature combatants on grid | Missing | Conjure *, Animate Dead, familiar combat | Spawn CreatureState, initiative, AI, cleanup on dismiss/0 HP |
+| `cap.transforms` | Polymorph / Wild Shape combat forms | Missing | Druid, Polymorph | Swap stats/actions; revert on drop; concentration where required |
+| `cap.weapon_riders` | Hex, Hunter’s Mark, smites, cantrip blades, Divine Favor | Partial | spells | Hunter’s Mark partial; smites/Hex/blade cantrips Missing |
+| `cap.zones_barriers` | Walls that block movement / LOS | Partial | Wall of Ice, Blade Barrier polish | `wall_barrier` stub; zones tick Done |
+
+## Class / feat / item systems
+
+| ID | Capability | Status | Blocks | Notes |
+|----|------------|--------|--------|-------|
+| `cap.weapon_mastery` | Eight masteries on hit/miss (Cleave, Nick, …) | Missing | martials | 2024 PHB core; hooks in `AttackAction` — **feasible** |
+| `cap.fighting_styles` | Archery, Defense, Dueling, Protection, … | Partial | fighters/paladins/rangers | TWF damage mod incidental; Dueling seeded descriptively only |
+| `cap.feats` | Combat origin/general/epic feats as data + hooks | Missing | PCs | Start with combat-relevant; skip pure exploration feats as `OOS` |
+| `cap.metamagic` | Sorcery points + Metamagic options | Missing | Sorcerer | Resource pool + cast-time modifiers |
+| `cap.subclass_kits` | Maneuvers, Channel Divinity variants, auras, invocations, … | Partial | subclasses | Many chassis features Done; most subclass kits Missing |
+| `cap.magic_items` | +N, charges, riders, attunement flag | Missing | DMG items | Equipment JSON cosmetic today; need item effects pipeline |
+| `cap.computed_ac` | AC from armor/shield/items (optional vs flat AC) | Missing | items, armor feats | Today AC is creature stat — may stay Exception with item bonuses applied as modifiers |
+
+## AI & polish (supporting)
+
+| ID | Capability | Status | Blocks | Notes |
+|----|------------|--------|--------|-------|
+| `cap.ai_tradeoffs` | Self/ally AoE EV, Disengage skip, tank for concentration | Missing | tactics | Phase 4.6 |
+| `cap.ai_resources` | Creature Strategies / resource knobs | Missing | high-CR | Phase 5 content after 4.6 |
+| `cap.bardic_consume` | Bardic Inspiration die consumption on rolls | Missing | Bard | Phase 4.5 |
+| `cap.events_contract` | Combat event logging / replay honesty | Partial | frontend | Phase 4.1 |
+| `cap.pathfinding` | Clogged halls, squeeze/wait, diagonal policy | Partial | maps | Phase 4.3 |
+| `cap.stalemate` | Draw detection vs silent 100-round cap | Missing | UX | Phase 4.4 |
+
+## Feasibility summary (hard cases)
+
+| Concern | Verdict |
+|---------|---------|
+| Counterspell / interrupt timing | Possible — need cast/attack interrupt hooks + reaction economy |
+| Legendary + lair loops | Possible — extend `CombatRunner` round structure |
+| Summons / Wild Shape | Possible but large — new combatants + form swap; plan AI ownership |
+| Full MM 500+ seed | Content scale, not engine-impossible; prototype bar = patterns + exemplars |
+| Computed AC from armor tables | Optional; flat AC + item modifiers may be enough (document Exception) |
+| Pure social spells / exploration items | `OOS` — do not implement |
+
+## Related
+
+- [[rules-coverage]]
+- `todo.md` Phase 5
+- [[concepts/spell-system]]
+- [[entities/conditions-registry]]
+- [[entities/features-registry]]

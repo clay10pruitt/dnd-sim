@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-12] ingest | Rules-coverage TODO + catalogs
+
+- **Sources:** `todo.md` Phase 5 rewrite; new `wiki/backlog/rules-coverage.md`, `engine-capabilities.md`, `catalog-*.md`
+- **Updated:** `todo.md`, `backlog/open-priorities.md`, `sources/todo-summary.md`, `index.md`, `synthesis.md`, `concepts/action-economy.md`, `concepts/spell-system.md`, `.cursor/rules/llm-wiki.mdc`, `.cursor/rules/dnd-sim.mdc`, `log.md`
+- **Notes:** 1C+2A — lean primary todo; heavy PHB 2024 / DMG 2024 / MM 2025 combat catalogs under wiki/backlog. Names + status + `cap.*` blockers only (no rule text). Phase 5.0 checked off. Next PR still 1.2.
+
 ## [2026-07-12] ingest | Damage Modifiers Lab seed encounter
 
 - **Sources:** `backend/seed.py` (Lab Floor map, Lab Caster + Ember/Ashen dummies, encounter wiring); `backend/engine/ai/planner.py` (cantrip score floor 1.5)

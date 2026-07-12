@@ -70,9 +70,10 @@ Compiled knowledge: **`wiki/index.md`** (backlog from `todo.md`, concepts, entit
 
 ## Backlog
 
-Ordered roadmap in **`todo.md`**. Compile: **`wiki/backlog/open-priorities.md`**.
+Ordered roadmap in **`todo.md`**. Compile: **`wiki/backlog/open-priorities.md`**.  
+Full PHB/DMG/MM combat inventory: **`wiki/backlog/rules-coverage.md`** (open hub + one catalog for Phase 5 work; not every catalog by default).
 
-**Prototype:** full **5e 2024 combat** + local UX (Phases 1–7). Start at Phase 1.1 unless the user says otherwise.
+**Prototype:** full **5e 2024 combat** + local UX (Phases 1–7). Start at Phase 1.2 unless the user says otherwise (1.1 done).
 
 **Post-prototype only:** Docker, PostgreSQL, workers, deploy — do not prioritize while combat coverage is incomplete.
 

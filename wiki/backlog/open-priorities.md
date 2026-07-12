@@ -11,6 +11,8 @@ sources: [todo.md]
 
 **Source of truth:** `raw/todo.md`. Work **top to bottom**.
 
+**Full rules inventory:** [[rules-coverage]] (hub) — open only when doing Phase 5 / catalogue work, plus **one** domain catalog.
+
 ## Staging
 
 | Stage | Focus |
@@ -24,9 +26,15 @@ sources: [todo.md]
 2. **Control** — repeat saves; Slow; conditions; Rebuke; Dominate  
 3. **Encounter identity** — Pack Tactics/flank; Redirect; Pact Axe; legendary; Magic Resistance; weapon range  
 4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs  
-5. **Full 2024 combat** — reaction spells, smites/Haste/summons, Metamagic, styles, feats, legendary/AI  
+5. **Full 2024 combat** — engine capabilities then content (see below)  
 6. **Local UX** — shortbow, labels, run history, placement, map editor, BA feedback  
 7. **Local quality** — integration tests, TestClient, coverage, README (no Docker)
+
+### Phase 5 (systems spine)
+
+See `todo.md` Phase 5 and [[engine-capabilities]]. Order: special effects → conditions → traits → monster actions/reactions → legendary/lair → reaction spells → economy transformers → summons/transforms → weapon mastery → styles/feats → subclass kits → magic items → catalog seeding (**5.13**).
+
+Coverage bar: capability matrix `Done`/`Exception`; every PHB class seeded; no silent spell stubs; MM pattern exemplars; representative DMG items.
 
 ## Post-prototype
 
@@ -38,8 +46,11 @@ Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD
 
 **Partial on 1.3:** Magic Missile (`auto_hit`) done; other high-frequency stubs remain.
 
+**Done:** Phase **5.0** rules-coverage catalogs landed (tracking only).
+
 ## Related
 
+- [[rules-coverage]]
 - [[sources/todo-summary]]
 - [[synthesis]]
 - [[concepts/seed-test-encounters]]
