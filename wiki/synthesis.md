@@ -9,11 +9,12 @@ sources: [todo.md, codebase]
 
 # Project synthesis
 
-Backlog source of truth: `raw/todo.md` → [[backlog/open-priorities]].
+Backlog source of truth: `raw/todo.md` → [[backlog/open-priorities]].  
+Full combat rules inventory: [[backlog/rules-coverage]] (engine matrix + catalogs; load on demand).
 
 ## Product scope
 
-**Prototype:** full **D&D 5e 2024 combat** fidelity + usable local app (SQLite). Social/exploration out of scope. Documented streamlining exceptions OK.
+**Prototype:** full **D&D 5e 2024 combat** fidelity + usable local app (SQLite). Social/exploration out of scope. Documented streamlining exceptions OK. Phase 5 = engine capabilities then content checklists (PHB/DMG/MM names only — no rule-text copies).
 
 **Post-prototype only:** Docker, PostgreSQL, background workers, deploy/CD — after local combat is complete.
 
@@ -46,7 +47,9 @@ CRUD complete. CombatView replay rich. Gaps: run history UI unused API, shortbow
 
 ## Roadmap north star (prototype)
 
-1. Correctness → 2. Control → 3. Encounter identity → 4. Engine polish → **5. Full 2024 combat** → 6. Local UX → 7. Local quality  
+1. Correctness → 2. Control → 3. Encounter identity → 4. Engine polish → **5. Full 2024 combat** (systems 5.0–5.12, seeding 5.13) → 6. Local UX → 7. Local quality  
+
+Phase **5.0** (rules-coverage catalogs) is landed. Next implementation PR remains Phase **1.2**.
 
 **After prototype:** Docker / Postgres / workers / deploy.
 

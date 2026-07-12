@@ -52,13 +52,22 @@ For current-state questions, prefer `wiki/synthesis.md` over re-scanning the who
 | Change type | Wiki pages to touch |
 |-------------|---------------------|
 | `todo.md` only | `backlog/open-priorities.md`, `sources/todo-summary.md`, maybe `synthesis.md` |
-| Spell / targeting | `concepts/spell-system.md`, `entities/spell-targeting.md`, backlog if items closed |
+| Phase 5 / rules coverage | `backlog/rules-coverage.md` + **one** catalog (`catalog-*.md` or `engine-capabilities.md`); do not load all catalogs by default |
+| Spell / targeting | `concepts/spell-system.md`, `entities/spell-targeting.md`, `backlog/catalog-spells.md` if status changed |
 | Actions / economy | `concepts/action-economy.md`, `entities/action-hierarchy.md` |
 | AI | `concepts/ai-and-targeting.md` |
-| Conditions | `entities/conditions-registry.md`, `concepts/spell-system.md` if control spells |
+| Conditions | `entities/conditions-registry.md`, `backlog/catalog-conditions.md` if status changed |
 | Combat loop / events | `entities/combat-runner.md`, `concepts/combat-model.md` |
 | CombatView / replay | `concepts/frontend-replay.md` |
 | Dev / CI / stack | `concepts/dev-workflow.md`, `overview.md` |
+
+### Agent loading (backlog)
+
+| Task | Read |
+|------|------|
+| Normal implementation | `todo.md` + `wiki/backlog/open-priorities.md` |
+| Phase 5 / catalogue work | Also `wiki/backlog/rules-coverage.md` + one domain catalog |
+| Never by default | Every `catalog-*.md` at once |
 
 ### Exemptions (no wiki edit)
 

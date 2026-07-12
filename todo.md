@@ -4,7 +4,9 @@ Ordered product roadmap. Do work **top to bottom**.
 
 **Agents:** `.cursor/rules/dnd-sim.mdc` (ops) · **`wiki/index.md`** (architecture) · this file (what to build next).
 
-**Last revised:** Jul 2026 (prototype = full combat locally; infra after).
+**Full rules inventory (heavy):** [`wiki/backlog/rules-coverage.md`](wiki/backlog/rules-coverage.md) — PHB 2024 / DMG 2024 / MM 2025 combat catalogs. Open the hub + **one** domain catalog when doing Phase 5 work; do **not** load every catalog by default.
+
+**Last revised:** Jul 2026 (prototype = full combat locally; infra after). Rules-coverage catalogs added.
 
 ---
 
@@ -14,20 +16,37 @@ Build a **D&D 5e (2024) combat simulator**: seeded AI-vs-AI fights that follow 2
 
 | In scope | Out of scope |
 |----------|--------------|
-| Combat rounds, initiative, attacks, saves, battle spells, conditions, reactions, legendary actions, combat class features / feats / styles | Social interaction, exploration, downtime, shopping, NPC dialogue |
-| Summons, Wild Shape *as combat forms*, metamagic, smites, etc. | Pure non-combat utility unless it has a clear combat effect |
+| Combat rounds, initiative, attacks, saves, battle spells, conditions, reactions, legendary actions, combat class features / feats / styles / weapon masteries | Social interaction, exploration, downtime, shopping, NPC dialogue |
+| Summons, Wild Shape *as combat forms*, metamagic, smites, combat magic items | Pure non-combat utility unless it has a clear combat effect |
 | Simplifications when they **streamline development** — document the exception, close later | House rules presented as official 5e without a label |
+| Catalogs of **names + status + engine blockers** (no copied rule text) | Pasting PHB/DMG/MM prose into the repo |
 
-**Fidelity rule:** default to 2024 combat rules. Exceptions OK when full fidelity would block progress — note them in PRs / wiki.
+**Fidelity rule:** default to 2024 combat rules (PHB / DMG / MM 2025). Exceptions OK when full fidelity would block progress — note them in PRs / wiki / catalogs as `Exception`.
 
 ### Prototype vs post-prototype
 
 | Stage | Means |
 |-------|--------|
-| **Prototype** | Fully featured **combat** app running **locally** (SQLite + Vite + uvicorn). All combat rules work; UX is usable. |
+| **Prototype** | Fully featured **combat** app running **locally** (SQLite + Vite + uvicorn). Engine capabilities for 2024 combat work; UX is usable; catalogs track remaining content. |
 | **Post-prototype** | Containerization, PostgreSQL, background workers, deploy/CD — **after** local combat is complete. |
 
 Do **not** start Docker/Postgres/deploy while combat coverage is still thin.
+
+### Agent loading rule
+
+| Task | Read |
+|------|------|
+| Normal implementation | This file + `wiki/backlog/open-priorities.md` |
+| Phase 5 / rules coverage | Also `wiki/backlog/rules-coverage.md` + **one** catalog for the domain |
+| Never by default | All catalogs at once |
+
+### Prototype coverage bar (Phase 5 exit)
+
+- Every row in [`wiki/backlog/engine-capabilities.md`](wiki/backlog/engine-capabilities.md) is `Done` or `Exception`.
+- Every PHB **class** has ≥1 seeded combat-capable build (subclass depth may lag).
+- Combat-relevant **PHB spells** are `Done`, `Exception`, or `OOS` — no silent stubs.
+- **MM:** pattern coverage proven on exemplars; remaining monster name rows may stay checklist backlog.
+- **DMG combat items:** item systems work; representative set seeded; rest stay catalog rows.
 
 ---
 
@@ -43,8 +62,9 @@ Do **not** start Docker/Postgres/deploy while combat coverage is still thin.
 | Conditions registry (attack rolls, turn-skip, movement) | Done (Slow cap + repeat saves open) |
 | Many resource-pool class features + AI usage | Done (more still ahead — Phase 5) |
 | P0 correctness bugs | Fixed |
+| Rules-coverage wiki catalogs (tracking) | Done (Phase 5.0) |
 
-Architecture → `wiki/synthesis.md`, `wiki/concepts/`.
+Architecture → `wiki/synthesis.md`, `wiki/concepts/`. Full inventory → `wiki/backlog/rules-coverage.md`.
 
 ---
 
@@ -58,13 +78,16 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
   Apply `apply_damage_modifiers` in spell `_deal_damage`, zone ticks, OA, and bonus damage (not only weapon attacks).
 
 - [ ] **1.2 Monster save actions**  
-  Resolve `save_dc` + `save_ability` (Pirate Panache / Captain's Charm, Mummy Dreadful Glare). AI must select these.
+  Resolve `save_dc` + `save_ability` (Pirate Panache / Captain's Charm, Mummy Dreadful Glare). AI must select these.  
+  → capability `cap.monster_save_actions`
 
 - [ ] **1.3 High-frequency spell stubs**  
-  Magic Missile (`auto_hit`) **done**; remaining: Eldritch Blast / Scorching Ray (`multi_ray`), Thunderwave (`push`), Misty Step (`teleport`), Sleep (`sleep_hp_pool`) + Fog Cloud (`heavily_obscured`).
+  Magic Missile (`auto_hit`) **done**; remaining: Eldritch Blast / Scorching Ray (`multi_ray`), Thunderwave (`push`), Misty Step (`teleport`), Sleep (`sleep_hp_pool`) + Fog Cloud (`heavily_obscured`).  
+  → `cap.special_effects`, `cap.conditions_full`
 
 - [ ] **1.4 Wire stored debuff effects that already cast**  
-  `speed_reduction_ft`, `prevent_healing`, `disadvantage_on_next_attack`, `disadvantage_on_str_attacks`, `save_penalty_die`, `attack_penalty_die`, `bestow_curse`.
+  `speed_reduction_ft`, `prevent_healing`, `disadvantage_on_next_attack`, `disadvantage_on_str_attacks`, `save_penalty_die`, `attack_penalty_die`, `bestow_curse`.  
+  → `cap.stored_debuffs`
 
 **Exit:** Tier II–IV respect damage types and save-based monster actions; common stubs work; xfail count drops sharply.
 
@@ -72,11 +95,11 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
 
 ### Phase 2 — Control depth
 
-- [ ] **2.1 End-of-turn repeat saves** for concentration control (Hold Person, Web, …).
-- [ ] **2.2 Slow 1-action cap** — attack **or** spell per turn.
-- [ ] **2.3 Registry gaps** — `banished` / `confused` / `cursed` / `heavily_obscured`.
-- [ ] **2.4 Hellish Rebuke** — seeded; reaction loop exists.
-- [ ] **2.5 Dominate Person** — fight for caster for full duration.
+- [ ] **2.1 End-of-turn repeat saves** for concentration control (Hold Person, Web, …). → `cap.repeat_saves`
+- [ ] **2.2 Slow 1-action cap** — attack **or** spell per turn. → `cap.slow_action_cap`
+- [ ] **2.3 Registry gaps** — `banished` / `confused` / `cursed` / `heavily_obscured` (+ deafened / petrified / exhaustion as needed). → `cap.conditions_full`
+- [ ] **2.4 Hellish Rebuke** — seeded; reaction loop exists. → `cap.reaction_spells`
+- [ ] **2.5 Dominate Person** — fight for caster for full duration. → `cap.dominate`
 
 **Exit:** Control lasts until save/break; Slow and Dominate feel correct; Cultist Rebuke fires.
 
@@ -84,12 +107,12 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
 
 ### Phase 3 — Encounter identity
 
-- [ ] **3.1 Pack Tactics + flanking attack advantage**
-- [ ] **3.2 Goblin Boss Redirect Attack**
-- [ ] **3.3 Fiend Cultist Pact Axe fire rider**
-- [ ] **3.4 Legendary actions** (Mummy Lord loop) + Legendary Resistance
-- [ ] **3.5 Magic Resistance** on spell saves
-- [ ] **3.6 Weapon max-range enforcement**
+- [ ] **3.1 Pack Tactics + flanking attack advantage** → `cap.traits`, `cap.flanking`
+- [ ] **3.2 Goblin Boss Redirect Attack** → `cap.monster_reactions`
+- [ ] **3.3 Fiend Cultist Pact Axe fire rider** → `cap.traits`
+- [ ] **3.4 Legendary actions** (Mummy Lord loop) + Legendary Resistance → `cap.legendary`, `cap.traits`
+- [ ] **3.5 Magic Resistance** on spell saves → `cap.traits`
+- [ ] **3.6 Weapon max-range enforcement** → `cap.weapon_range`
 
 **Exit:** Tier I–IV signature abilities change outcomes.
 
@@ -99,12 +122,12 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
 
 Do this before large catalogue expansion.
 
-- [ ] **4.1 Combat event logging review** — emit order, replay contract, concentration/zone consistency.
-- [ ] **4.2 Remaining special-effect stubs** — Witch Bolt, Chain Lightning, Harm max-HP, Irresistible Dance, Disintegrate, Sunbeam refire, Wall of Ice `wall_barrier`.
-- [ ] **4.3 Pathfinding** — clogged hallways, ally squeeze/wait, A* guide edges, `strict_diagonals` if needed.
-- [ ] **4.4 Stalemate handling** — replace silent 100-round cap with draw detection + clear UI.
-- [ ] **4.5 Bardic Inspiration consumption** on rolls/saves.
-- [ ] **4.6 AI tactical trade-offs** — self/ally AoE when EV-positive; skip Disengage when worth it; tank for concentration.
+- [ ] **4.1 Combat event logging review** — emit order, replay contract, concentration/zone consistency. → `cap.events_contract`
+- [ ] **4.2 Remaining special-effect stubs** — Witch Bolt, Chain Lightning, Harm max-HP, Irresistible Dance, Disintegrate, Sunbeam refire, Wall of Ice `wall_barrier`. → `cap.special_effects`, `cap.zones_barriers`
+- [ ] **4.3 Pathfinding** — clogged hallways, ally squeeze/wait, A* guide edges, `strict_diagonals` if needed. → `cap.pathfinding`
+- [ ] **4.4 Stalemate handling** — replace silent 100-round cap with draw detection + clear UI. → `cap.stalemate`
+- [ ] **4.5 Bardic Inspiration consumption** on rolls/saves. → `cap.bardic_consume`
+- [ ] **4.6 AI tactical trade-offs** — self/ally AoE when EV-positive; skip Disengage when worth it; tank for concentration. → `cap.ai_tradeoffs`
 
 **Exit:** No silent stub xfails without a documented exception; pathfinding OK on seeded maps; fewer artificial stalemates.
 
@@ -112,28 +135,45 @@ Do this before large catalogue expansion.
 
 ### Phase 5 — Full 2024 combat coverage (prototype core)
 
-**This is still prototype work.** Goal: a typical combat encounter can be modeled without “descriptive only” sheet text. Document temporary exceptions; prefer closing them before calling the prototype done.
+**This is still prototype work.** Engine systems first; content checklists live under [`wiki/backlog/rules-coverage.md`](wiki/backlog/rules-coverage.md). Document temporary exceptions as `Exception` in catalogs; prefer closing them before calling the prototype done.
 
-**Spells & reactions**
+Phases 1–4 capabilities are prerequisites where linked — do not re-implement; finish those exits (or note blocked-on).
 
-- [ ] **5.1** Reaction spells: Counterspell, Absorb Elements, Fire Shield (after 2.4)
-- [ ] **5.2** Weapon-rider / mark spells: Hex, smites, Booming/Green-Flame Blade, True Strike, Divine Favor, Magic Weapon, Hunter’s Mark polish, …
-- [ ] **5.3** Action-economy transformers: Haste, Blink, Far Step, Mirror Image, Enlarge/Reduce, …
-- [ ] **5.4** Summons / combat transforms: Conjure *, Animate Dead, Find Familiar (combat pet), Polymorph / Wild Shape **combat forms**
-- [ ] **5.5** Seed remaining **combat-relevant** 2024 PHB spells (skip pure social/exploration)
+| ID | Milestone | Capability IDs | Catalog |
+|----|-----------|----------------|---------|
+| **5.0** | Rules-coverage hub + matrix + catalogs | — | [hub](wiki/backlog/rules-coverage.md) |
+| **5.1** | Stored-effect / special-effect completion | `cap.stored_debuffs`, `cap.special_effects` (ties 1.3–1.4, 4.2) | spells |
+| **5.2** | Condition registry completeness + Slow / repeat saves | `cap.conditions_full`, `cap.slow_action_cap`, `cap.repeat_saves`, `cap.dominate` (ties Phase 2) | conditions |
+| **5.3** | Generic **trait** hooks | `cap.traits`, `cap.flanking` (ties 3.1, 3.3, 3.5) | monsters |
+| **5.4** | Monster **save actions** + reactions | `cap.monster_save_actions`, `cap.monster_reactions` (ties 1.2, 2.4, 3.2) | monsters |
+| **5.5** | **Legendary + lair** action loop | `cap.legendary`, `cap.lair`, `cap.recharge` | monsters |
+| **5.6** | **Reaction-spell / interrupt** framework | `cap.reaction_spells` | spells |
+| **5.7** | Action-economy transformers | `cap.economy_transformers` | spells |
+| **5.8** | **Summons / combat transforms** | `cap.summons`, `cap.transforms` | spells, classes (Druid) |
+| **5.9** | **Weapon Mastery** | `cap.weapon_mastery` | features-feats |
+| **5.10** | Fighting Styles + combat **feats** | `cap.fighting_styles`, `cap.feats` | features-feats |
+| **5.11** | Remaining class/subclass **feature systems** | `cap.metamagic`, `cap.subclass_kits`, `cap.bardic_consume` | classes |
+| **5.12** | Combat **magic items** | `cap.magic_items`, `cap.computed_ac` | items |
+| **5.13** | Content seeding pass | — | all catalogs until coverage bar |
 
-**Class features, feats, styles**
+Checklist:
 
-- [ ] **5.6** Remaining combat class features (Metamagic + sorcery points, Mystic Arcanum, Aura of Protection/Courage, …)
-- [ ] **5.7** Fighting Styles beyond incidental TWF (Dueling, Archery, Protection, …)
-- [ ] **5.8** Combat-relevant feats (attack / AC / saves / reactions in a fight)
+- [x] **5.0** Hub + engine matrix + catalogs landed
+- [ ] **5.1** Stored / special effects honest for seeded spells
+- [ ] **5.2** Conditions + Slow + repeat saves + Dominate
+- [ ] **5.3** Generic traits (Pack Tactics, Magic/Legendary Resistance, riders)
+- [ ] **5.4** Monster save actions + monster reactions
+- [ ] **5.5** Legendary + lair (+ recharge) loops
+- [ ] **5.6** General reaction-spell / interrupt framework (beyond Shield)
+- [ ] **5.7** Haste / Blink / Mirror Image / Enlarge-Reduce class of effects
+- [ ] **5.8** Summons + Polymorph / Wild Shape combat forms
+- [ ] **5.9** Weapon Mastery (eight properties)
+- [ ] **5.10** Fighting Styles + combat-relevant feats
+- [ ] **5.11** Metamagic, auras, maneuvers, remaining subclass kits; seed Druid PC
+- [ ] **5.12** Magic-item pipeline + representative DMG combat items
+- [ ] **5.13** Work catalog checklists until [prototype coverage bar](#prototype-coverage-bar-phase-5-exit)
 
-**Monsters & AI**
-
-- [ ] **5.9** Full legendary / lair patterns as needed for higher-CR fights
-- [ ] **5.10** Creature Strategies / AI resource knobs (after 4.6)
-
-**Exit:** Combat sheets match engine for seeded + typical 2024 encounters; remaining gaps are an explicit exception list, not silent stubs.
+**Exit:** Coverage bar met; remaining gaps are explicit `Exception` / checklist backlog, not silent stubs.
 
 ---
 
@@ -181,10 +221,13 @@ Do **not** prioritize these until the prototype exit above is true.
 | Item | Why |
 |------|-----|
 | Social / exploration / downtime simulation | Battle simulator only |
-| Pure non-combat spells/features | Same |
+| Pure non-combat spells/features/items | Same |
 | Manual / human-in-the-loop AI | Removed |
 | Separate Full5e AI mode / 4-tier difficulty UI | Simple (1) / Tactical (2) only |
 | Unlabeled house rules as “official 5e” | Violates fidelity rule |
+| Copying PHB/DMG/MM rule text into the repo | Legal / context; catalogs are names + status |
+| Artificer / non-PHB subclasses (unless books expanded later) | Current books: PHB + DMG + MM only |
+| Seeding every MM monster before systems exit | Pattern coverage first; names stay in catalog |
 | Containerization before combat is done | Post-prototype |
 
 ---
@@ -197,4 +240,4 @@ Do **not** prioritize these until the prototype exit above is true.
 
 ## Completed (pointer)
 
-Historical work lives in git history. Keep this file as the current roadmap only.
+Historical work lives in git history. Keep this file as the current roadmap only. Rules inventory: `wiki/backlog/rules-coverage.md`.

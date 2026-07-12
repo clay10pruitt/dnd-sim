@@ -11,7 +11,23 @@ Catalog of compiled project knowledge. **Read this first**, then open only relev
 | [[overview]] | What the app is; where to start |
 | [[synthesis]] | Current-state snapshot across subsystems |
 | [[backlog/open-priorities]] | Open work compiled from `todo.md` |
+| [[backlog/rules-coverage]] | PHB/DMG/MM combat inventory hub (Phase 5) |
 | [[concepts/coupling-and-invariants]] | Rules agents must not break |
+
+## Rules coverage (Phase 5 catalogs)
+
+Open **hub + one catalog** when doing catalogue work — not all at once.
+
+| Page | Summary |
+|------|---------|
+| [[backlog/rules-coverage]] | Hub, status vocab, coverage bar |
+| [[backlog/engine-capabilities]] | Systems matrix + feasibility |
+| [[backlog/catalog-classes]] | 12 classes × 48 subclasses |
+| [[backlog/catalog-spells]] | Combat spells vs seed/stubs |
+| [[backlog/catalog-features-feats]] | Masteries, styles, combat feats |
+| [[backlog/catalog-conditions]] | Conditions + exhaustion |
+| [[backlog/catalog-monsters]] | MM 2025 patterns + checklists |
+| [[backlog/catalog-items]] | DMG combat magic items |
 
 ## Architecture
 

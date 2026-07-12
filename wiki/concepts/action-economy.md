@@ -3,13 +3,15 @@ type: concept
 title: Action economy
 description: Standard actions, bonus actions, reactions, class features
 tags: [actions, combat, 5e]
-updated: 2026-07-08
+updated: 2026-07-12
 sources: [todo.md]
 ---
 
 # Action economy
 
 Engine: `_execute_turn` dispatches `list[Action]` from AI — see [[entities/action-hierarchy]]. AI class features: `backend/engine/ai/class_features.py`.
+
+Roadmap for missing styles/feats/masteries/metamagic: `todo.md` Phase **5.9–5.11** · catalogs [[backlog/catalog-features-feats]] · [[backlog/catalog-classes]] · capabilities [[backlog/engine-capabilities]].
 
 ## Standard actions — implemented
 
@@ -25,24 +27,21 @@ Second Wind, Action Surge, Indomitable, Rage, Bardic Inspiration, Lay on Hands, 
 
 **AI:** `feature_to_action()` + `suggest_class_features()` — Simple uses ASAP; Tactical uses gates (Action Surge after first Extra Attack batch; rogue Hide before Sneak Attack setup).
 
-**Not implemented:** Metamagic, Mystic Arcanum, Wild Shape — see [[backlog/open-priorities#Excluded class features]].
+**Not implemented yet (Phase 5):** Metamagic, Mystic Arcanum, Wild Shape, Weapon Mastery, general Fighting Styles, combat feats — tracked in catalogs (not “out of scope”).
 
 ## Reactions — implemented
 
 Opportunity attack, Shield, Uncanny Dodge, Deflect Attack. `reaction_used` resets at turn start.
 
-**Open:** Counterspell, Hellish Rebuke, monster reactions, Fire Shield, Protection (feat — out of scope).
+**Open:** Counterspell, Hellish Rebuke, monster reactions, Fire Shield, Protection fighting style — Phase 5.6 / 5.10 (`cap.reaction_spells`, `cap.fighting_styles`).
 
 ## Passives / on-attack
 
 Extra Attack, Sneak Attack, Divine Smite, Reckless Attack, TWF fighting style hook, Unarmored Defense, Evasion (rogue), Channel Divinity (Turn Undead, Preserve Life).
-
-## Out of scope
-
-**Feats and Fighting Styles** are not on the roadmap (seed may list descriptively). TWF modifier is incidental, not a general feat system.
 
 ## Related
 
 - [[concepts/combat-model]]
 - [[entities/conditions-registry]] — Grapple, prone, etc.
 - [[concepts/spell-system]] — cast spell action
+- [[backlog/rules-coverage]]
