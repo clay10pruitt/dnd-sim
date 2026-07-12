@@ -225,7 +225,15 @@ class ActionPlanner:
             origin, direction = placement
             hits = count_enemies_in_aoe(state, actor, spell, origin, direction)
             return spell.level * 2 + max(0, hits - 1) * 0.5
-        return float(spell.level * 2)
+        # Cantrips score 0 via level*2 and lose to move (1.0); keep them above
+        # empty move plans while still below levelled spells and adjacent melee.
+        if spell.level == 0:
+            return 1.5
+        score = float(spell.level * 2)
+        # Auto-hit (Magic Missile) is more reliable than same-level attack rolls.
+        if any(e.get("type") == "auto_hit" for e in (spell.effects or [])):
+            score += 0.25
+        return score
 
     def _build_cast_action(
         self,

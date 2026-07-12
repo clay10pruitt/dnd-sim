@@ -3,7 +3,7 @@ type: backlog
 title: Open priorities
 description: Prototype = full combat locally; infra after
 tags: [backlog, priorities]
-updated: 2026-07-11
+updated: 2026-07-12
 sources: [todo.md]
 ---
 
@@ -36,7 +36,10 @@ Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD
 
 **Phase 1.2** — monster save actions (`save_dc` / `save_ability`) + AI selection.
 
+**Partial on 1.3:** Magic Missile (`auto_hit`) done; other high-frequency stubs remain.
+
 ## Related
 
 - [[sources/todo-summary]]
 - [[synthesis]]
+- [[concepts/seed-test-encounters]]

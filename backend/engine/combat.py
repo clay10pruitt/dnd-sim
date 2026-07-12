@@ -874,6 +874,16 @@ class CombatRunner:
                 desc = f"{base} on {target_label}, restoring {healing} HP."
             else:
                 desc = f"{base} on {target_label}, but {target_label} is already at full health."
+        elif result.get("auto_hit") or (
+            result.get("hit") and (result.get("damage") or result.get("damage_breakdown"))
+            and not spell.attack_type and not spell.save_ability
+        ):
+            damage = result.get("damage", 0)
+            breakdown = result.get("damage_breakdown")
+            dmg_text = f"for {damage} {dmg_type} damage"
+            if breakdown:
+                dmg_text += f" ({breakdown})"
+            desc = f"{base} hits {target_label} {dmg_text} (auto-hit)."
         else:
             desc = f"{base} targeting {target_label}."
 
@@ -985,7 +995,9 @@ class CombatRunner:
                 details["crit"] = True
             if r.get("fumble"):
                 details["fumble"] = True
-            if r.get("damage"):
+            if r.get("auto_hit"):
+                details["auto_hit"] = True
+            if "damage" in r:
                 details["damage"] = r["damage"]
             if r.get("damage_dice"):
                 details["damage_dice"] = r["damage_dice"]
@@ -1182,8 +1194,45 @@ class CombatRunner:
                 result["healing"] = target.current_hp - before
                 result["hit"] = True
 
+        elif any(e.get("type") == "auto_hit" for e in (spell.effects or [])):
+            # Magic Missile — always hits; roll darts (or fall back to damage_dice).
+            auto = next(e for e in (spell.effects or []) if e.get("type") == "auto_hit")
+            darts = max(1, int(auto.get("darts") or 1))
+            dice_per = auto.get("dice_per_dart") or spell.damage_dice or "1d4+1"
+            dart_totals: list[int] = []
+            all_rolls: list[int] = []
+            for _ in range(darts):
+                part, part_rolls = self.roller.parse_and_roll_detailed(dice_per)
+                dart_totals.append(part)
+                all_rolls.extend(part_rolls)
+            damage = sum(dart_totals)
+            breakdown = (
+                f"{darts}×{dice_per} [{', '.join(str(r) for r in all_rolls)}]"
+                f"={damage}, auto-hit"
+            )
+            result["hit"] = True
+            result["auto_hit"] = True
+            result["damage_dice"] = f"{darts}×{dice_per}"
+            result["damage_rolls"] = all_rolls
+            result["damage_modifier"] = 0
+            hp = self._deal_damage(
+                state, actor, target, damage, spell.damage_type or "force",
+            )
+            damage = hp.get("damage", damage)
+            result["damage"] = damage
+            if hp.get("damage_modifier_note"):
+                breakdown = f"{breakdown}, {hp['damage_modifier_note']}"
+            result["damage_breakdown"] = breakdown
+            if target.is_concentrating and damage > 0:
+                conc = self._try_concentration_break(
+                    state, target, damage, run, round_num, turn_pos,
+                )
+                if conc:
+                    result["_concentration_pending"] = conc
+            self._handle_special_effects(state, actor, spell, target, damage)
+
         else:
-            # Utility / buff spell (no attack/save/heal)
+            # Utility / buff spell (no attack/save/heal/auto-hit)
             self._handle_special_effects(state, actor, spell, target, 0)
             result["hit"] = True
 

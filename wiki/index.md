@@ -34,6 +34,7 @@ Catalog of compiled project knowledge. **Read this first**, then open only relev
 | [[concepts/ai-and-targeting]] | Simple vs Tactical, threat, planner |
 | [[concepts/frontend-replay]] | CombatView UX checklist |
 | [[concepts/dev-workflow]] | Venv, seed, CI, reseed |
+| [[concepts/seed-test-encounters]] | How to add a CombatView verification encounter |
 
 ## Entities (subsystems)
 
@@ -46,7 +47,7 @@ Catalog of compiled project knowledge. **Read this first**, then open only relev
 | [[entities/fastapi-layer]] | Routers, `POST /runs` |
 | [[entities/grid-map]] | Pathfinding, LOS, movement |
 | [[entities/features-registry]] | Class features, pools, scaling |
-| [[entities/seed-data]] | Tiers, maps, `seed.py --reset` |
+| [[entities/seed-data]] | Tiers, maps, labs, `seed.py --reset` |
 
 ## Sources (ingested raw)
 

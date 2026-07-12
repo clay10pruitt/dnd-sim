@@ -3,7 +3,7 @@ type: concept
 title: Dev workflow
 description: Local setup, seed, CI, conventions
 tags: [dev, ci, workflow]
-updated: 2026-07-11
+updated: 2026-07-12
 sources: [dnd-sim.mdc, pre-merge-review.mdc, README.md]
 ---
 
@@ -33,6 +33,8 @@ Copy `backend/.env.example` → `backend/.env`. Default: SQLite `backend/dnd_sim
 ## Reseed responsibility
 
 Agents run `python seed.py --reset` after changes to `seed.py`, encounter/map defaults, or migrations affecting seeded tables — do not wait for user prompt. Prototype uses full reset, not `alembic upgrade head` alone.
+
+For a **new verification encounter** (mechanic lab), follow [[concepts/seed-test-encounters]].
 
 ## CI (4 jobs)
 

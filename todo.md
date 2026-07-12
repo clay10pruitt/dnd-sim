@@ -61,7 +61,7 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
   Resolve `save_dc` + `save_ability` (Pirate Panache / Captain's Charm, Mummy Dreadful Glare). AI must select these.
 
 - [ ] **1.3 High-frequency spell stubs**  
-  Magic Missile (`auto_hit`), Eldritch Blast / Scorching Ray (`multi_ray`), Thunderwave (`push`), Misty Step (`teleport`), Sleep (`sleep_hp_pool`) + Fog Cloud (`heavily_obscured`).
+  Magic Missile (`auto_hit`) **done**; remaining: Eldritch Blast / Scorching Ray (`multi_ray`), Thunderwave (`push`), Misty Step (`teleport`), Sleep (`sleep_hp_pool`) + Fog Cloud (`heavily_obscured`).
 
 - [ ] **1.4 Wire stored debuff effects that already cast**  
   `speed_reduction_ft`, `prevent_healing`, `disadvantage_on_next_attack`, `disadvantage_on_str_attacks`, `save_penalty_die`, `attack_penalty_die`, `bestow_curse`.

@@ -3,7 +3,7 @@ type: synthesis
 title: Project synthesis
 description: Cross-cutting current state (Jul 2026)
 tags: [synthesis, status]
-updated: 2026-07-11
+updated: 2026-07-12
 sources: [todo.md, codebase]
 ---
 
@@ -34,9 +34,9 @@ Key invariant: **placement IDs** everywhere in combat (`EncounterCreature.id`). 
 | Subsystem | Maturity |
 |-----------|----------|
 | Turn loop / actions / AI | Solid |
-| Spells (75) + zones + concentration | Broad; ~12 xfail special/utility stubs |
+| Spells (75) + zones + concentration | Broad; special/utility stubs remain (Magic Missile `auto_hit` done) |
 | Conditions registry | Step 1–2 done; Slow cap + repeat saves open |
-| Damage resist/immunity | All HP damage paths (`_deal_damage`, OA, bonus, weapons) — Phase 1.1 done |
+| Damage resist/immunity | All HP damage paths (`_deal_damage`, OA, bonus, weapons) — Phase 1.1 done; verify via **Damage Modifiers Lab** seed encounter |
 | Monster `save_dc` actions | Seeded, not resolved — Phase 1.2 |
 | Legendary / Pack Tactics / Rebuke | Seeded, non-mechanical — Phase 2–3 |
 

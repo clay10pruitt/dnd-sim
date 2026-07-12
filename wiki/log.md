@@ -6,6 +6,18 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-12] ingest | Damage Modifiers Lab seed encounter
+
+- **Sources:** `backend/seed.py` (Lab Floor map, Lab Caster + Ember/Ashen dummies, encounter wiring); `backend/engine/ai/planner.py` (cantrip score floor 1.5)
+- **Updated:** `entities/seed-data.md`, `concepts/seed-test-encounters.md` (new), `concepts/dev-workflow.md`, `index.md`, `log.md`
+- **Notes:** Phase 1.1 CombatView verification encounter. Smoke with `-e "Damage Modifiers Lab" -s 40 -d 2`. Magic Missile auto_hit still unimplemented — lab uses Spiritual Weapon for force immune.
+
+## [2026-07-12] ingest | Magic Missile auto_hit + lab swap
+
+- **Sources:** `combat.py` auto_hit branch; `seed.py` Damage Modifiers Lab; `todo.md` 1.3 partial
+- **Updated:** `concepts/spell-system.md`, `concepts/seed-test-encounters.md`, `entities/seed-data.md`, `backlog/open-priorities.md`, `log.md`
+- **Notes:** Magic Missile darts auto-deal force damage (modifiers applied). Lab uses Magic Missile instead of Spiritual Weapon. Phase 1.3 Magic Missile checked off inline; other 1.3 stubs remain. Next PR still 1.2.
+
 ## [2026-07-11] ingest | Zone immunity still logs aoe_damage
 
 - **Sources:** Bugbot finding on PR #46 — no-save zone ticks skipped events when immunity zeroed damage

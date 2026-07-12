@@ -3,7 +3,7 @@ type: concept
 title: Spell system
 description: Catalogue, engine paths, gaps, priorities
 tags: [spells, magic, combat]
-updated: 2026-07-11
+updated: 2026-07-12
 sources: [todo.md]
 ---
 
@@ -14,7 +14,7 @@ Post PR #27 architecture. Entry: `_apply_spell` in `backend/engine/combat.py`. T
 ## Scale
 
 - **75 spells** seeded in `backend/seed.py`
-- Tests: `test_spells_coverage.py` (parametrized), `test_spells_engine.py`, `test_spell_targeting.py`, `test_persistent_zones.py`
+- Tests: `test_spells_coverage.py` (parametrized), `test_spells_engine.py`, `test_spell_targeting.py`, `test_persistent_zones.py`, `test_magic_missile.py`
 
 ## Implemented end-to-end
 
@@ -30,9 +30,11 @@ Post PR #27 architecture. Entry: `_apply_spell` in `backend/engine/combat.py`. T
 
 Examples: Bless/Bane (attacks & saves), Faerie Fire/Guiding Bolt (advantage vs target). **Stored only:** Greater Invisibility, Ray of Frost speed, Chill Touch anti-heal, many penalty dice. **Shield:** reaction +5 AC works; passive `ac_bonus` in `active_effects` unused.
 
-## Special effects — stub / xfail (12 tests)
+## Special effects — stub / xfail
 
-Magic Missile (`auto_hit`), Misty Step (`teleport`), Thunderwave (`push`), Witch Bolt (`ongoing_damage`), Sleep (`sleep_hp_pool`), Chain Lightning, Harm max-HP, Irresistible Dance, Disintegrate, Sunbeam refire, **Wall of Ice** (`wall_barrier` — no movement block).
+Misty Step (`teleport`), Thunderwave (`push`), Witch Bolt (`ongoing_damage`), Sleep (`sleep_hp_pool`), Chain Lightning, Harm max-HP, Irresistible Dance, Disintegrate, Sunbeam refire, **Wall of Ice** (`wall_barrier` — no movement block).
+
+**Done:** Magic Missile (`auto_hit`) — darts auto-deal force damage (respects resist/vuln/immune).
 
 ## Control spells — conditions without full behavior
 
