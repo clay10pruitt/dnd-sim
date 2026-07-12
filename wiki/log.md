@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-11] ingest | Zone immunity still logs aoe_damage
+
+- **Sources:** Bugbot finding on PR #46 — no-save zone ticks skipped events when immunity zeroed damage
+- **Updated:** `combat.py` `_apply_zone_damage` / `_log_saving_throw` / spell save descriptions; tests
+- **Notes:** Post-mod 0 damage still emits log with `immune` note so combat log matches the scrubbed tick.
+
 ## [2026-07-11] ingest | Pre-merge Bugbot + architecture review rule
 
 - **Sources:** `.cursor/rules/pre-merge-review.mdc` (new); `dnd-sim.mdc` pointer

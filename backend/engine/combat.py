@@ -854,9 +854,9 @@ class CombatRunner:
             saved = result.get("saved", False)
             ability = spell.save_ability[:3].upper()
             outcome = "success" if saved else "fail"
-            if result.get("damage"):
+            if result.get("damage") or result.get("damage_breakdown"):
                 breakdown = result.get("damage_breakdown")
-                dmg_text = f"for {result['damage']} {dmg_type} damage"
+                dmg_text = f"for {result.get('damage', 0)} {dmg_type} damage"
                 if breakdown:
                     dmg_text += f" ({breakdown})"
                 desc = (
@@ -1505,21 +1505,21 @@ class CombatRunner:
         damage_type = result.get("damage_type", "damage")
         ability = save_ability[:3].upper()
         outcome = "success" if saved else "fail"
-        if damage > 0:
+        breakdown = result.get("damage_breakdown")
+        if damage > 0 or breakdown:
             desc = (
                 f"{subject_name} makes a {ability} save: {save_roll} vs DC {dc} "
                 f"({outcome}), takes {damage} {damage_type} damage."
             )
+            if breakdown:
+                desc = desc.replace(
+                    f"takes {damage} {damage_type} damage.",
+                    f"takes {damage} {damage_type} damage ({breakdown}).",
+                )
         else:
             desc = (
                 f"{subject_name} makes a {ability} save: {save_roll} vs DC {dc} "
                 f"({outcome})."
-            )
-        breakdown = result.get("damage_breakdown")
-        if breakdown and damage > 0:
-            desc = desc.replace(
-                f"takes {damage} {damage_type} damage.",
-                f"takes {damage} {damage_type} damage ({breakdown}).",
             )
         details: dict[str, Any] = {
             "save_roll": save_roll,
@@ -1615,6 +1615,9 @@ class CombatRunner:
                     if breakdown
                     else hp["damage_modifier_note"]
                 )
+            dealt = True
+        else:
+            dealt = False
 
         result: dict[str, Any] = {
             "save_roll": save_roll if geff.get("save_ability") else None,
@@ -1638,7 +1641,8 @@ class CombatRunner:
                 result=result,
                 source="zone",
             )
-        elif damage > 0:
+        elif dealt:
+            # Log even when post-mod damage is 0 (e.g. immunity) so the tick is visible.
             dmg_text = f"{damage} {damage_type} damage"
             if breakdown:
                 dmg_text += f" ({breakdown})"

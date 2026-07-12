@@ -220,6 +220,43 @@ class TestZoneDamageModifiers:
         assert "resisted" in dmg_events[0].description
         assert actor.current_hp == before - dmg_events[0].details["damage"]
 
+    def test_zone_tick_logs_immunity_at_zero_damage(self):
+        """No-save zone ticks must still emit aoe_damage when immunity zeros damage."""
+        runner = _make_runner()
+        source = make_creature_state(1, team="heroes", position=(0, 0))
+        actor = make_creature_state(
+            2,
+            team="monsters",
+            position=(2, 0),
+            max_hp=40,
+            raw=make_creature_raw(damage_immunities=["force"]),
+        )
+        state = CombatState(
+            grid=GridMap(10, 10, set(), set()),
+            creatures=[source, actor],
+        )
+        geff = {
+            "zone_id": "z-immune",
+            "damage_dice": "10",
+            "damage_type": "force",
+            "spell_name": "Cloud of Daggers",
+            "spell_id": 2,
+            "source_actor_id": source.id,
+        }
+        before = actor.current_hp
+        died = runner._apply_zone_damage(
+            runner.run, state, actor, geff, source, 1, 0,
+        )
+        assert died is False
+        assert actor.current_hp == before
+        events = _logged_events(runner)
+        aoe = [e for e in events if e.event_type == "aoe_damage"]
+        assert len(aoe) == 1
+        assert aoe[0].details["damage"] == 0
+        assert "immune" in (aoe[0].details.get("damage_breakdown") or "")
+        assert "immune" in aoe[0].description
+        assert "0 force damage" in aoe[0].description
+
 
 class TestOpportunityAttackModifiers:
     def test_oa_applies_resistance(self):
