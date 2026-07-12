@@ -5,7 +5,7 @@ alwaysApply: true
 
 # D&D Combat Simulator
 
-Browser GUI for creatures, maps, and encounters. Combat is **seeded AI-vs-AI**: the backend simulates a full fight, logs events, and the frontend replays them with a round/turn scrubber.
+Browser GUI for creatures, maps, and encounters. Combat is **seeded AI-vs-AI** under **D&D 5e 2024 combat rules** (battle only — not social/exploration): the backend simulates a full fight, logs events, and the frontend replays them with a round/turn scrubber.
 
 ## Stack
 
@@ -62,6 +62,15 @@ Four jobs: `backend-unit`, `backend-lint`, `backend-smoke`, `frontend`. Smoke te
 - Push when opening a PR for CI or when the user asks
 - **Reseed the DB** (`python seed.py --reset`) after seed/schema work — agent responsibility, not user prompt
 
-## Known bugs (see `todo.md`)
+## LLM Wiki
 
-P0 correctness bugs fixed Jun 2026 (spell slots, class feature uses, no-team combat end, healing spells, Dodge clearing). See **`todo.md`** for remaining backlog.
+Compiled knowledge: **`wiki/index.md`** (backlog from `todo.md`, concepts, entities). **Agents auto-update `wiki/` in the same session as any implementation work** — see `.cursor/rules/llm-wiki.mdc`. Raw source: `raw/todo.md`.
+
+## Backlog
+
+Ordered roadmap in **`todo.md`**. Compile: **`wiki/backlog/open-priorities.md`**.
+
+**Prototype:** full **5e 2024 combat** + local UX (Phases 1–7). Start at Phase 1.1 unless the user says otherwise.
+
+**Post-prototype only:** Docker, PostgreSQL, workers, deploy — do not prioritize while combat coverage is incomplete.
+
