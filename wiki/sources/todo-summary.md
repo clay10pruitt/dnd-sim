@@ -1,7 +1,7 @@
 ---
 type: source
 title: todo.md summary
-description: Structure of the ordered product roadmap
+description: Prototype full combat locally; infra after
 tags: [source, backlog, todo]
 updated: 2026-07-11
 sources: [todo.md]
@@ -13,36 +13,23 @@ sources: [todo.md]
 
 ## Role
 
-Single source of truth for **what to build next**. Rewritten Jul 2026 from a sprawling P0–P7 / spell-tables document into an ordered six-phase roadmap.
+Ordered roadmap. **Prototype** = complete 5e 2024 **combat** + local UX. **Post-prototype** = containerization and hosting.
 
 ## Structure
 
 | Section | Contents |
 |---------|----------|
-| Product goal | One-paragraph north star |
-| Already solid | Do-not-re-litigate inventory |
-| Phase 1–6 | Ordered work with exit criteria |
-| Out of scope | Explicit non-goals |
-| Suggested next PR | Phase 1.1 pointer |
-| Completed | Pointer only — no archive dump |
+| Product goal | 2024 combat; fidelity rule; prototype vs post-prototype |
+| Phases 1–5 | Combat honesty → full combat coverage |
+| Phases 6–7 | Local UX + local test/docs quality |
+| Post-prototype | Docker, Postgres, workers, deploy |
+| Out of scope | Non-combat pillars; infra-before-combat |
 
-## How agents should use it
+## Agent rule
 
-1. Read Phase headers top-down; pick the first unchecked item you can finish.
-2. For *how* the system works, use `wiki/` — not `todo.md`.
-3. When closing items, check boxes in `todo.md` and refresh [[backlog/open-priorities]].
-
-## Wiki compile
-
-- Open work → [[backlog/open-priorities]]
-- Cross-cutting status → [[synthesis]]
-- Spell/action depth → [[concepts/spell-system]], [[concepts/action-economy]]
-
-## Ingest trigger
-
-Re-ingest when phases are reordered, items checked, or exit criteria change.
+Do not start Docker/Postgres/deploy while Phases 1–5 combat work is unfinished, unless the user explicitly asks.
 
 ## Related
 
-- [[SCHEMA#Ingest]]
-- `.cursor/rules/dnd-sim.mdc`
+- [[backlog/open-priorities]]
+- [[synthesis]]

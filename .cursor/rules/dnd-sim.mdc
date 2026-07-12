@@ -5,7 +5,7 @@ alwaysApply: true
 
 # D&D Combat Simulator
 
-Browser GUI for creatures, maps, and encounters. Combat is **seeded AI-vs-AI**: the backend simulates a full fight, logs events, and the frontend replays them with a round/turn scrubber.
+Browser GUI for creatures, maps, and encounters. Combat is **seeded AI-vs-AI** under **D&D 5e 2024 combat rules** (battle only — not social/exploration): the backend simulates a full fight, logs events, and the frontend replays them with a round/turn scrubber.
 
 ## Stack
 
@@ -68,4 +68,9 @@ Compiled knowledge: **`wiki/index.md`** (backlog from `todo.md`, concepts, entit
 
 ## Backlog
 
-Ordered roadmap in **`todo.md`** (Phase 1–6). Compile: **`wiki/backlog/open-priorities.md`**. Start at Phase 1.1 (damage modifiers on all paths) unless the user says otherwise.
+Ordered roadmap in **`todo.md`**. Compile: **`wiki/backlog/open-priorities.md`**.
+
+**Prototype:** full **5e 2024 combat** + local UX (Phases 1–7). Start at Phase 1.1 unless the user says otherwise.
+
+**Post-prototype only:** Docker, PostgreSQL, workers, deploy — do not prioritize while combat coverage is incomplete.
+

@@ -9,7 +9,13 @@ sources: [todo.md, codebase]
 
 # Project synthesis
 
-Backlog source of truth: `raw/todo.md` → [[backlog/open-priorities]] (ordered Phase 1–6 roadmap, rewritten Jul 2026).
+Backlog source of truth: `raw/todo.md` → [[backlog/open-priorities]].
+
+## Product scope
+
+**Prototype:** full **D&D 5e 2024 combat** fidelity + usable local app (SQLite). Social/exploration out of scope. Documented streamlining exceptions OK.
+
+**Post-prototype only:** Docker, PostgreSQL, background workers, deploy/CD — after local combat is complete.
 
 ## Architecture summary
 
@@ -38,14 +44,11 @@ Key invariant: **placement IDs** everywhere in combat (`EncounterCreature.id`). 
 
 CRUD complete. CombatView replay rich. Gaps: run history UI unused API, shortbow `ranged` string bug, weapon labels weaker than spells — Phase 4.
 
-## Roadmap north star
+## Roadmap north star (prototype)
 
-1. **Correctness** — seeded sheets match engine (damage types, saves, common spell stubs)
-2. **Control depth** — control lasts and reactions fire
-3. **Encounter identity** — tier signatures matter
-4. **UX trust** — resume runs, clear labels, safe placement
-5. **Polish** — logging, pathfinding, stalemates, AI trade-offs
-6. **Hardening** — tests, Docker, coverage
+1. Correctness → 2. Control → 3. Encounter identity → 4. Engine polish → **5. Full 2024 combat** → 6. Local UX → 7. Local quality  
+
+**After prototype:** Docker / Postgres / workers / deploy.
 
 ## Related
 

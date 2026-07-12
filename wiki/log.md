@@ -6,6 +6,18 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-11] ingest | Prototype = full combat first
+
+- **Sources:** `raw/todo.md` (reprioritize: full combat + local UX in prototype; Docker/Postgres post-prototype)
+- **Updated:** `backlog/open-priorities.md`, `sources/todo-summary.md`, `synthesis.md`, `dnd-sim.mdc`
+- **Notes:** Old Phase 7 combat catalogue is now prototype Phase 5. Containerization deferred until local combat is complete.
+
+## [2026-07-11] ingest | 5e 2024 combat scope
+
+- **Sources:** `raw/todo.md` (product goal + Phase 7; out-of-scope narrowed to non-combat)
+- **Updated:** `backlog/open-priorities.md`, `sources/todo-summary.md`, `synthesis.md`, `concepts/spell-system.md`
+- **Notes:** Target is full 2024 **combat** fidelity with documented streamlining exceptions. Social/exploration remain out of scope. Feats/styles/Metamagic/Haste/etc. moved from “won’t do” to Phase 7.
+
 ## [2026-07-11] ingest | Todo roadmap rewrite
 
 - **Sources:** `raw/todo.md` (full rewrite), codebase audit (damage paths, save_dc, xfails, unused run history)

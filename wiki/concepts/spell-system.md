@@ -42,9 +42,9 @@ Save-based control applies conditions + concentration. Gaps: forced flee, Slow a
 
 Haste, Polymorph, Hex, smites, summons, Counterspell, Absorb Elements, etc. — see `todo.md` **Spell system backlog — 2024 PHB exclusions**.
 
-## Roadmap placement (todo Phase 1–2, 5)
+## Roadmap placement
 
-Ordered in `todo.md`: Phase **1.3–1.4** (common stubs + stored debuffs), Phase **2** (repeat saves, Slow, Dominate), Phase **5.2** (remaining special effects including Wall of Ice). Full PHB catalogue / Haste / Polymorph are **out of scope**.
+Near-term: Phases **1–4**. Full combat catalogue (Counterspell, Hex, Haste, summons, Metamagic, …) is **prototype Phase 5** — in scope before Docker/infra. Pure social/exploration spells stay out of scope.
 
 ## Related
 

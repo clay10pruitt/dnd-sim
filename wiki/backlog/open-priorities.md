@@ -1,7 +1,7 @@
 ---
 type: backlog
 title: Open priorities
-description: Ordered roadmap compiled from todo.md (Jul 2026 rewrite)
+description: Prototype = full combat locally; infra after
 tags: [backlog, priorities]
 updated: 2026-07-11
 sources: [todo.md]
@@ -9,44 +9,28 @@ sources: [todo.md]
 
 # Open priorities
 
-**Source of truth:** `raw/todo.md`. Work **top to bottom**. This page is a short compile — details and exit criteria live in `todo.md`.
+**Source of truth:** `raw/todo.md`. Work **top to bottom**.
 
-## Phase 1 — Correctness
+## Staging
 
-Seeded fights lie without these.
+| Stage | Focus |
+|-------|--------|
+| **Prototype** | Full **5e 2024 combat** + usable local UX (SQLite). Phases 1–7. |
+| **Post-prototype** | Docker, Postgres, workers, deploy — **only after** local combat is complete. |
 
-1. Damage resist/immunity/vulnerability on **all** damage paths (not just weapons)
-2. Monster `save_dc` actions (Panache, Dreadful Glare) + AI selection
-3. Spell stubs: Magic Missile, multi_ray, Thunderwave push, Misty Step, Sleep/Fog Cloud
-4. Wire stored debuffs (`speed_reduction_ft`, `prevent_healing`, penalty dice, …)
+## Prototype phases
 
-## Phase 2 — Control depth
+1. **Correctness** — resist/vuln all paths; monster saves; spell stubs; stored debuffs  
+2. **Control** — repeat saves; Slow; conditions; Rebuke; Dominate  
+3. **Encounter identity** — Pack Tactics/flank; Redirect; Pact Axe; legendary; Magic Resistance; weapon range  
+4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs  
+5. **Full 2024 combat** — reaction spells, smites/Haste/summons, Metamagic, styles, feats, legendary/AI  
+6. **Local UX** — shortbow, labels, run history, placement, map editor, BA feedback  
+7. **Local quality** — integration tests, TestClient, coverage, README (no Docker)
 
-1. End-of-turn repeat saves for concentration control
-2. Slow 1-action cap
-3. Registry for banished / confused / cursed / heavily_obscured
-4. Hellish Rebuke reaction
-5. Dominate Person full duration puppet
+## Post-prototype
 
-## Phase 3 — Encounter identity
-
-Pack Tactics + flanking advantage · Goblin Boss Redirect · Pact Axe fire rider · Mummy legendary loop · Magic Resistance · weapon max range
-
-## Phase 4 — Trustworthy UX
-
-Shortbow `ranged: true` · weapon floating labels · run history (`getRunsForEncounter`) · placement validation · map editor basics · BA/feature feedback
-
-## Phase 5 — Engine polish
-
-Event logging review · remaining special-effect stubs · pathfinding · stalemate handling · Bardic Inspiration spend · AI self-harm trade-offs
-
-## Phase 6 — Hardening / post-prototype
-
-Integration tests · TestClient · coverage gate · README · Docker/Postgres · optional E2E
-
-## Out of scope
-
-Feats, full PHB catalogue, Haste/Polymorph/Wild Shape/Metamagic, Manual AI, Counterspell catalogue (until Rebuke), Creature Strategies UI.
+Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD
 
 ## Next PR
 
@@ -56,5 +40,3 @@ Feats, full PHB catalogue, Haste/Polymorph/Wild Shape/Metamagic, Manual AI, Coun
 
 - [[sources/todo-summary]]
 - [[synthesis]]
-- [[concepts/spell-system]]
-- [[concepts/coupling-and-invariants]]

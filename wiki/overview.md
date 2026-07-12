@@ -3,13 +3,13 @@ type: overview
 title: D&D Combat Simulator
 description: Browser GUI for seeded AI-vs-AI 5E combat
 tags: [overview, architecture]
-updated: 2026-07-08
+updated: 2026-07-11
 sources: [README.md, dnd-sim.mdc, todo.md, codebase]
 ---
 
 # D&D Combat Simulator
 
-Browser GUI for creatures, maps, and encounters. Combat is **seeded AI-vs-AI**: the backend simulates a full fight, logs events, and the frontend replays them with a round/turn scrubber.
+Browser GUI for creatures, maps, and encounters. Combat is **seeded AI-vs-AI** under **D&D 5e 2024 combat rules** (battle simulator only): the backend simulates a full fight, logs events, and the frontend replays them with a round/turn scrubber.
 
 ## Start here
 
