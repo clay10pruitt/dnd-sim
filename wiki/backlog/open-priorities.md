@@ -1,79 +1,60 @@
 ---
 type: backlog
 title: Open priorities
-description: Compiled open work from todo.md (Jul 2026)
+description: Ordered roadmap compiled from todo.md (Jul 2026 rewrite)
 tags: [backlog, priorities]
-updated: 2026-07-08
+updated: 2026-07-11
 sources: [todo.md]
 ---
 
 # Open priorities
 
-**Source of truth:** `raw/todo.md` (symlink to repo root). Re-ingest when that file changes. This page is a navigable compile.
+**Source of truth:** `raw/todo.md`. Work **top to bottom**. This page is a short compile — details and exit criteria live in `todo.md`.
 
-## P2 — Core 5E mechanics
+## Phase 1 — Correctness
 
-- [ ] **Reactions (full)** — OA/Shield/Uncanny Dodge/Deflect done; missing Counterspell, Hellish Rebuke, monster reactions, Fire Shield
-- [ ] **Legendary actions** — in monster data, not engine
+Seeded fights lie without these.
 
-## P3 — Combat engine depth
+1. Damage resist/immunity/vulnerability on **all** damage paths (not just weapons)
+2. Monster `save_dc` actions (Panache, Dreadful Glare) + AI selection
+3. Spell stubs: Magic Missile, multi_ray, Thunderwave push, Misty Step, Sleep/Fog Cloud
+4. Wire stored debuffs (`speed_reduction_ft`, `prevent_healing`, penalty dice, …)
 
-- [ ] Monster action saves (`save_dc` on stat-block actions)
-- [ ] Damage resist / immunity / vulnerability (fields exist, unused)
-- [ ] Combat event logging architecture review (ordering, replay contract)
-- [ ] Weapon max-range enforcement
-- [ ] Flanking attack advantage (movement only today)
-- [ ] Inspiration / exhaustion (stored, unused)
-- [ ] Monster traits (Pack Tactics, Magic Resistance — descriptive)
-- [ ] 100-round cap; synchronous runs (no background worker)
+## Phase 2 — Control depth
 
-### Tier encounter gaps (seeded, not enforced)
+1. End-of-turn repeat saves for concentration control
+2. Slow 1-action cap
+3. Registry for banished / confused / cursed / heavily_obscured
+4. Hellish Rebuke reaction
+5. Dominate Person full duration puppet
 
-- Goblin Pack Tactics; Goblin Boss Redirect Attack
-- Pirate Enthralling Panache / Captain's Charm
-- Fiend Cultist Hellish Rebuke, Pact Axe fire rider; Hierophant spell stand-ins
-- Mummy Lord Dreadful Glare, legendary actions, Whirlwind of Sand, traits, spell stand-ins, resist/immunity
+## Phase 3 — Encounter identity
 
-## Spells — next priorities
+Pack Tactics + flanking advantage · Goblin Boss Redirect · Pact Axe fire rider · Mummy legendary loop · Magic Resistance · weapon max range
 
-1. P2 conditions global hooks for stored effects
-2. Special effects: Magic Missile, Misty Step, Thunderwave, `multi_ray`
-3. Shield `ac_bonus` AC window
-4. Dominate Person controlled-ally AI
-5. Wall of Ice `wall_barrier`
-6. Haste / Polymorph (large)
+## Phase 4 — Trustworthy UX
 
-See [[concepts/spell-system]] and `todo.md` **Spell system backlog — 2024 PHB exclusions**.
+Shortbow `ranged: true` · weapon floating labels · run history (`getRunsForEncounter`) · placement validation · map editor basics · BA/feature feedback
 
-## P4 — Pathfinding & movement
+## Phase 5 — Engine polish
 
-Clogged hallways, tier-2 guide path, ally squeeze/wait, difficult terrain edges, strict diagonals unwired.
+Event logging review · remaining special-effect stubs · pathfinding · stalemate handling · Bardic Inspiration spend · AI self-harm trade-offs
 
-## P5 — Frontend / UX
+## Phase 6 — Hardening / post-prototype
 
-Weapon label polish; BA/feature canvas anims; run history UI; PC spell editor flags; shortbow preset bug; encounter validation; map editor gaps; legacy difficulty display.
+Integration tests · TestClient · coverage gate · README · Docker/Postgres · optional E2E
 
-## P6 — Testing & CI
+## Out of scope
 
-CombatRunner integration test; FastAPI TestClient; coverage threshold; alembic upgrade path in CI; optional Vitest/Playwright.
+Feats, full PHB catalogue, Haste/Polymorph/Wild Shape/Metamagic, Manual AI, Counterspell catalogue (until Rebuke), Creature Strategies UI.
 
-## P7 — Infrastructure (post-prototype)
+## Next PR
 
-Docker/PostgreSQL, baseline migration, background queue, README gaps, deploy/CD.
-
-## Excluded class features
-
-Wild Shape, Metamagic, Mystic Arcanum, Font of Magic, auras, exploration features, etc. — full table in `todo.md` **Excluded class features**.
-
-## AI — deferred
-
-Suboptimal self-harm AoE, skip Disengage when worth it, concentration tanking, resource burn for kills. Creature Strategies config — future.
-
-## Obsolete / won't do
-
-Manual AI, Full5e mode, 4-tier difficulty, feats/fighting styles (out of scope).
+**Phase 1.1** — `apply_damage_modifiers` on spell/zone/OA paths.
 
 ## Related
 
-- [[sources/todo-summary]] — how `todo.md` is organized
+- [[sources/todo-summary]]
 - [[synthesis]]
+- [[concepts/spell-system]]
+- [[concepts/coupling-and-invariants]]

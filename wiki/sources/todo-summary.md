@@ -1,14 +1,10 @@
 ---
 type: source
 title: todo.md summary
-description: Structure and role of the project backlog source
-tags:
-  - source
-  - backlog
-  - todo
-updated: 2026-07-08
-sources:
-  - todo.md
+description: Structure of the ordered product roadmap
+tags: [source, backlog, todo]
+updated: 2026-07-11
+sources: [todo.md]
 ---
 
 # Source: todo.md
@@ -17,40 +13,36 @@ sources:
 
 ## Role
 
-Single source of truth for prioritized backlog, subsystem state tables, and agent handoff context. Agents should read this (or [[backlog/open-priorities]]) before picking combat work.
+Single source of truth for **what to build next**. Rewritten Jul 2026 from a sprawling P0–P7 / spell-tables document into an ordered six-phase roadmap.
 
-## Major sections
+## Structure
 
 | Section | Contents |
 |---------|----------|
-| Vision | Initial prompt goals vs status |
-| Spell system — current state | Implemented / partial / stub / not seeded |
-| Action economy — current state | Actions, BA, reactions, resource pools, frontend replay checklist |
-| P0 | Correctness fixes (all done) |
-| P1 | Repo hygiene (done) |
-| P2–P7 | Open prioritized work |
-| Spell backlog — 2024 PHB exclusions | Reaction spells, smites, summons, complex spells |
-| Tiered encounters | Per-encounter ability gaps |
-| Excluded class features | Out-of-scope resource features |
-| AI — deferred | Tactical trade-offs, Creature Strategies |
-| Completed | Reference archive |
+| Product goal | One-paragraph north star |
+| Already solid | Do-not-re-litigate inventory |
+| Phase 1–6 | Ordered work with exit criteria |
+| Out of scope | Explicit non-goals |
+| Suggested next PR | Phase 1.1 pointer |
+| Completed | Pointer only — no archive dump |
+
+## How agents should use it
+
+1. Read Phase headers top-down; pick the first unchecked item you can finish.
+2. For *how* the system works, use `wiki/` — not `todo.md`.
+3. When closing items, check boxes in `todo.md` and refresh [[backlog/open-priorities]].
 
 ## Wiki compile
 
-- Open items → [[backlog/open-priorities]]
-- Spell state → [[concepts/spell-system]]
-- Action state → [[concepts/action-economy]]
-- Cross-cutting → [[synthesis]]
+- Open work → [[backlog/open-priorities]]
+- Cross-cutting status → [[synthesis]]
+- Spell/action depth → [[concepts/spell-system]], [[concepts/action-economy]]
 
 ## Ingest trigger
 
-Re-ingest when:
-
-- Checkboxes or priority sections change
-- New "current state" snapshots added
-- Test counts or branch names updated in headers
+Re-ingest when phases are reordered, items checked, or exit criteria change.
 
 ## Related
 
 - [[SCHEMA#Ingest]]
-- `.cursor/rules/dnd-sim.mdc` points here for known bugs
+- `.cursor/rules/dnd-sim.mdc`

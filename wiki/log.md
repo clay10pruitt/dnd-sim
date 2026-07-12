@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-11] ingest | Todo roadmap rewrite
+
+- **Sources:** `raw/todo.md` (full rewrite), codebase audit (damage paths, save_dc, xfails, unused run history)
+- **Updated:** `backlog/open-priorities.md`, `sources/todo-summary.md`, `synthesis.md`
+- **Notes:** Replaced sprawling P0–P7 / spell-table backlog with ordered Phase 1–6 product roadmap. Next work: Phase 1.1 damage modifiers on all paths.
+
 ## [2026-07-08] ingest | Deep architecture review
 
 - **Sources:** Full codebase read (backend engine, API, models, frontend CombatView/replay modules)

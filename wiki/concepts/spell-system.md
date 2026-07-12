@@ -3,7 +3,7 @@ type: concept
 title: Spell system
 description: Catalogue, engine paths, gaps, priorities
 tags: [spells, magic, combat]
-updated: 2026-07-08
+updated: 2026-07-11
 sources: [todo.md]
 ---
 
@@ -42,17 +42,12 @@ Save-based control applies conditions + concentration. Gaps: forced flee, Slow a
 
 Haste, Polymorph, Hex, smites, summons, Counterspell, Absorb Elements, etc. — see `todo.md` **Spell system backlog — 2024 PHB exclusions**.
 
-## Suggested next priorities (from todo)
+## Roadmap placement (todo Phase 1–2, 5)
 
-1. P2 conditions — global save/movement/action effects for stored conditions
-2. Special effects — Magic Missile, Misty Step, Thunderwave, `multi_ray`
-3. Shield `ac_bonus` during AC window
-4. Dominate Person controlled-ally AI
-5. Wall of Ice `wall_barrier`
-6. Haste / Polymorph (large)
+Ordered in `todo.md`: Phase **1.3–1.4** (common stubs + stored debuffs), Phase **2** (repeat saves, Slow, Dominate), Phase **5.2** (remaining special effects including Wall of Ice). Full PHB catalogue / Haste / Polymorph are **out of scope**.
 
 ## Related
 
 - [[concepts/action-economy]] — cast spell as action/BA
 - [[concepts/ai-and-targeting]] — `can_cast_spell_at`, AoE placement
-- [[backlog/open-priorities#Spells]]
+- [[backlog/open-priorities]]
