@@ -20,10 +20,10 @@ Post PR #27 architecture. Entry: `_apply_spell` in `backend/engine/combat.py`. T
 
 | Category | Notes |
 |----------|-------|
-| Attack + damage | Rolls, saves, half-on-save, crit/fumble, damage breakdown in logs |
+| Attack + damage | Rolls, saves, half-on-save, crit/fumble, damage breakdown; **resist/vuln/immune** via `apply_damage_modifiers` |
 | Healing | Cure Wounds, Healing Word, Heal, Mass Cure Wounds |
 | Immediate AoE | Templates, LOS, per-target `saving_throw` events |
-| Persistent zones | Wall of Fire, Spirit Guardians, etc. — `global_effects`, turn-start + enter ticks |
+| Persistent zones | Wall of Fire, Spirit Guardians, etc. — `global_effects`, turn-start + enter ticks; damage modifiers applied |
 | Concentration | One active spell per caster; CON save on damage; cleanup |
 
 ## Stored effects — partial mechanical application

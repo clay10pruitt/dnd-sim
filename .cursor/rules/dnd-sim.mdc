@@ -58,6 +58,7 @@ Four jobs: `backend-unit`, `backend-lint`, `backend-smoke`, `frontend`. Smoke te
 - Minimal, focused diffs; match existing naming and style
 - Add pytest coverage for engine logic changes
 - Branch `cursor/*`; open PR when work is ready for CI/review
+- **Before merge:** Bugbot + architecture review — see `.cursor/rules/pre-merge-review.mdc` (not required at PR open)
 - **Agents may commit** during implementation — use logical incremental commits (follow multi-step plan commit strategies when present); do not leave large uncommitted batches at the end
 - Push when opening a PR for CI or when the user asks
 - **Reseed the DB** (`python seed.py --reset`) after seed/schema work — agent responsibility, not user prompt

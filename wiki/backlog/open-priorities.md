@@ -34,7 +34,7 @@ Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD
 
 ## Next PR
 
-**Phase 1.1** — `apply_damage_modifiers` on spell/zone/OA paths.
+**Phase 1.2** — monster save actions (`save_dc` / `save_ability`) + AI selection.
 
 ## Related
 

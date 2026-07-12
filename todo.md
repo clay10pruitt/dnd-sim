@@ -54,7 +54,7 @@ Architecture → `wiki/synthesis.md`, `wiki/concepts/`.
 
 Wire mechanics that **already exist in seed data or fields** but are ignored by the engine.
 
-- [ ] **1.1 Damage resist / immunity / vulnerability on all damage paths**  
+- [x] **1.1 Damage resist / immunity / vulnerability on all damage paths**  
   Apply `apply_damage_modifiers` in spell `_deal_damage`, zone ticks, OA, and bonus damage (not only weapon attacks).
 
 - [ ] **1.2 Monster save actions**  
@@ -191,7 +191,7 @@ Do **not** prioritize these until the prototype exit above is true.
 
 ## Suggested next PR
 
-**Phase 1.1** — damage modifiers on all paths. Then **1.2** monster saves.
+**Phase 1.2** — monster save actions (`save_dc` / `save_ability`) + AI selection. Then **1.3** high-frequency spell stubs.
 
 ---
 

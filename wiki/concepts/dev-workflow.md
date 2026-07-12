@@ -3,8 +3,8 @@ type: concept
 title: Dev workflow
 description: Local setup, seed, CI, conventions
 tags: [dev, ci, workflow]
-updated: 2026-07-08
-sources: [dnd-sim.mdc, README.md]
+updated: 2026-07-11
+sources: [dnd-sim.mdc, pre-merge-review.mdc, README.md]
 ---
 
 # Dev workflow
@@ -43,6 +43,7 @@ Agents run `python seed.py --reset` after changes to `seed.py`, encounter/map de
 - Minimal diffs; match existing style
 - Pytest for engine changes
 - Branch `cursor/*`; PR for CI/review
+- **Before merge:** Bugbot + architecture review agents (`.cursor/rules/pre-merge-review.mdc`) — not required when only opening a PR
 - Commits: user-requested only (see user rules); workspace rule allows agent commits during implementation
 
 ## Wiki maintenance
@@ -52,4 +53,6 @@ When `todo.md` or architecture changes materially, re-ingest per [[SCHEMA#Ingest
 ## Related
 
 - [[overview]]
+- [[concepts/coupling-and-invariants]]
 - `.cursor/rules/dnd-sim.mdc`
+- `.cursor/rules/pre-merge-review.mdc`

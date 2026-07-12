@@ -3,13 +3,15 @@ type: concept
 title: Event schema contract
 description: CombatEvent details — backend producers and frontend replay
 tags: [events, replay, contract]
-updated: 2026-07-08
+updated: 2026-07-11
 sources: [events.py, api/types.ts, replayState.ts]
 ---
 
 # Event schema contract
 
 The combat log is the **replay API** between backend and frontend. Breaking `details` shape or channel semantics requires coordinated changes in `backend/engine/events.py`, action/spell producers, and `frontend/src/components/CombatView/replayState.ts`.
+
+**Honesty:** `description` and `details.damage` / `subject_hp` must agree with canvas HP and floating damage at the current scrub — see [[concepts/coupling-and-invariants]] (combat log ↔ canvas).
 
 ## Two-channel state mutation
 

@@ -6,6 +6,18 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-11] ingest | Pre-merge Bugbot + architecture review rule
+
+- **Sources:** `.cursor/rules/pre-merge-review.mdc` (new); `dnd-sim.mdc` pointer
+- **Updated:** `concepts/dev-workflow.md`, `log.md`
+- **Notes:** Before merging a PR, agents must run Bugbot and a separate architecture review against coupling invariants. Not required at PR open.
+
+## [2026-07-11] ingest | Phase 1.1 damage modifiers all paths
+
+- **Sources:** codebase (`combat_helpers.apply_damage_modifiers`, `_deal_damage`, OA, bonus, spells/zones); `todo.md` 1.1 checked
+- **Updated:** `backlog/open-priorities.md`, `synthesis.md`, `concepts/coupling-and-invariants.md`, `concepts/event-schema.md`, `concepts/frontend-replay.md`, `concepts/spell-system.md`
+- **Notes:** Resist/vuln/immune now on spell, zone, OA, and bonus damage (not weapons-only). Log/details use post-mod amounts + notes. Documented combat log ↔ canvas honesty invariant. Next: Phase 1.2 monster saves.
+
 ## [2026-07-11] ingest | Prototype = full combat first
 
 - **Sources:** `raw/todo.md` (reprioritize: full combat + local UX in prototype; Docker/Postgres post-prototype)

@@ -36,7 +36,7 @@ Key invariant: **placement IDs** everywhere in combat (`EncounterCreature.id`). 
 | Turn loop / actions / AI | Solid |
 | Spells (75) + zones + concentration | Broad; ~12 xfail special/utility stubs |
 | Conditions registry | Step 1–2 done; Slow cap + repeat saves open |
-| Damage resist/immunity | **Weapon attacks only** — Phase 1.1 |
+| Damage resist/immunity | All HP damage paths (`_deal_damage`, OA, bonus, weapons) — Phase 1.1 done |
 | Monster `save_dc` actions | Seeded, not resolved — Phase 1.2 |
 | Legendary / Pack Tactics / Rebuke | Seeded, non-mechanical — Phase 2–3 |
 

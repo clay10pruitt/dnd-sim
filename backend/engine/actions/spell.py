@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 from engine import events
 from engine.actions.base import Action, ActionContext
 from engine.combat_damage import apply_damage, apply_healing
+from engine.combat_helpers import apply_damage_modifiers, format_damage_modifier_note
 from engine.spell_targeting import (
     cells_for_spell,
     has_spell_los,
@@ -44,6 +45,8 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
     healing_dice = spell_dict.get("healing_dice")
 
     hp_details: dict = {}
+    damage = 0
+    mod_note: str | None = None
     if healing_dice and target_obj and not target_obj.is_dead:
         if target_obj.current_hp >= target_obj.max_hp:
             desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
@@ -57,12 +60,26 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
                     f"on {target_name}, restoring {healed} HP.")
     elif damage_dice:
         damage = runner.roller.parse_and_roll(damage_dice)
-        desc = (f"{actor.name} casts {spell_name} (level {spell_level}) "
-                f"at {target_name} for {damage} damage.")
+        damage_type = spell_dict.get("damage_type", "force")
         if target_obj and not target_obj.is_dead:
+            pre_mod = damage
+            damage = apply_damage_modifiers(target_obj, damage, damage_type)
+            mod_note = format_damage_modifier_note(pre_mod, damage)
             hp_details = apply_damage(runner, state, actor, target_obj, damage)
+            dmg_text = f"for {damage} {damage_type} damage"
+            if mod_note:
+                dmg_text += f" ({mod_note})"
+            desc = (
+                f"{actor.name} casts {spell_name} (level {spell_level}) "
+                f"at {target_name} {dmg_text}."
+            )
             if hp_details.get(events.SUBJECT_DEAD):
                 desc += f" {target_name} is dead!"
+        else:
+            desc = (
+                f"{actor.name} casts {spell_name} (level {spell_level}) "
+                f"at {target_name} for {damage} {damage_type} damage."
+            )
     else:
         desc = f"{actor.name} casts {spell_name} (level {spell_level}) targeting {target_name}."
 
@@ -76,6 +93,11 @@ def _execute_spell_legacy(ctx: ActionContext, action: dict[str, Any], is_bonus: 
         spell_details.update(hp_details)
     if target_obj and (damage_dice or healing_dice):
         spell_details["subject_hp"] = target_obj.current_hp
+    if damage_dice and target_obj and hp_details:
+        spell_details["damage"] = damage
+        spell_details["damage_type"] = spell_dict.get("damage_type", "force")
+        if mod_note:
+            spell_details["damage_breakdown"] = mod_note
     if spell_dict.get("concentration"):
         if actor.is_concentrating:
             runner._break_concentration(state, actor, ctx.run, ctx.round_num, ctx.turn_pos)

@@ -3,7 +3,7 @@ type: concept
 title: Coupling and invariants
 description: Rules agents must not break when changing combat or replay
 tags: [architecture, invariants, agents]
-updated: 2026-07-08
+updated: 2026-07-11
 sources: [codebase, todo.md]
 ---
 
@@ -16,9 +16,10 @@ Quick reference for agents before editing combat, events, or replay.
 1. **Placement ID everywhere in combat** — events, `CreatureState`, frontend maps all use `EncounterCreature.id`.
 2. **Event details channels** — use `events.subject_state()` / `actor_state()`; never ad-hoc `target_hp`.
 3. **Replay fold is pure** — `replayState.ts` functions must stay deterministic from `(run, round, turn, cursor)`.
-4. **Seeded reproducibility** — all rolls through `SeededRoller`; same seed + encounter → same events.
-5. **Batch sim contract** — `POST /runs` returns complete fight; no partial run API without frontend rewrite.
-6. **Spell preload** — spells in `creature.spell_list` must be in `CombatState.spells` before cast.
+4. **Combat log ↔ canvas honesty** — sidebar log and map/HP fold the same scrubbed `run.events`. For every damaging (or healing) event: `description` numbers must match `details.damage` / healing; `details.subject_hp` / death flags must match the HP the canvas shows after that event; prefer noting modifiers in text (`resisted`, `vulnerable`, `immune`, Uncanny Dodge `halved`, …). Log visibility uses the same round/turn/animation cursor as the web view (`filterVisibleLogEvents`).
+5. **Seeded reproducibility** — all rolls through `SeededRoller`; same seed + encounter → same events.
+6. **Batch sim contract** — `POST /runs` returns complete fight; no partial run API without frontend rewrite.
+7. **Spell preload** — spells in `creature.spell_list` must be in `CombatState.spells` before cast.
 
 ## High-coupling edit zones
 
