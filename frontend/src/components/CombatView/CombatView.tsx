@@ -20,6 +20,11 @@ import {
   replayPositions,
 } from './replayCreatureState';
 import { CreatureCard } from './CreatureCard';
+import {
+  conditionsForCanvasChips,
+  drawConditionChip,
+  layoutConditionChips,
+} from './conditionChips';
 import { deathSavePipLabels } from './deathSavePipLabels';
 import { resolvePreparedSpells } from './preparedSpells';
 import { InitiativeEntry } from './InitiativeEntry';
@@ -268,7 +273,6 @@ function overlayFromEvent(evt: CombatEvent): CombatOverlay {
     moverHoldCell: evt.event_type === 'opportunity_attack' ? moverFrom : undefined,
   };
 }
-
 
 function overlayFromMonsterSaveFeature(
   featureEvt: CombatEvent,
@@ -1383,6 +1387,15 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       // Draw tokens
       // -----------------------------------------------------------------------
 
+      const conditionChipTargets: {
+        cx: number;
+        cy: number;
+        tokenRadius: number;
+        flipAbove: boolean;
+        statsBlockHeight: number;
+        conditions: string[];
+      }[] = [];
+
       for (const [cid, [gx, gy]] of positions) {
         const creature = creatureByPlacementId.get(cid);
         const team = placementTeam[cid] ?? '';
@@ -1462,6 +1475,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         }
 
         const r = cellSize / 2 - 3;
+        const flipAbove = gy >= mapData.height - 2;
         ctx.globalAlpha = isDead ? 0.3 : isUnconscious ? 0.55 : 1.0;
 
         // Gold glow ring for the active creature
@@ -1571,6 +1585,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const t = damageDrainFraction(phase.t);
           hpCurrent = Math.round(turnStartCurrent + activeOverlay.healing * t);
         }
+        let statsBlockHeight = 0;
         if (hpBase && !isDead && !isUnconscious) {
           const ratio = Math.max(0, hpCurrent / hpMax);
           const barW = cellSize - 6;
@@ -1578,7 +1593,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const barH = 4;
           const statFs = Math.max(7, Math.floor(cellSize * 0.17));
           const statsBlockH = barH + statFs + 2;
-          const flipAbove = gy >= mapData.height - 2;
+          statsBlockHeight = statsBlockH;
           const barY = flipAbove
             ? cy - r - 3 - statsBlockH
             : cy + r + 3;
@@ -1605,7 +1620,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const pipFs = Math.max(11, Math.floor(cellSize * 0.24));
           const lineGap = 3;
           const pipsBlockH = pipFs * 2 + lineGap;
-          const flipAbove = gy >= mapData.height - 2;
+          statsBlockHeight = pipsBlockH;
           const blockTop = flipAbove
             ? cy - r - 3 - pipsBlockH
             : cy + r + 3;
@@ -1635,11 +1650,43 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           ctx.restore();
         }
 
+        const canvasConditions = conditionsForCanvasChips(replayState?.conditions ?? [], {
+          isDead,
+        });
+        if (canvasConditions.length > 0) {
+          conditionChipTargets.push({
+            cx,
+            cy,
+            tokenRadius: r,
+            flipAbove,
+            statsBlockHeight,
+            conditions: canvasConditions,
+          });
+        }
+
         ctx.globalAlpha = 1.0;
       }
 
       // -----------------------------------------------------------------------
-      // Floating labels + crit/fumble burst (drawn after tokens, on top)
+      // Condition effect chips (above tokens, below floating roll labels)
+      // -----------------------------------------------------------------------
+
+      for (const target of conditionChipTargets) {
+        const layouts = layoutConditionChips(
+          target.cy,
+          target.tokenRadius,
+          target.conditions,
+          cellSize,
+          target.flipAbove,
+          target.statsBlockHeight,
+        );
+        for (const chip of layouts) {
+          drawConditionChip(ctx, target.cx, chip.centerY, chip.label, cellSize);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Floating labels + crit/fumble burst (drawn after chips, on top)
       // -----------------------------------------------------------------------
 
       const drawCombatOverlays = (elapsedSec: number, animPhase: AnimPhase) => {
@@ -2264,7 +2311,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
       revealEvent(evt);
 
-
       if (
         evt.event_type === 'saving_throw' &&
         index > 0 &&
@@ -2286,7 +2332,6 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           return;
         }
       }
-
 
       if (needsMonsterSaveAnimation(evt)) {
         const saveEvt = getMonsterSaveEventForFeature(turnEvents, index);

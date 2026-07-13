@@ -7,6 +7,12 @@ grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
 
+## [2026-07-13] ingest | Condition effect chips on combat canvas
+
+- **Sources:** `conditionChips.ts`, `CombatView.tsx` (token draw pass + chip layer)
+- **Updated:** `concepts/frontend-replay.md`, `log.md`
+- **Notes:** Replayed `conditions` render as compact gray/amber pills stacked above tokens; hidden/unconscious skipped; draw order tokens → chips → floating roll labels. Vitest: `conditionChips.test.ts`.
+
 ## [2026-07-13] ingest | Monster save canvas replay animation
 
 - **Sources:** `turnReplaySequence.ts` (`needsMonsterSaveAnimation`, `buildMonsterSaveVisualContext`), `CombatView.tsx` (attack-phase wiring, save labels)

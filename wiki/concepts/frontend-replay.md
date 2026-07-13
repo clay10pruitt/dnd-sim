@@ -32,6 +32,7 @@ The sidebar combat log (`filterVisibleLogEvents`) and the canvas share the same 
 - Persistent AoE overlay (`zone_created` / `zone_removed`); concentration log order fixed
 - Death save pips (initiative + creature card); unconscious vs dead
 - Creature card docked beside map; initiative hover shows resources/prepared spells
+- **Condition effect chips** above tokens (`conditionChips.ts`): replayed `conditions` at scrub position; gray/amber compact pills stacked vertically; hidden/unconscious omitted on canvas; draw order tokens → chips → floating roll labels
 
 ## Log-only on canvas
 
