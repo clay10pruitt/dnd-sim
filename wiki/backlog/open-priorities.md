@@ -27,7 +27,7 @@ sources: [todo.md]
 3. **Encounter identity** — Pack Tactics/flank; Redirect; Pact Axe; legendary; Magic Resistance; weapon range  
 4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs  
 5. **Full 2024 combat** — engine capabilities then content (see below)  
-6. **Local UX** — shortbow, labels, run history, placement, map editor, BA feedback  
+6. **Local UX** — shortbow, labels, run history, placement, map editor, BA feedback, initiative tie order  
 7. **Local quality** — integration tests, TestClient, coverage, README (no Docker)
 
 ### Phase 5 (systems spine)

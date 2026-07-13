@@ -3,7 +3,7 @@ type: concept
 title: Frontend replay
 description: CombatView scrubber, animations, HP and zones
 tags: [frontend, replay, ui]
-updated: 2026-07-11
+updated: 2026-07-13
 sources: [todo.md]
 ---
 
@@ -43,6 +43,7 @@ Most bonus actions and `use_feature` (Cunning Action Hide, Channel Divinity, Gra
 - Bonus-action / feature canvas animations
 - Run history UI (`initialRunId` unused)
 - PC spell editor flags for Tactical AI
+- Initiative tracker tie order — list must match combat turn order when totals tie (todo **6.7**)
 - Shortbow preset bug (`ranged` string vs boolean)
 - Encounter overlap validation; map editor move/resize
 - Legacy difficulty display cleanup

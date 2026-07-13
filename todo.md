@@ -185,6 +185,7 @@ Checklist:
 - [ ] **6.4 Encounter placement validation** (#93) — no overlap / blocked cells; drag reposition.
 - [ ] **6.5 Map editor basics** (#94) — single-click 1×1; move/resize objects.
 - [ ] **6.6 Bonus-action / feature canvas feedback** (#95)
+- [ ] **6.7 Initiative tracker tie order** (#124) — sidebar order must match actual turn order when initiative totals tie (DEX tie-breaker today).
 
 **Exit:** You can author encounters and read fights locally without fighting the UI.
 

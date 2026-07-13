@@ -7,6 +7,12 @@ grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
 
+## [2026-07-13] ingest | Initiative tracker tie-order backlog
+
+- **Sources:** user report; `CombatView.tsx` (sort by `total` only); `combat.py` (`-initiative`, `-dex_mod` tie-break)
+- **Updated:** `todo.md` (6.7), `backlog/open-priorities.md`, `concepts/frontend-replay.md`, `log.md`
+- **Notes:** New leaf [#124](https://github.com/clay10pruitt/dnd-sim/issues/124). Tracker must mirror combat turn order on initiative ties.
+
 ## [2026-07-13] ingest | Monster save honesty + source-turn expiry
 
 - **Sources:** `conditions.py` (`SOURCE_TURN_START`, `expire_source_turn_start_effects`), `combat.py` (`_log_saving_throw` condition channel), `monster_save.py` (`use_feature` announce), `attack.py` (roll display), `CombatView.tsx` (`caster_id` turn-owner fallback), `seed.py` (`expires` on Panache/Charm/Glare + spell riders), `tests/test_source_turn_expiry.py`
