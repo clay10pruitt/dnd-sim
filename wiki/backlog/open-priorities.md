@@ -48,6 +48,20 @@ Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD
 
 **Done:** Phase **5.0** rules-coverage catalogs landed (tracking only).
 
+
+## GitHub roadmap mirror
+
+Human-readable issue tree (hierarchy 1B). Leaf open checkboxes in `todo.md` link to issues as `(#N)`.
+
+| Level | Issues |
+|-------|--------|
+| L0 epic | [#48](https://github.com/clay10pruitt/dnd-sim/issues/48) Prototype: full 2024 combat locally |
+| L1 phases | [#49](https://github.com/clay10pruitt/dnd-sim/issues/49)–[#55](https://github.com/clay10pruitt/dnd-sim/issues/55) (Phases 1–7) |
+| Phase 5 | [#53](https://github.com/clay10pruitt/dnd-sim/issues/53) + area epics [#106](https://github.com/clay10pruitt/dnd-sim/issues/106)–[#110](https://github.com/clay10pruitt/dnd-sim/issues/110); 12 class children [#111](https://github.com/clay10pruitt/dnd-sim/issues/111)–[#122](https://github.com/clay10pruitt/dnd-sim/issues/122) |
+| Post-prototype | [#56](https://github.com/clay10pruitt/dnd-sim/issues/56) + P1–P5 [#101](https://github.com/clay10pruitt/dnd-sim/issues/101)–[#105](https://github.com/clay10pruitt/dnd-sim/issues/105) |
+
+**Sync:** `.cursor/rules/todo-github-sync.mdc` — keep `todo.md` checkboxes and GitHub leaves aligned. Do not invent parallel backlogs.
+
 ## Related
 
 - [[rules-coverage]]
