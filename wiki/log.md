@@ -6,6 +6,13 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+
+## [2026-07-12] ingest | GitHub roadmap issue hierarchy
+
+- **Sources:** `todo.md` (open checkboxes), GitHub issues #48–#122 (L0/L1/L2 + Phase 5 areas/classes + post-prototype)
+- **Updated:** `todo.md` (`(#N)` links), `backlog/open-priorities.md`, `.cursor/rules/todo-github-sync.mdc`, `dnd-sim.mdc` pointer
+- **Notes:** Hierarchy 1B live. Next implementation work remains Phase **1.2** ([#57](https://github.com/clay10pruitt/dnd-sim/issues/57)). Agents must sync checkbox ↔ issue state per todo-github-sync rule.
+
 ## [2026-07-12] ingest | Rules-coverage TODO + catalogs
 
 - **Sources:** `todo.md` Phase 5 rewrite; new `wiki/backlog/rules-coverage.md`, `engine-capabilities.md`, `catalog-*.md`

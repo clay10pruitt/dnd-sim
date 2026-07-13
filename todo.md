@@ -77,15 +77,15 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
 - [x] **1.1 Damage resist / immunity / vulnerability on all damage paths**  
   Apply `apply_damage_modifiers` in spell `_deal_damage`, zone ticks, OA, and bonus damage (not only weapon attacks).
 
-- [ ] **1.2 Monster save actions**  
+- [ ] **1.2 Monster save actions** (#57)  
   Resolve `save_dc` + `save_ability` (Pirate Panache / Captain's Charm, Mummy Dreadful Glare). AI must select these.  
   → capability `cap.monster_save_actions`
 
-- [ ] **1.3 High-frequency spell stubs**  
+- [ ] **1.3 High-frequency spell stubs** (#58)  
   Magic Missile (`auto_hit`) **done**; remaining: Eldritch Blast / Scorching Ray (`multi_ray`), Thunderwave (`push`), Misty Step (`teleport`), Sleep (`sleep_hp_pool`) + Fog Cloud (`heavily_obscured`).  
   → `cap.special_effects`, `cap.conditions_full`
 
-- [ ] **1.4 Wire stored debuff effects that already cast**  
+- [ ] **1.4 Wire stored debuff effects that already cast** (#59)  
   `speed_reduction_ft`, `prevent_healing`, `disadvantage_on_next_attack`, `disadvantage_on_str_attacks`, `save_penalty_die`, `attack_penalty_die`, `bestow_curse`.  
   → `cap.stored_debuffs`
 
@@ -95,11 +95,11 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
 
 ### Phase 2 — Control depth
 
-- [ ] **2.1 End-of-turn repeat saves** for concentration control (Hold Person, Web, …). → `cap.repeat_saves`
-- [ ] **2.2 Slow 1-action cap** — attack **or** spell per turn. → `cap.slow_action_cap`
-- [ ] **2.3 Registry gaps** — `banished` / `confused` / `cursed` / `heavily_obscured` (+ deafened / petrified / exhaustion as needed). → `cap.conditions_full`
-- [ ] **2.4 Hellish Rebuke** — seeded; reaction loop exists. → `cap.reaction_spells`
-- [ ] **2.5 Dominate Person** — fight for caster for full duration. → `cap.dominate`
+- [ ] **2.1 End-of-turn repeat saves** (#60) for concentration control (Hold Person, Web, …). → `cap.repeat_saves`
+- [ ] **2.2 Slow 1-action cap** (#61) — attack **or** spell per turn. → `cap.slow_action_cap`
+- [ ] **2.3 Registry gaps** (#62) — `banished` / `confused` / `cursed` / `heavily_obscured` (+ deafened / petrified / exhaustion as needed). → `cap.conditions_full`
+- [ ] **2.4 Hellish Rebuke** (#63) — seeded; reaction loop exists. → `cap.reaction_spells`
+- [ ] **2.5 Dominate Person** (#64) — fight for caster for full duration. → `cap.dominate`
 
 **Exit:** Control lasts until save/break; Slow and Dominate feel correct; Cultist Rebuke fires.
 
@@ -107,12 +107,12 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
 
 ### Phase 3 — Encounter identity
 
-- [ ] **3.1 Pack Tactics + flanking attack advantage** → `cap.traits`, `cap.flanking`
-- [ ] **3.2 Goblin Boss Redirect Attack** → `cap.monster_reactions`
-- [ ] **3.3 Fiend Cultist Pact Axe fire rider** → `cap.traits`
-- [ ] **3.4 Legendary actions** (Mummy Lord loop) + Legendary Resistance → `cap.legendary`, `cap.traits`
-- [ ] **3.5 Magic Resistance** on spell saves → `cap.traits`
-- [ ] **3.6 Weapon max-range enforcement** → `cap.weapon_range`
+- [ ] **3.1 Pack Tactics + flanking attack advantage** (#65) → `cap.traits`, `cap.flanking`
+- [ ] **3.2 Goblin Boss Redirect Attack** (#66) → `cap.monster_reactions`
+- [ ] **3.3 Fiend Cultist Pact Axe fire rider** (#67) → `cap.traits`
+- [ ] **3.4 Legendary actions** (#68) (Mummy Lord loop) + Legendary Resistance → `cap.legendary`, `cap.traits`
+- [ ] **3.5 Magic Resistance** (#69) on spell saves → `cap.traits`
+- [ ] **3.6 Weapon max-range enforcement** (#70) → `cap.weapon_range`
 
 **Exit:** Tier I–IV signature abilities change outcomes.
 
@@ -122,12 +122,12 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
 
 Do this before large catalogue expansion.
 
-- [ ] **4.1 Combat event logging review** — emit order, replay contract, concentration/zone consistency. → `cap.events_contract`
-- [ ] **4.2 Remaining special-effect stubs** — Witch Bolt, Chain Lightning, Harm max-HP, Irresistible Dance, Disintegrate, Sunbeam refire, Wall of Ice `wall_barrier`. → `cap.special_effects`, `cap.zones_barriers`
-- [ ] **4.3 Pathfinding** — clogged hallways, ally squeeze/wait, A* guide edges, `strict_diagonals` if needed. → `cap.pathfinding`
-- [ ] **4.4 Stalemate handling** — replace silent 100-round cap with draw detection + clear UI. → `cap.stalemate`
-- [ ] **4.5 Bardic Inspiration consumption** on rolls/saves. → `cap.bardic_consume`
-- [ ] **4.6 AI tactical trade-offs** — self/ally AoE when EV-positive; skip Disengage when worth it; tank for concentration. → `cap.ai_tradeoffs`
+- [ ] **4.1 Combat event logging review** (#71) — emit order, replay contract, concentration/zone consistency. → `cap.events_contract`
+- [ ] **4.2 Remaining special-effect stubs** (#72) — Witch Bolt, Chain Lightning, Harm max-HP, Irresistible Dance, Disintegrate, Sunbeam refire, Wall of Ice `wall_barrier`. → `cap.special_effects`, `cap.zones_barriers`
+- [ ] **4.3 Pathfinding** (#73) — clogged hallways, ally squeeze/wait, A* guide edges, `strict_diagonals` if needed. → `cap.pathfinding`
+- [ ] **4.4 Stalemate handling** (#74) — replace silent 100-round cap with draw detection + clear UI. → `cap.stalemate`
+- [ ] **4.5 Bardic Inspiration consumption** (#75) on rolls/saves. → `cap.bardic_consume`
+- [ ] **4.6 AI tactical trade-offs** (#76) — self/ally AoE when EV-positive; skip Disengage when worth it; tank for concentration. → `cap.ai_tradeoffs`
 
 **Exit:** No silent stub xfails without a documented exception; pathfinding OK on seeded maps; fewer artificial stalemates.
 
@@ -159,19 +159,19 @@ Phases 1–4 capabilities are prerequisites where linked — do not re-implement
 Checklist:
 
 - [x] **5.0** Hub + engine matrix + catalogs landed
-- [ ] **5.1** Stored / special effects honest for seeded spells
-- [ ] **5.2** Conditions + Slow + repeat saves + Dominate
-- [ ] **5.3** Generic traits (Pack Tactics, Magic/Legendary Resistance, riders)
-- [ ] **5.4** Monster save actions + monster reactions
-- [ ] **5.5** Legendary + lair (+ recharge) loops
-- [ ] **5.6** General reaction-spell / interrupt framework (beyond Shield)
-- [ ] **5.7** Haste / Blink / Mirror Image / Enlarge-Reduce class of effects
-- [ ] **5.8** Summons + Polymorph / Wild Shape combat forms
-- [ ] **5.9** Weapon Mastery (eight properties)
-- [ ] **5.10** Fighting Styles + combat-relevant feats
-- [ ] **5.11** Metamagic, auras, maneuvers, remaining subclass kits; seed Druid PC
-- [ ] **5.12** Magic-item pipeline + representative DMG combat items
-- [ ] **5.13** Work catalog checklists until [prototype coverage bar](#prototype-coverage-bar-phase-5-exit)
+- [ ] **5.1** (#77) Stored / special effects honest for seeded spells
+- [ ] **5.2** (#78) Conditions + Slow + repeat saves + Dominate
+- [ ] **5.3** (#79) Generic traits (Pack Tactics, Magic/Legendary Resistance, riders)
+- [ ] **5.4** (#80) Monster save actions + monster reactions
+- [ ] **5.5** (#81) Legendary + lair (+ recharge) loops
+- [ ] **5.6** (#82) General reaction-spell / interrupt framework (beyond Shield)
+- [ ] **5.7** (#83) Haste / Blink / Mirror Image / Enlarge-Reduce class of effects
+- [ ] **5.8** (#84) Summons + Polymorph / Wild Shape combat forms
+- [ ] **5.9** (#85) Weapon Mastery (eight properties)
+- [ ] **5.10** (#86) Fighting Styles + combat-relevant feats
+- [ ] **5.11** (#87) Metamagic, auras, maneuvers, remaining subclass kits; seed Druid PC
+- [ ] **5.12** (#88) Magic-item pipeline + representative DMG combat items
+- [ ] **5.13** (#89) Work catalog checklists until [prototype coverage bar](#prototype-coverage-bar-phase-5-exit)
 
 **Exit:** Coverage bar met; remaining gaps are explicit `Exception` / checklist backlog, not silent stubs.
 
@@ -179,12 +179,12 @@ Checklist:
 
 ### Phase 6 — Local UX (fully featured on your machine)
 
-- [ ] **6.1 Shortbow preset bug** — normalize `ranged: true` on save.
-- [ ] **6.2 Weapon floating labels** — `NdS + mod = total`.
-- [ ] **6.3 Run history** — `getRunsForEncounter` + `initialRunId`.
-- [ ] **6.4 Encounter placement validation** — no overlap / blocked cells; drag reposition.
-- [ ] **6.5 Map editor basics** — single-click 1×1; move/resize objects.
-- [ ] **6.6 Bonus-action / feature canvas feedback**
+- [ ] **6.1 Shortbow preset bug** (#90) — normalize `ranged: true` on save.
+- [ ] **6.2 Weapon floating labels** (#91) — `NdS + mod = total`.
+- [ ] **6.3 Run history** (#92) — `getRunsForEncounter` + `initialRunId`.
+- [ ] **6.4 Encounter placement validation** (#93) — no overlap / blocked cells; drag reposition.
+- [ ] **6.5 Map editor basics** (#94) — single-click 1×1; move/resize objects.
+- [ ] **6.6 Bonus-action / feature canvas feedback** (#95)
 
 **Exit:** You can author encounters and read fights locally without fighting the UI.
 
@@ -194,11 +194,11 @@ Checklist:
 
 Keep the local stack (SQLite, `seed.py --reset`, uvicorn, Vite). No Docker yet.
 
-- [ ] **7.1** `CombatRunner.execute()` integration test against a seeded encounter
-- [ ] **7.2** FastAPI `TestClient` for CRUD + run creation
-- [ ] **7.3** Raise pytest coverage threshold above 0
-- [ ] **7.4** README: how to run locally, limitations, documented rule exceptions, wiki pointer
-- [ ] **7.5** Optional: Vitest component tests, Playwright smoke against local servers
+- [ ] **7.1** (#96) `CombatRunner.execute()` integration test against a seeded encounter
+- [ ] **7.2** (#97) FastAPI `TestClient` for CRUD + run creation
+- [ ] **7.3** (#98) Raise pytest coverage threshold above 0
+- [ ] **7.4** (#99) README: how to run locally, limitations, documented rule exceptions, wiki pointer
+- [ ] **7.5** (#100) Optional: Vitest component tests, Playwright smoke against local servers
 
 **Prototype done when:** Phases 1–7 exit criteria met — full combat + usable local UX + basic test/docs confidence.
 
@@ -208,11 +208,11 @@ Keep the local stack (SQLite, `seed.py --reset`, uvicorn, Vite). No Docker yet.
 
 Do **not** prioritize these until the prototype exit above is true.
 
-- [ ] **P1** Docker + docker-compose  
-- [ ] **P2** PostgreSQL (`DATABASE_URL` swap)  
-- [ ] **P3** Alembic baseline suitable for production (less `create_all` / full-reset reliance)  
-- [ ] **P4** Background task queue for long runs  
-- [ ] **P5** Deploy / CD / hosting  
+- [ ] **P1** (#101) Docker + docker-compose  
+- [ ] **P2** (#102) PostgreSQL (`DATABASE_URL` swap)  
+- [ ] **P3** (#103) Alembic baseline suitable for production (less `create_all` / full-reset reliance)  
+- [ ] **P4** (#104) Background task queue for long runs  
+- [ ] **P5** (#105) Deploy / CD / hosting  
 
 ---
 
