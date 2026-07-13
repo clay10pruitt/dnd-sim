@@ -7,6 +7,18 @@ grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
 
+## [2026-07-13] ingest | Monster save honesty + source-turn expiry
+
+- **Sources:** `conditions.py` (`SOURCE_TURN_START`, `expire_source_turn_start_effects`), `combat.py` (`_log_saving_throw` condition channel), `monster_save.py` (`use_feature` announce), `attack.py` (roll display), `CombatView.tsx` (`caster_id` turn-owner fallback), `seed.py` (`expires` on Panache/Charm/Glare + spell riders), `tests/test_source_turn_expiry.py`
+- **Updated:** `entities/conditions-registry.md`, `entities/action-hierarchy.md`, `log.md`
+- **Notes:** “Until start of your next turn” uses `expires: "source_turn_start"` (clears at source actor’s turn start). Subject-clock `duration_rounds` unchanged for multi-round effects. Replay: monster-save turns attribute to caster via `use_feature` + `caster_id` fallback.
+
+## [2026-07-13] ingest | Phase 1.2 monster save actions
+
+- **Sources:** `backend/engine/actions/monster_save.py`, `backend/engine/ai/monster_actions.py`, `backend/seed.py` (Pirate/Mummy save fields), `backend/tests/test_monster_save_actions.py`
+- **Updated:** `todo.md` (1.2 done), `backlog/engine-capabilities.md`, `backlog/open-priorities.md`, `backlog/catalog-monsters.md`, `entities/action-hierarchy.md`, `synthesis.md`, `log.md`
+- **Notes:** `MonsterSaveAction` + `resolve_monster_save`; AI wired in Simple/Tactical/planner; Multiattack + Dreadful Glare. Legendary “Glare” still Phase 3.4/5.5 — should call same resolver. Closed [#57](https://github.com/clay10pruitt/dnd-sim/issues/57). Next: Phase **1.3**.
+
 ## [2026-07-12] ingest | GitHub roadmap issue hierarchy
 
 - **Sources:** `todo.md` (open checkboxes), GitHub issues #48–#122 (L0/L1/L2 + Phase 5 areas/classes + post-prototype)

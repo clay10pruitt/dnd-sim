@@ -25,6 +25,7 @@ class SimpleAI(BaseAI):
         from engine.actions.bonus import GenericBonusAction, OffHandAttackAction
         from engine.actions.move import MoveAction
         from engine.actions.standard import SkipAction
+        from engine.ai.monster_actions import build_monster_turn_actions
         from engine.combat_helpers import _attack_viable, _extra_attack_count, _pick_twf_offhand
 
         if not state.enemies_of(actor):
@@ -69,9 +70,31 @@ class SimpleAI(BaseAI):
             if move:
                 actions.append(move)
 
-        # Attack only if viable from the post-move position
         attack_pos = move.destination if move else actor.position
         is_adjacent = grid.adjacent(attack_pos, target.position)
+
+        monster_actions = build_monster_turn_actions(actor, target, state, attack_pos)
+        if monster_actions:
+            actions.extend(monster_actions)
+            from engine.ai.class_features import integrate_action_surge
+
+            actions = integrate_action_surge(actions, actor, state, target, mode="simple")
+            offhand = _pick_twf_offhand(actor)
+            if offhand and is_adjacent:
+                actions.append(OffHandAttackAction(target_id=target.id, weapon=offhand))
+            else:
+                bonus_feats = suggest_class_features(
+                    actor, state, mode="simple", phase="bonus", target=target,
+                )
+                if bonus_feats and not actor.bonus_action_used:
+                    actions.append(bonus_feats[0])
+                else:
+                    ba = _choose_bonus_action(actor, skip_disengage=True)
+                    if ba:
+                        actions.append(GenericBonusAction(action=ba, target_id=target.id))
+            return self._maybe_prepend_disengage_ba(actions, actor, state)
+
+        # Attack only if viable from the post-move position
         attack = _choose_attack(actor, adjacent=is_adjacent)
         if attack and _attack_viable(attack, attack_pos, target.position, grid):
             n_attacks = _extra_attack_count(actor) + 1
@@ -144,10 +167,15 @@ def _choose_attack(actor: CreatureState, adjacent: bool = True) -> dict[str, Any
     preferred over melee weapons so the actor can still contribute damage
     while closing the gap next turn.
     """
+    from engine.ai.monster_actions import is_save_action
+
     # Monster: pick the first action that deals damage, respecting range if possible
     if actor.creature_type == "monster" and actor.raw.actions:
-        valid = [a for a in actor.raw.actions
-                 if a.get("attack_bonus") is not None or a.get("damage_dice")]
+        valid = [
+            a for a in actor.raw.actions
+            if not is_save_action(a)
+            and (a.get("attack_bonus") is not None or a.get("damage_dice"))
+        ]
         if not valid:
             return actor.raw.actions[0] if actor.raw.actions else None
         if not adjacent:

@@ -3,8 +3,8 @@ type: entity
 title: Action hierarchy
 description: backend/engine/actions/ — Action ABC and execute flow
 tags: [actions, refactor]
-updated: 2026-07-08
-sources: [actions/]
+updated: 2026-07-13
+sources: [actions/, engine/ai/monster_actions.py]
 ---
 
 # Action hierarchy
@@ -37,6 +37,7 @@ class Action(ABC):
 |--------|---------|---------|
 | `move.py` | `MoveAction` | Movement; OAs + zone enter |
 | `attack.py` | `AttackAction` | Action; Extra Attack budget |
+| `monster_save.py` | `MonsterSaveAction` | Action; fixed `save_dc` from action dict |
 | `spell.py` | `CastSpellAction` | Action or BA (`is_bonus_action`) |
 | `standard.py` | Reckless, Dodge, Dash, Disengage, Grapple, Shove, Hide, Search, Skip | Mostly action |
 | `bonus.py` | OffHand, DisengageBA, CunningAction, MartialArts, SecondWind, LayOnHands, Ki suite, HuntersMark, GenericBonus | `bonus_action_used` guard |
@@ -50,6 +51,14 @@ class Action(ABC):
 4. **Set flags** — `action_used`, `bonus_action_used`, etc.
 
 `UseFeatureAction`: increment `class_feature_uses` before `_apply()`.
+
+## Monster save actions
+
+`resolve_monster_save(ctx, action_info, target, consume_action=True)` in `monster_save.py` — reusable by legendary actions and monster reactions later (call with `consume_action=False` when appropriate). Logs **`use_feature`** (caster) then **`saving_throw`** (subject, `details.caster_id` for turn-owner replay). Conditions use `expires: "source_turn_start"` by default; `_log_saving_throw` maps `conditions_applied` → `subject_conditions_added`.
+
+**Action JSON taxonomy** on `Creature.actions`: attack (`attack_bonus` / `damage_dice`, no `save_dc`); pure save (`save_dc` + `save_ability` + optional `conditions`, `expires`, `damage_dice`).
+
+AI discovery: `engine/ai/monster_actions.py` (`is_save_action`, `choose_save_action`, `build_multiattack_with_save`).
 
 ## AI output
 

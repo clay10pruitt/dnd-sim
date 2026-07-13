@@ -3,7 +3,7 @@ type: backlog
 title: Open priorities
 description: Prototype = full combat locally; infra after
 tags: [backlog, priorities]
-updated: 2026-07-12
+updated: 2026-07-13
 sources: [todo.md]
 ---
 
@@ -22,7 +22,7 @@ sources: [todo.md]
 
 ## Prototype phases
 
-1. **Correctness** — resist/vuln all paths; monster saves; spell stubs; stored debuffs  
+1. **Correctness** — resist/vuln all paths (done); monster saves (done); spell stubs; stored debuffs  
 2. **Control** — repeat saves; Slow; conditions; Rebuke; Dominate  
 3. **Encounter identity** — Pack Tactics/flank; Redirect; Pact Axe; legendary; Magic Resistance; weapon range  
 4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs  
@@ -42,11 +42,9 @@ Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD
 
 ## Next PR
 
-**Phase 1.2** — monster save actions (`save_dc` / `save_ability`) + AI selection.
+**Phase 1.3** — high-frequency spell stubs (`multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured`).
 
-**Partial on 1.3:** Magic Missile (`auto_hit`) done; other high-frequency stubs remain.
-
-**Done:** Phase **5.0** rules-coverage catalogs landed (tracking only).
+**Done:** Phase **1.2** monster save actions ([#57](https://github.com/clay10pruitt/dnd-sim/issues/57)); Phase **5.0** rules-coverage catalogs (tracking only).
 
 
 ## GitHub roadmap mirror

@@ -3,7 +3,7 @@ type: source
 title: todo.md summary
 description: Prototype full combat locally; rules-coverage hub for catalogs
 tags: [source, backlog, todo]
-updated: 2026-07-12
+updated: 2026-07-13
 sources: [todo.md]
 ---
 

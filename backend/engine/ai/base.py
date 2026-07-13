@@ -140,11 +140,15 @@ class BaseAI(ABC):
     @staticmethod
     def _has_ranged_attack(actor: CreatureState) -> bool:
         """True if the creature has at least one usable ranged attack."""
+        from engine.ai.monster_actions import is_save_action
+
         if actor.creature_type == "monster" and actor.raw.actions:
             return any(
                 a.get("range", "5ft") != "5ft"
                 for a in actor.raw.actions
-                if a.get("attack_bonus") is not None or a.get("damage_dice")
+                if is_save_action(a)
+                or a.get("attack_bonus") is not None
+                or a.get("damage_dice")
             )
         if actor.creature_type == "pc" and actor.raw.equipment:
             return any(

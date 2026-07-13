@@ -217,6 +217,10 @@ function resolveTurnOwnerId(
   const oa = onTurn.find((e) => e.event_type === 'opportunity_attack');
   if (oa?.details?.subject_id != null) return oa.details.subject_id as number;
 
+  const saveEvt = onTurn.find((e) => e.event_type === 'saving_throw');
+  const casterId = saveEvt?.details?.caster_id as number | undefined;
+  if (casterId != null) return casterId;
+
   return onTurn.find((e) => e.actor_id != null)?.actor_id ?? null;
 }
 

@@ -3,7 +3,7 @@ type: backlog
 title: Engine capabilities
 description: Systems required for full 2024 combat coverage; feasibility notes
 tags: [backlog, rules-coverage, engine]
-updated: 2026-07-12
+updated: 2026-07-13
 sources: [todo.md]
 ---
 
@@ -29,7 +29,7 @@ Status: `Missing` | `Partial` | `Done` | `Exception`
 
 | ID | Capability | Status | Blocks | Notes |
 |----|------------|--------|--------|-------|
-| `cap.monster_save_actions` | Resolve `save_dc` + `save_ability` on monster actions | Missing | monsters | Phase 1.2; AI must select |
+| `cap.monster_save_actions` | Resolve `save_dc` + `save_ability` on monster actions | Done | monsters | `MonsterSaveAction` + `resolve_monster_save`; AI via `engine/ai/monster_actions.py` |
 | `cap.traits` | Generic trait hooks (Pack Tactics, Magic Resistance, Legendary Resistance, weapon riders) | Missing | monsters, items | Prefer data-driven flags over per-monster code |
 | `cap.monster_reactions` | Monster reaction actions (Redirect, Whirlwind, …) | Missing | monsters | Reuse reaction timing; not only PC reactions |
 | `cap.legendary` | Post-turn legendary action budget + AI picks | Missing | high-CR MM | Schema seeded on Mummy Lord; **no engine loop** |

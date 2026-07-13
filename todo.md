@@ -77,7 +77,7 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
 - [x] **1.1 Damage resist / immunity / vulnerability on all damage paths**  
   Apply `apply_damage_modifiers` in spell `_deal_damage`, zone ticks, OA, and bonus damage (not only weapon attacks).
 
-- [ ] **1.2 Monster save actions** (#57)  
+- [x] **1.2 Monster save actions** (#57)  
   Resolve `save_dc` + `save_ability` (Pirate Panache / Captain's Charm, Mummy Dreadful Glare). AI must select these.  
   → capability `cap.monster_save_actions`
 
@@ -234,7 +234,7 @@ Do **not** prioritize these until the prototype exit above is true.
 
 ## Suggested next PR
 
-**Phase 1.2** — monster save actions (`save_dc` / `save_ability`) + AI selection. Then **1.3** high-frequency spell stubs.
+**Phase 1.3** — high-frequency spell stubs (Eldritch Blast / Scorching Ray `multi_ray`, Thunderwave `push`, Misty Step `teleport`, Sleep `sleep_hp_pool`, Fog Cloud `heavily_obscured`).
 
 ---
 

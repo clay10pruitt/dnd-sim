@@ -3,8 +3,8 @@ type: entity
 title: Conditions registry
 description: engine/conditions.py unified condition behavior
 tags: [conditions, combat]
-updated: 2026-07-08
-sources: [todo.md]
+updated: 2026-07-13
+sources: [conditions.py, todo.md]
 ---
 
 # Conditions registry
@@ -20,8 +20,16 @@ sources: [todo.md]
 - Turn-skip: `stunned`, `incapacitated`, `paralyzed`, `unconscious`
 - Movement: `grappled` half speed, `restrained`/Web zero, frightened no-closer
 - Saves: modifiers + auto-fail; charm blocks + Dominate puppet
-- Writers: `add_condition` / `remove_condition`
+- Writers: `add_condition` / `remove_condition` / `expire_source_turn_start_effects`
 - HP at zero centralized in `combat_damage.py`
+
+## Duration clocks (`active_effects`)
+
+| Field | Meaning |
+|-------|---------|
+| `duration_rounds > 0` | Ticks down at **bearer’s** turn start (`_tick_active_effects`) |
+| `expires: "source_turn_start"` | Clears at **source actor’s** next turn start (Panache, Ray of Frost rider, Shield AC, …) |
+| `duration_rounds: -1` + `concentration` | Until concentration breaks |
 
 ## Still incomplete
 
