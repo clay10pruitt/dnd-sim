@@ -26,6 +26,7 @@ import { InitiativeEntry } from './InitiativeEntry';
 import { getDisplayLevel } from '../../utils/displayLevel';
 import {
   buildCastVisualContext,
+  buildMonsterSaveVisualContext,
   type CastVisualContext,
   type DeathSaveOverlay,
   deathSaveLabelBold,
@@ -34,14 +35,17 @@ import {
   filterVisibleLogEvents,
   formatDeathSaveLabel,
   formatD20RollLabel,
+  getMonsterSaveEventForFeature,
   getTurnEvents,
   getTurnReplayEffectAction,
+  isMonsterSaveFeatureEvent,
   isMovementPhaseEvent,
   isStealthCheckEvent,
   movementBlockEndIndex,
   needsAttackAnimation,
   needsBriefPause,
   needsDeathSaveAnimation,
+  needsMonsterSaveAnimation,
   revealUpToEventIdFor,
 } from './turnReplaySequence';
 
@@ -262,6 +266,31 @@ function overlayFromEvent(evt: CombatEvent): CombatOverlay {
       attackMode === 'thrown' ||
       (isSpell && (spellKind === 'attack' || spellKind === 'auto_hit')),
     moverHoldCell: evt.event_type === 'opportunity_attack' ? moverFrom : undefined,
+  };
+}
+
+
+function overlayFromMonsterSaveFeature(
+  featureEvt: CombatEvent,
+  saveEvt: CombatEvent | null,
+): CombatOverlay {
+  const saved = (saveEvt?.details?.saved as boolean | undefined) ?? true;
+  const damage = (saveEvt?.details?.damage as number | undefined) ?? 0;
+  return {
+    actorId: featureEvt.actor_id!,
+    targetId: saveEvt?.actor_id ?? null,
+    hit: !saved,
+    crit: false,
+    fumble: false,
+    attackBonus: 0,
+    skillCheck: null,
+    skillModifier: 0,
+    total: 0,
+    damage,
+    healing: 0,
+    targetDead: (saveEvt?.details?.subject_dead as boolean | undefined) ?? false,
+    isSpell: false,
+    isRanged: true,
   };
 }
 
@@ -1700,7 +1729,22 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         };
 
         // Attack-roll label above caster (weapon attacks + opportunity attacks)
-        if (attackerPos && elapsedSec > 0 && ov.skillCheck) {
+        if (attackerPos && elapsedSec > 0 && castVisual?.featureName) {
+          const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
+          const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
+          const tokenR = cellSize / 2 - 3;
+          pushLabel(
+            actorId,
+            aCx,
+            aCy,
+            tokenR,
+            0,
+            castVisual.featureName,
+            '#fcd34d',
+            Math.max(9, cellSize * 0.2),
+            true,
+          );
+        } else if (attackerPos && elapsedSec > 0 && ov.skillCheck) {
           const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
           const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
@@ -1748,8 +1792,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           }
         }
 
-        // Saving throw labels — staggered like initiative rolls
-        if (isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length > 0) {
+        // Saving throw labels — staggered like initiative rolls (spell + monster save)
+        if (spellKind === 'save' && saveEventsThisTurn.length > 0) {
           const saveLingerSec = saveSequenceMs / 1000;
           for (let i = 0; i < saveEventsThisTurn.length; i++) {
             const evt = saveEventsThisTurn[i];
@@ -1998,13 +2042,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       overlay?: CombatOverlay,
       attackEventId?: number,
       onDone?: () => void,
+      castVisualOverride?: CastVisualContext | null,
     ) => {
-      const castVisual = buildCastVisualContext(
-        evt,
-        turnEvents,
-        LABEL_STAGGER_MS,
-        LABEL_LINGER_MS,
-      );
+      const castVisual =
+        castVisualOverride !== undefined
+          ? castVisualOverride
+          : buildCastVisualContext(evt, turnEvents, LABEL_STAGGER_MS, LABEL_LINGER_MS);
       attackOverlayStartMsRef.current = startMs;
       const overlayLingerMs =
         castVisual && castVisual.spellKind === 'save' && castVisual.saveEvents.length > 0
@@ -2221,6 +2264,16 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
       revealEvent(evt);
 
+
+      if (
+        evt.event_type === 'saving_throw' &&
+        index > 0 &&
+        isMonsterSaveFeatureEvent(turnEvents[index - 1])
+      ) {
+        processTurnFrom(index + 1);
+        return;
+      }
+
       if (needsDeathSaveAnimation(evt)) {
         const overlay = deathSaveOverlayFromEvent(evt);
         if (overlay) {
@@ -2232,6 +2285,23 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           );
           return;
         }
+      }
+
+
+      if (needsMonsterSaveAnimation(evt)) {
+        const saveEvt = getMonsterSaveEventForFeature(turnEvents, index);
+        if (saveEvt) {
+          revealEvent(saveEvt);
+        }
+        runAttackPhase(
+          performance.now(),
+          evt,
+          overlayFromMonsterSaveFeature(evt, saveEvt),
+          evt.id,
+          () => processTurnFrom(index + (saveEvt ? 2 : 1)),
+          buildMonsterSaveVisualContext(evt, saveEvt, LABEL_STAGGER_MS, LABEL_LINGER_MS),
+        );
+        return;
       }
 
       if (needsAttackAnimation(evt)) {

@@ -127,6 +127,7 @@ const INSTANT_LOG_TYPES = new Set([
 export function needsBriefPause(evt: CombatEvent): boolean {
   if (INSTANT_LOG_TYPES.has(evt.event_type)) return false;
   if (needsDeathSaveAnimation(evt)) return false;
+  if (needsMonsterSaveAnimation(evt)) return false;
   if (needsAttackAnimation(evt)) return false;
   if (isMovementPhaseEvent(evt)) return false;
   return true;
@@ -208,7 +209,57 @@ export type CastVisualContext = {
   combatTargetId: number | null;
   combatDamage: number;
   combatHealing: number;
+  /** Monster save `use_feature` name (Enthralling Panache, Dreadful Glare, …). */
+  featureName?: string;
 };
+
+export function isMonsterSaveFeatureEvent(evt: CombatEvent): boolean {
+  return evt.event_type === 'use_feature' && evt.details?.grants === 'monster_save';
+}
+
+/** `saving_throw` immediately following a monster-save `use_feature`, if any. */
+export function getMonsterSaveEventForFeature(
+  turnEvents: CombatEvent[],
+  featureIndex: number,
+): CombatEvent | null {
+  const next = turnEvents[featureIndex + 1];
+  return next?.event_type === 'saving_throw' ? next : null;
+}
+
+export function needsMonsterSaveAnimation(evt: CombatEvent): boolean {
+  return isMonsterSaveFeatureEvent(evt);
+}
+
+export function buildMonsterSaveVisualContext(
+  featureEvt: CombatEvent,
+  saveEvt: CombatEvent | null,
+  labelStaggerMs: number,
+  labelLingerMs: number,
+): CastVisualContext | null {
+  if (!isMonsterSaveFeatureEvent(featureEvt)) return null;
+  const saveEvents = saveEvt ? [saveEvt] : [];
+  const saveSequenceMs =
+    saveEvents.length > 1
+      ? labelStaggerMs * (saveEvents.length - 1) + labelLingerMs
+      : labelLingerMs;
+  return {
+    isSpell: false,
+    spellKind: 'save',
+    aoeAffectedCells: [],
+    spellDamageType: (saveEvt?.details?.damage_type as string | undefined) ?? '',
+    saveEvents,
+    saveSequenceMs,
+    spellTargetResults: [],
+    saveRoll: (saveEvt?.details?.save_roll as number | undefined) ?? null,
+    saveDc: (saveEvt?.details?.dc as number | undefined) ?? null,
+    saveSucceeded: (saveEvt?.details?.saved as boolean | undefined) ?? false,
+    saveAbility: (saveEvt?.details?.save_ability as string | undefined) ?? '',
+    combatTargetId: saveEvt?.actor_id ?? null,
+    combatDamage: (saveEvt?.details?.damage as number | undefined) ?? 0,
+    combatHealing: 0,
+    featureName: (featureEvt.details?.feature as string | undefined) ?? 'Save',
+  };
+}
 
 /** Saving throws logged immediately after a spell cast, before the next animated action. */
 export function getSaveEventsForCast(turnEvents: CombatEvent[], castIndex: number): CombatEvent[] {

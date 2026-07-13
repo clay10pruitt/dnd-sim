@@ -7,6 +7,12 @@ grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
 
+## [2026-07-13] ingest | Monster save canvas replay animation
+
+- **Sources:** `turnReplaySequence.ts` (`needsMonsterSaveAnimation`, `buildMonsterSaveVisualContext`), `CombatView.tsx` (attack-phase wiring, save labels)
+- **Updated:** `concepts/frontend-replay.md`, `log.md`
+- **Notes:** `use_feature` with `grants: monster_save` plays attack-phase animation (caster pulse, feature label, bundled `saving_throw` labels) instead of log-only brief pause. Turn attribution unchanged (caster `actor_id` on feature event).
+
 ## [2026-07-13] ingest | Initiative tracker tie-order backlog
 
 - **Sources:** user report; `CombatView.tsx` (sort by `total` only); `combat.py` (`-initiative`, `-dex_mod` tie-break)
