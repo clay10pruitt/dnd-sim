@@ -94,6 +94,9 @@ class TestSourceTurnStartExpiry:
         runner._tick_active_effects(runner.run, state, pirate, round_num=1, turn_pos=2)
         assert "charmed" not in hero.conditions
         assert "condition_expired" in _event_types(runner)
+        expiry_details = runner.db.add.call_args_list[-1].args[0].details
+        assert expiry_details["subject_id"] == hero.id
+        assert expiry_details["subject_conditions_removed"] == ["charmed"]
 
 
 class TestMonsterSaveHonesty:

@@ -147,3 +147,25 @@ describe('replayState zones channel', () => {
     expect(state.zones.get(9)?.cells).toEqual([[3, 3]]);
   });
 });
+
+describe('replayState condition expiry', () => {
+  it('removes conditions via subject_conditions_removed on condition_expired', () => {
+    const run = runWithEvents([
+      evt(1, 1, 1, 'saving_throw', {
+        subject_id: 1,
+        subject_conditions_added: ['charmed'],
+      }),
+      evt(2, 1, 2, 'condition_expired', {
+        subject_id: 1,
+        subject_conditions_removed: ['charmed'],
+        condition: 'charmed',
+      }),
+    ]);
+
+    const afterCharm = replayState(run, 1, 1);
+    expect(afterCharm.creatures.get(1)?.conditions).toContain('charmed');
+
+    const afterExpiry = replayState(run, 1, 2);
+    expect(afterExpiry.creatures.get(1)?.conditions).not.toContain('charmed');
+  });
+});

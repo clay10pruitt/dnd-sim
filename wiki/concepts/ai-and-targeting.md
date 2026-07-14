@@ -20,7 +20,7 @@ Files: `backend/engine/ai/{simple,tactical,base,threat,planner,class_features,mo
 
 ### Monster save actions (`monster_actions.py`)
 
-`is_save_action`, `choose_save_action`, `save_action_viable`, `build_multiattack_with_save` — used by SimpleAI, TacticalAI, and ActionPlanner. Pure save actions (`save_dc` set) are excluded from `_choose_attack`. Multiattack traits that name a save action (e.g. Mummy Lord + Dreadful Glare) emit attack + `MonsterSaveAction`.
+`is_save_action`, `choose_save_action`, `save_action_viable`, `build_multiattack_with_save` — used by SimpleAI, TacticalAI, and ActionPlanner. Pure save actions (`save_dc` set) are excluded from `_choose_attack`. Multiattack traits that name a save action (e.g. Mummy Lord + Dreadful Glare) emit attack + `MonsterSaveAction` with `consume_action=False` on the save when paired after a weapon hit. Pure saves at range; adjacent + viable weapon → fall through to attacks. Planner condition-save score **2.3** (adjacent attack ~2.5 wins; ranged save beats base attack ~2.0).
 
 ### BaseAI shared helpers (`base.py`)
 

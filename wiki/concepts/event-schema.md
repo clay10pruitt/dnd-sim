@@ -3,7 +3,7 @@ type: concept
 title: Event schema contract
 description: CombatEvent details — backend producers and frontend replay
 tags: [events, replay, contract]
-updated: 2026-07-11
+updated: 2026-07-13
 sources: [events.py, api/types.ts, replayState.ts]
 ---
 
@@ -51,6 +51,7 @@ AoE spells: one `subject_*` block per target inside `details.results[]`.
 | `concentration_break` | Log + condition cleanup |
 | `death_save` | successes/failures/stable |
 | `death` | Dead set (deferred visually until hit frame) |
+| `condition_expired` | Subject condition removal via `subject_conditions_removed` (canvas chips) |
 | `bonus_action`, `use_feature`, `dodge`, `dash`, `disengage`, `hide`, `skip` | Mostly log; few canvas anims |
 | `combat_end` | Round -1 tab |
 

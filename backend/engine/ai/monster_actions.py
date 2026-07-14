@@ -77,7 +77,7 @@ def choose_save_action(
 def save_action_score(action: dict[str, Any]) -> float:
     """Tactical planner score for a save action."""
     if action.get("conditions"):
-        return 3.8
+        return 2.3
     if action.get("damage_dice"):
         return 3.0
     return 2.5
@@ -131,7 +131,13 @@ def build_multiattack_with_save(
         not _target_blocks_save(save_action, target)
         and save_action_viable(save_action, actor, from_pos, target.position, state)
     ):
-        actions.append(MonsterSaveAction(target_id=target.id, action_info=save_action))
+        actions.append(
+            MonsterSaveAction(
+                target_id=target.id,
+                action_info=save_action,
+                consume_action=len(actions) == 0,
+            )
+        )
     return actions
 
 
@@ -158,5 +164,13 @@ def build_monster_turn_actions(
         return None
 
     from engine.actions.monster_save import MonsterSaveAction
+    from engine.ai.simple import _choose_attack
+    from engine.combat_helpers import _attack_viable
+
+    grid = state.grid
+    if grid.adjacent(from_pos, target.position):
+        attack = _choose_attack(actor, adjacent=True)
+        if attack and _attack_viable(attack, from_pos, target.position, grid):
+            return None
 
     return [MonsterSaveAction(target_id=target.id, action_info=save)]

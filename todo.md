@@ -89,6 +89,18 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
   `speed_reduction_ft`, `prevent_healing`, `disadvantage_on_next_attack`, `disadvantage_on_str_attacks`, `save_penalty_die`, `attack_penalty_die`, `bestow_curse`.  
   → `cap.stored_debuffs`
 
+- [x] **1.5 `condition_expired` subject channel for replay** (#126)  
+  Canvas condition chips stay after expiry; `condition_expired` must emit `subject_conditions_removed`.  
+  → `cap.events_contract`
+
+- [x] **1.6 Multiattack save `consume_action`** (#127)  
+  Attack sets `action_used`; Glare/save second action in multiattack is silently skipped.  
+  → `cap.monster_save_actions`
+
+- [x] **1.7 Monster save vs weapon AI routing** (#128)  
+  Pure save short-circuit + planner score crowds out weapon attacks in melee.  
+  → `cap.monster_save_actions`, `cap.ai_tradeoffs`
+
 **Exit:** Tier II–IV respect damage types and save-based monster actions; common stubs work; xfail count drops sharply.
 
 ---

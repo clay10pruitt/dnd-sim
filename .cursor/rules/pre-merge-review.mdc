@@ -5,7 +5,11 @@ alwaysApply: true
 
 # Pre-merge review gate
 
-Before **merging** a PR (not required when only *opening* a PR), agents must run both reviews below and report findings to the user. Do not merge until the user has seen the results (or explicitly waived them).
+**Whenever the user asks to merge** a PR (merge, ship, land, etc.), agents **must** run both reviews below **in that session before** calling `gh pr merge` or equivalent. **Never skip reviews** because CI is green, babysit reported merge-ready, or the user already said merge once.
+
+If reviews find **any** issue, **back out of the merge** — do not merge, do not partially merge, report all findings and stop (unless the user explicitly waives named findings that are already tracked in `todo.md` + GitHub).
+
+Before **merging** a PR (not required when only *opening* a PR), agents must run both reviews below and report findings to the user.
 
 ## 1. Bugbot
 
@@ -24,11 +28,55 @@ Prompt it to check against:
 
 Ask for a short severity-ordered list of issues (or “no glaring faults”).
 
+## Merge workflow (user asked to merge)
+
+1. Confirm CI is green on the PR (or report if not).
+2. Run **Bugbot** + **architecture review** (both required; same session), **unless** babysit already ran both on the **current PR `HEAD`** in this session — then summarize those results instead of re-running.
+3. Apply the **merge decision** table — if any issue, **stop**; file todo + GitHub issues for unfixed findings.
+4. Only if clean (or waived + tracked + user re-confirms): run `gh pr merge`.
+
+Only the **foreground agent** performs step 4, and **only** after an explicit user merge request (merge / ship / land).
+
+## Babysit workflow (cloud or local)
+
+When the user runs **Babysit PR** (including cloud):
+
+1. **Phase 1:** CI green, mergeable, comments triaged (scoped fixes only).
+2. **Phase 2:** Run **Bugbot** + **architecture review** on the PR branch vs `main`.
+3. Report findings; file todo + GitHub issues if reviews found issues.
+4. End with **babysit-complete** — `ready` (reviews clean) or `blocked` — and tell the user to say **merge** to land the PR.
+
+**Babysit never merges.** It may run pre-merge reviews; merge remains step 4 above on explicit user go.
+
+Follow the `review-bugbot` skill and babysit skill (`~/.cursor/skills-cursor/babysit/SKILL.md`).
+
+## Merge decision
+
+| Outcome | Action |
+|---------|--------|
+| **Any issue** in either review (any severity) | **Do not merge.** Report **all** findings in severity-ordered tables, then **stop**. |
+| **Clean** (no bugs / no glaring faults) | Merge when the user asked to merge and CI is green. |
+| **User waives** specific named findings | Merge only after those findings are tracked in `todo.md` + GitHub (see below) and the user confirms merge anyway. |
+
+Do **not** merge because the user “already asked to merge” while open review findings remain untracked.
+
+## File tracking for unfixed findings
+
+Before ending the turn when reviews found issues:
+
+1. Add open checkbox(es) to `todo.md` under the right phase.
+2. Create matching GitHub leaf issue(s) under the phase epic (`gh issue create` with Why / Done when / For agents `todo:X.Y`), labels, parent epic.
+3. Put `(#N)` beside each new checkbox.
+4. Refresh `wiki/backlog/open-priorities.md` and append `wiki/log.md`.
+
+See `.cursor/rules/todo-github-sync.mdc` for PR `Closes #N` linking when fixes land.
+
 ## Timing
 
 | Moment | Required? |
 |--------|-----------|
 | Opening / pushing a PR for CI | No |
-| Before merge (or when user asks to merge) | **Yes — both reviews** |
+| Before merge (user says merge) | **Yes — both reviews** (or reuse babysit reviews on same `HEAD`) |
+| Babysit PR (cloud/local) | **Yes — both reviews** in Phase 2; **no merge** |
 
-If the user says merge/ship/land the PR and reviews have not run this session, run them first, summarize, then proceed only if they confirm (or if both come back clean and they already asked to merge).
+If the user says merge/ship/land the PR, run reviews first every time — even if they were run in a prior chat. Summarize all findings, then follow the merge decision table. **Do not merge** until the table allows it.
