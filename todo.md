@@ -89,7 +89,7 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
   `speed_reduction_ft`, `prevent_healing`, `disadvantage_on_next_attack`, `disadvantage_on_str_attacks`, `save_penalty_die`, `attack_penalty_die`, `bestow_curse`.  
   → `cap.stored_debuffs`
 
-- [ ] **1.5 `condition_expired` subject channel for replay** (#126)  
+- [x] **1.5 `condition_expired` subject channel for replay** (#126)  
   Canvas condition chips stay after expiry; `condition_expired` must emit `subject_conditions_removed`.  
   → `cap.events_contract`
 

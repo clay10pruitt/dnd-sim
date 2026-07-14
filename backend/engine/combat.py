@@ -1778,7 +1778,14 @@ class CombatRunner:
                 run, round_num, turn_pos, bearer.id, bearer.name,
                 "condition_expired",
                 f"{bearer.name} is no longer {cond}.",
-                {"condition": cond},
+                {
+                    "condition": cond,
+                    **events.subject_state(
+                        bearer.id,
+                        name=bearer.name,
+                        conditions_removed=[cond],
+                    ),
+                },
             )
 
         # 1. Global AoE damage (Spirit Guardians, Wall of Fire, etc.)
@@ -1819,7 +1826,14 @@ class CombatRunner:
                             run, round_num, turn_pos, actor.id, actor.name,
                             "condition_expired",
                             f"{actor.name} is no longer {cond}.",
-                            {"condition": cond},
+                            {
+                                "condition": cond,
+                                **events.subject_state(
+                                    actor.id,
+                                    name=actor.name,
+                                    conditions_removed=[cond],
+                                ),
+                            },
                         )
 
     # ------------------------------------------------------------------
