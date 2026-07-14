@@ -123,7 +123,8 @@ def test_hat_of_disguise_dynamic_hostility_hard():
 
 
 def test_oos_exploration_default_dash():
-    assert feasibility("Athlete", "OOS", "—", "Exploration") == "—"
+    assert feasibility("Athlete", "OOS", "—", "Exploration-leaning") == "—"
+    assert feasibility("Detect Magic", "OOS", "—", "Exploration") == "Impossible"
 
 
 def test_pattern_table_regenerated_after_strip():

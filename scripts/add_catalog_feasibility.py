@@ -73,6 +73,7 @@ OOS_IMPOSSIBLE_WORDS = (
     "no social",
     "social",
     "ability checks",
+    "exploration",
 )
 
 
@@ -94,6 +95,10 @@ def _note_has_word(notes_l: str, keyword: str) -> bool:
 
 def _oos_impossible_match(notes_l: str) -> bool:
     if any(k in notes_l for k in BOUNDED_REDESIGN_NOTES):
+        return False
+    if _note_has_word(notes_l, "exploration") and any(
+        k in notes_l for k in ("leaning", "escape")
+    ):
         return False
     return any(_note_has_word(notes_l, k) for k in OOS_IMPOSSIBLE_WORDS)
 
