@@ -6,6 +6,11 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Post-merge sync 4.8 → #135
+
+- **Merged:** PR #134 — Phase 4.8 AI branching lookahead roadmap
+- **Sync:** `todo.md` 4.8 (`#TBD` → [#135](https://github.com/clay10pruitt/dnd-sim/issues/135)); sub-issue of Phase 4 epic #52
+
 ## [2026-07-14] ingest | Phase 4.8 AI branching lookahead
 
 - **Sources:** user — Tactical multi-ply branching action search (X→Y→Z to limit)
