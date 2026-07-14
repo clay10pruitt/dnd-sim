@@ -97,7 +97,7 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
   Attack sets `action_used`; Glare/save second action in multiattack is silently skipped.  
   → `cap.monster_save_actions`
 
-- [ ] **1.7 Monster save vs weapon AI routing** (#128)  
+- [x] **1.7 Monster save vs weapon AI routing** (#128)  
   Pure save short-circuit + planner score crowds out weapon attacks in melee.  
   → `cap.monster_save_actions`, `cap.ai_tradeoffs`
 
@@ -247,7 +247,7 @@ Do **not** prioritize these until the prototype exit above is true.
 
 ## Suggested next PR
 
-**Phase 1.5–1.7** — post-#125 follow-ups: `condition_expired` replay channel, multiattack save `consume_action`, monster save vs weapon AI routing.
+**Phase 1.3** — high-frequency spell stubs (Eldritch Blast / Scorching Ray `multi_ray`, Thunderwave `push`, Misty Step `teleport`, Sleep `sleep_hp_pool`, Fog Cloud `heavily_obscured`).
 
 ---
 

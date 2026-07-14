@@ -222,6 +222,53 @@ class TestMonsterSaveAI:
         actions = SimpleAI().decide_turn(pirate, state)
         assert any(isinstance(a, MonsterSaveAction) for a in actions)
 
+    def test_simple_ai_prefers_weapon_in_melee(self):
+        grid = GridMap(20, 20, set(), set())
+        pirate_raw = make_creature_raw(
+            creature_type="monster",
+            actions=[
+                CHARM_ACTION,
+                {"name": "Rapier", "attack_bonus": 7, "damage_dice": "2d8+4", "range": "5ft"},
+            ],
+        )
+        pirate = make_creature_state(
+            1, name="Pirate", team="monsters", position=(0, 0),
+            creature_type="monster", raw=pirate_raw,
+        )
+        hero = make_creature_state(2, name="Hero", team="heroes", position=(1, 0))
+        state = CombatState(grid=grid, creatures=[pirate, hero])
+        from engine.actions.attack import AttackAction
+
+        actions = SimpleAI().decide_turn(pirate, state)
+        assert any(isinstance(a, AttackAction) for a in actions)
+        assert not any(isinstance(a, MonsterSaveAction) for a in actions)
+
+    def test_planner_prefers_adjacent_attack_over_charm(self):
+        grid = GridMap(20, 20, set(), set())
+        raw = make_creature_raw(
+            creature_type="monster",
+            actions=[
+                CHARM_ACTION,
+                {"name": "Rapier", "attack_bonus": 7, "damage_dice": "2d8+4", "range": "5ft"},
+            ],
+        )
+        captain = make_creature_state(
+            1, name="Captain", team="monsters", position=(0, 0),
+            creature_type="monster", raw=raw,
+        )
+        hero = make_creature_state(2, name="Hero", team="heroes", position=(1, 0))
+        state = CombatState(grid=grid, creatures=[captain, hero])
+        from engine.actions.attack import AttackAction
+        from engine.ai.planner import ActionPlanner
+        from engine.ai.tactical import TacticalAI
+
+        plan = ActionPlanner(TacticalAI()).pick_best(
+            captain, hero, state, survivability=1.0, prefer_ranged=False,
+        )
+        assert plan is not None
+        assert any(isinstance(a, AttackAction) for a in plan.actions)
+        assert not any(isinstance(a, MonsterSaveAction) for a in plan.actions)
+
     def test_choose_save_action_skips_immune_target(self):
         grid = GridMap(20, 20, set(), set())
         mummy_raw = make_creature_raw(creature_type="monster", actions=[GLARE_ACTION])
