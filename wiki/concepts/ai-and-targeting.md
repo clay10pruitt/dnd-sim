@@ -3,7 +3,7 @@ type: concept
 title: AI and targeting
 description: SimpleAI, TacticalAI, threat, planner
 tags: [ai, targeting, tactical]
-updated: 2026-07-13
+updated: 2026-07-14
 sources: [dnd-sim.mdc, todo.md]
 ---
 
@@ -35,7 +35,7 @@ Files: `backend/engine/ai/{simple,tactical,base,threat,planner,class_features,mo
 
 ### ActionPlanner (`planner.py`)
 
-TacticalAI only. Multi-turn spell pursuit via `actor.ai_intent`. `generate_plans` / `pick_best` scores move+cast and AoE hit counts. `DELAY_PENALTY = 3.0` for deferred casts. `best_move_toward_spell_los` for LOS pursuit.
+TacticalAI only. Multi-turn spell pursuit via `actor.ai_intent`. `generate_plans` / `pick_best` scores move+cast and AoE hit counts. `DELAY_PENALTY = 3.0` for deferred casts. `best_move_toward_spell_los` for LOS pursuit. **Planned:** deepen into branching multi-ply search (`cap.ai_lookahead`, Phase **4.8**) — expand candidate actions into a tree to a depth/beam limit, score futures, commit the root action.
 
 ### Class features (`class_features.py`)
 
@@ -55,11 +55,15 @@ See [[entities/features-registry]]. Phased suggestions integrated into both AIs'
 
 ## Deferred: suboptimal tactical trade-offs
 
-Tactical AI **avoids** self/ally damage in AoE when any legal alternative exists. Future: accept Fireball self-damage, skip Disengage when action preservation wins, tank concentration hits, burn last resources for kills. See `todo.md` **AI — deferred tactical trade-offs**.
+Tactical AI **avoids** self/ally damage in AoE when any legal alternative exists. Future: accept Fireball self-damage, skip Disengage when action preservation wins, tank concentration hits, burn last resources for kills. See `todo.md` **4.6** (`cap.ai_tradeoffs`).
+
+## Planned: branching lookahead (Phase 4.8)
+
+`cap.ai_lookahead` — Tactical-only. From the current decision point, expand X candidate actions, then Y from each, then Z… to a depth/beam limit; score predicted futures and pick the root. Makes difficulty 2 structurally different from Simple’s single-step greed. Today’s `ActionPlanner` is a shallow precursor (spell LOS intent), not a general branching search.
 
 ## Creature Strategies (future)
 
-Per-creature config for when to spend resources — not implemented.
+Per-creature config for when to spend resources (`cap.ai_resources`) — not implemented. After 4.6 / 4.8.
 
 ## Dominate / charm
 
