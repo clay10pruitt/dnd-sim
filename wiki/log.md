@@ -6,6 +6,13 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Phase 1.3 common spell special-effects
+
+- **Sources:** `todo.md` 1.3 / issue #58
+- **Engine:** `spell_effects.py` — `multi_ray`, `auto_hit` dart split, `push`, `teleport`, `sleep_hp_pool`, Fog Cloud `aoe_condition_while_inside`; `CastSpellAction.ray_targets`; AI `build_cast_spell_action`
+- **Tests:** `test_spell_special_effects.py`; cleared xfails for Misty Step, Thunderwave, Sleep
+- **Updated:** `todo.md` (1.3 done, 4.6 per-ray EV note), `open-priorities.md`, `catalog-spells.md`, `catalog-conditions.md`, `engine-capabilities.md`, `spell-system.md`, `seed.py` Fog Cloud effect
+
 ## [2026-07-14] ingest | Post-merge sync 4.8 → #135
 
 - **Merged:** PR #134 — Phase 4.8 AI branching lookahead roadmap

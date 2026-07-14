@@ -7,6 +7,16 @@ from engine import events
 from engine.actions.base import Action, ActionContext
 from engine.combat_damage import apply_damage, apply_healing
 from engine.combat_helpers import apply_damage_modifiers, format_damage_modifier_note
+from engine.spell_effects import (
+    apply_teleport,
+    assign_bolt_targets,
+    auto_hit_count,
+    multi_ray_count,
+    resolve_auto_hit_cast,
+    resolve_multi_ray_cast,
+    resolve_sleep_hp_pool,
+    spell_effect,
+)
 from engine.spell_targeting import (
     cells_for_spell,
     has_spell_los,
@@ -134,6 +144,7 @@ class CastSpellAction(Action):
     is_bonus_action: bool = False
     aoe_origin: tuple[int, int] | None = None
     aoe_direction: tuple[int, int] | None = None
+    ray_targets: list[int] | None = None
     spell: dict | None = None  # legacy path only
 
     def execute(self, ctx: ActionContext) -> None:  # noqa: C901
@@ -266,18 +277,87 @@ class CastSpellAction(Action):
             if is_caster_in_range:
                 targets.append(actor)
 
-        # 6. Apply spell to each target
-        all_results = []
+        # 6. Apply spell — special cast paths or per-target resolution
+        all_results: list[dict[str, Any]] = []
         pending_concentration: list[dict[str, Any]] = []
-        for tgt in targets:
-            result = runner._resolve_spell_on_target(
-                run, state, actor, spell, tgt, round_num, turn_pos
-            )
-            conc = result.pop("_concentration_pending", None)
-            if conc:
-                pending_concentration.append(conc)
-            all_results.append(result)
+        targets_for_log = targets
 
+        if spell_effect(spell, "sleep_hp_pool"):
+            all_results = resolve_sleep_hp_pool(
+                runner, run, state, actor, spell, targets, round_num, turn_pos,
+            )
+            targets_for_log = [
+                state.get_by_id(r["subject_id"])
+                for r in all_results
+                if state.get_by_id(r["subject_id"])
+            ]
+            for r in all_results:
+                conc = r.pop("_concentration_pending", None)
+                if conc:
+                    pending_concentration.append(conc)
+        elif multi_ray_count(spell):
+            ray_count = multi_ray_count(spell)
+            assigned = assign_bolt_targets(
+                state, actor, spell, ray_count, target_id, self.ray_targets,
+            )
+            all_results = resolve_multi_ray_cast(
+                runner, run, state, actor, spell, assigned, round_num, turn_pos,
+            )
+            seen_ids: set[int] = set()
+            targets_for_log = []
+            for c in assigned:
+                if c.id not in seen_ids:
+                    seen_ids.add(c.id)
+                    targets_for_log.append(c)
+            for r in all_results:
+                conc = r.pop("_concentration_pending", None)
+                if conc:
+                    pending_concentration.append(conc)
+        elif auto_hit_count(spell):
+            dart_count = auto_hit_count(spell)
+            assigned = assign_bolt_targets(
+                state, actor, spell, dart_count, target_id, self.ray_targets,
+            )
+            all_results = resolve_auto_hit_cast(
+                runner, run, state, actor, spell, assigned, round_num, turn_pos,
+            )
+            seen_ids = set()
+            targets_for_log = []
+            for c in assigned:
+                if c.id not in seen_ids:
+                    seen_ids.add(c.id)
+                    targets_for_log.append(c)
+            for r in all_results:
+                conc = r.pop("_concentration_pending", None)
+                if conc:
+                    pending_concentration.append(conc)
+        elif spell_effect(spell, "teleport") and spell.target_type == "self":
+            targets_for_log = [actor]
+            teleported = apply_teleport(runner, run, state, actor, spell, round_num, turn_pos)
+            all_results = [{
+                "subject_id": actor.id,
+                "subject_name": actor.name,
+                "hit": teleported,
+                "teleport": teleported,
+                "saved": False,
+                "damage": 0,
+                "healing": 0,
+                "conditions_applied": [],
+                "subject_hp": actor.current_hp,
+                "subject_dead": actor.is_dead,
+            }]
+        else:
+            for tgt in targets:
+                result = runner._resolve_spell_on_target(
+                    run, state, actor, spell, tgt, round_num, turn_pos, gather_dict,
+                )
+                conc = result.pop("_concentration_pending", None)
+                if conc:
+                    pending_concentration.append(conc)
+                all_results.append(result)
+
+        targets = targets_for_log
+        n_targets = len(targets)
         # 7. Register persistent AoE global effects (log zone_created after spell_cast)
         pending_zone_log: dict | None = None
         if spell.concentration and spell.aoe_type and spell.effects:
@@ -285,7 +365,9 @@ class CastSpellAction(Action):
                 "aoe_damage_on_enter_or_start",
                 "aoe_damage_on_start",
                 "caster_aura_damage_on_enter_or_start",
+                "aoe_condition_while_inside",
             }
+            cond_eff = spell_effect(spell, "aoe_condition_while_inside")
             if any(e.get("type") in persistent_types for e in spell.effects):
                 if origin is None:
                     origin = spell_origin_from_action(state, actor, spell, target_id, gather_dict)
@@ -325,8 +407,13 @@ class CastSpellAction(Action):
                     "aoe_affects_enemies": spell.aoe_affects_enemies,
                     "concentration": True,
                 }
+                if cond_eff:
+                    geff["zone_condition"] = cond_eff.get("condition", "heavily_obscured")
                 state.global_effects.append(geff)
                 pending_zone_log = geff
+                runner._apply_condition_zone_to_occupants(
+                    run, state, geff, round_num, turn_pos,
+                )
 
         # 8. Log main spell_cast event
         n_targets = len(targets)
@@ -349,7 +436,9 @@ class CastSpellAction(Action):
         elif n_targets == 1 and all_results:
             r = all_results[0]
             desc = runner._format_spell_cast_description(actor, spell, target_label, r, level_suffix)
-        elif n_targets > 1 and all_results and spell.attack_type:
+        elif n_targets > 1 and all_results and (
+            spell.attack_type or multi_ray_count(spell) or auto_hit_count(spell)
+        ):
             desc = runner._format_multi_target_spell_description(
                 actor, spell, all_results, level_suffix
             )
@@ -408,6 +497,30 @@ class CastSpellAction(Action):
                         source="spell_cast",
                         result=r_with_type,
                     )
+        elif spell_effect(spell, "sleep_hp_pool"):
+            for r in all_results:
+                conds = r.get("conditions_applied") or []
+                if conds:
+                    runner._log_event(
+                        run, round_num, turn_pos,
+                        r["subject_id"], r.get("subject_name", "?"),
+                        "saving_throw",
+                        (
+                            f"{r.get('subject_name', '?')} falls unconscious "
+                            f"(Sleep HP pool)."
+                        ),
+                        {
+                            "spell_name": spell.name,
+                            "spell_id": spell_id,
+                            "source": "spell_cast",
+                            **events.subject_state(
+                                r["subject_id"],
+                                name=r.get("subject_name"),
+                                hp=r.get("subject_hp"),
+                                conditions_added=conds,
+                            ),
+                        },
+                    )
 
         for conc in pending_concentration:
             runner._log_concentration_break(run, round_num, turn_pos, conc)
@@ -435,11 +548,13 @@ class CastSpellAction(Action):
     def from_dict(cls, d: dict) -> CastSpellAction:
         aoe_origin = d.get("aoe_origin")
         aoe_direction = d.get("aoe_direction")
+        ray_targets = d.get("ray_targets")
         return cls(
             spell_id=d.get("spell_id"),
             target_id=d.get("target_id"),
             is_bonus_action=d.get("is_bonus_action", False),
             aoe_origin=tuple(aoe_origin) if aoe_origin else None,
             aoe_direction=tuple(aoe_direction) if aoe_direction else None,
+            ray_targets=list(ray_targets) if ray_targets else None,
             spell=d.get("spell"),
         )

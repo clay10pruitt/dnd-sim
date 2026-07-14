@@ -60,6 +60,11 @@ def _prone_target_contributions(
 
 _CONDITION_LIST: list[ConditionDef] = [
     ConditionDef(name="blinded", attacker_dis=True, attacks_against_adv=True),
+    ConditionDef(
+        name="heavily_obscured",
+        attacker_dis=True,
+        attacks_against_adv=True,
+    ),
     ConditionDef(name="poisoned", attacker_dis=True),
     ConditionDef(name="frightened", attacker_dis=True, forced_movement="block_closer_to_source"),
     ConditionDef(name="prone", attacker_dis=True, attack_roll_fn=_prone_target_contributions),

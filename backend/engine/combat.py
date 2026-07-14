@@ -19,10 +19,12 @@ from engine import conditions, events
 from engine.combat_damage import apply_damage, is_making_death_saves, resolve_death_save
 from engine.combat_helpers import (
     _apply_unarmored_defense,
+    _cell_label,
     apply_damage_modifiers,
     format_damage_modifier_note,
     init_creature_resources,
 )
+from engine.spell_effects import apply_push_away, spell_effect
 from engine.dice import SeededRoller, format_damage_breakdown
 from engine.grid import GridMap
 from engine.roll_modifiers import RollModifierSource, expire_roll_modifiers, resolve_attack_roll
@@ -1002,6 +1004,8 @@ class CombatRunner:
                 details["fumble"] = True
             if r.get("auto_hit"):
                 details["auto_hit"] = True
+            if r.get("auto_hit"):
+                details["auto_hit"] = True
             if "damage" in r:
                 details["damage"] = r["damage"]
             if r.get("damage_dice"):
@@ -1038,6 +1042,29 @@ class CombatRunner:
     ) -> tuple[int, int]:
         return spell_origin_from_action(state, actor, spell, target_id, action)
 
+    def _log_creature_move(
+        self,
+        run: CombatRun,
+        round_num: int,
+        turn_pos: int,
+        mover: CreatureState,
+        from_pos: tuple[int, int],
+        to_pos: tuple[int, int],
+        description: str | None = None,
+    ) -> None:
+        self._log_event(
+            run, round_num, turn_pos, mover.id, mover.name,
+            "move",
+            description or (
+                f"{mover.name} moves from {_cell_label(from_pos)} to {_cell_label(to_pos)}."
+            ),
+            {
+                "from": list(from_pos),
+                "to": list(to_pos),
+                "path": [list(from_pos), list(to_pos)],
+            },
+        )
+
     def _resolve_spell_on_target(
         self,
         run: CombatRun,
@@ -1047,6 +1074,7 @@ class CombatRunner:
         target: CreatureState,
         round_num: int,
         turn_pos: int,
+        action: dict | None = None,
     ) -> dict[str, Any]:
         """Apply one spell to one target. Returns a result dict."""
         result: dict[str, Any] = {
@@ -1187,6 +1215,16 @@ class CombatRunner:
             if not saved:
                 self._apply_conditions(state, actor, spell, target, result)
                 self._handle_special_effects(state, actor, spell, target, result.get("damage", 0))
+                if spell_effect(spell, "push"):
+                    origin = spell_origin_from_action(
+                        state, actor, spell,
+                        action.get("target_id") if action else None,
+                        action,
+                    )
+                    apply_push_away(
+                        self, run, state, actor, target, spell, origin,
+                        round_num, turn_pos,
+                    )
 
         elif spell.healing_dice:
             # Healing spell — skip targets already at full HP
@@ -1199,46 +1237,10 @@ class CombatRunner:
                 result["healing"] = target.current_hp - before
                 result["hit"] = True
 
-        elif any(e.get("type") == "auto_hit" for e in (spell.effects or [])):
-            # Magic Missile — always hits; roll darts (or fall back to damage_dice).
-            auto = next(e for e in (spell.effects or []) if e.get("type") == "auto_hit")
-            darts = max(1, int(auto.get("darts") or 1))
-            dice_per = auto.get("dice_per_dart") or spell.damage_dice or "1d4+1"
-            dart_totals: list[int] = []
-            all_rolls: list[int] = []
-            for _ in range(darts):
-                part, part_rolls = self.roller.parse_and_roll_detailed(dice_per)
-                dart_totals.append(part)
-                all_rolls.extend(part_rolls)
-            damage = sum(dart_totals)
-            breakdown = (
-                f"{darts}×{dice_per} [{', '.join(str(r) for r in all_rolls)}]"
-                f"={damage}, auto-hit"
-            )
-            result["hit"] = True
-            result["auto_hit"] = True
-            result["damage_dice"] = f"{darts}×{dice_per}"
-            result["damage_rolls"] = all_rolls
-            result["damage_modifier"] = 0
-            hp = self._deal_damage(
-                state, actor, target, damage, spell.damage_type or "force",
-            )
-            damage = hp.get("damage", damage)
-            result["damage"] = damage
-            if hp.get("damage_modifier_note"):
-                breakdown = f"{breakdown}, {hp['damage_modifier_note']}"
-            result["damage_breakdown"] = breakdown
-            if target.is_concentrating and damage > 0:
-                conc = self._try_concentration_break(
-                    state, target, damage, run, round_num, turn_pos,
-                )
-                if conc:
-                    result["_concentration_pending"] = conc
-            self._handle_special_effects(state, actor, spell, target, damage)
-
         else:
-            # Utility / buff spell (no attack/save/heal/auto-hit)
+            # Utility / buff spell (no attack/save/heal/auto-hit at per-target resolve)
             self._handle_special_effects(state, actor, spell, target, 0)
+            self._apply_conditions(state, actor, spell, target, result)
             result["hit"] = True
 
         result["subject_hp"] = target.current_hp
@@ -1415,6 +1417,11 @@ class CombatRunner:
         ]
         if log_zone_removals and run is not None:
             for geff in zones_to_remove:
+                if self._zone_is_condition_zone(geff):
+                    for creature in state.creatures:
+                        self._remove_zone_condition(
+                            run, creature, geff, round_num, turn_pos,
+                        )
                 self._log_zone_removed(run, round_num, turn_pos, geff, "concentration")
         state.global_effects = [
             e for e in state.global_effects
@@ -1483,6 +1490,7 @@ class CombatRunner:
                 "aoe_damage_on_start",
                 "aoe_damage_on_enter_or_start",
                 "caster_aura_damage_on_enter_or_start",
+                "aoe_condition_while_inside",
             )
             for t in effect_types
         )
@@ -1492,9 +1500,139 @@ class CombatRunner:
         if not effect_types:
             return False
         return any(
-            t in ("aoe_damage_on_enter_or_start", "caster_aura_damage_on_enter_or_start")
+            t in (
+                "aoe_damage_on_enter_or_start",
+                "caster_aura_damage_on_enter_or_start",
+                "aoe_condition_while_inside",
+            )
             for t in effect_types
         )
+
+    def _zone_is_condition_zone(self, geff: dict) -> bool:
+        return "aoe_condition_while_inside" in (geff.get("effect_types") or [])
+
+    def _zone_eligible_creature(
+        self,
+        actor: CreatureState,
+        geff: dict,
+        source: CreatureState,
+    ) -> bool:
+        if self._zone_is_condition_zone(geff):
+            is_ally = bool(actor.team and source.team and actor.team == source.team)
+            if actor.id == source.id:
+                return geff.get("aoe_affects_allies", True)
+            if is_ally:
+                return geff.get("aoe_affects_allies", True)
+            return geff.get("aoe_affects_enemies", True)
+        return self._zone_affects_creature(actor, geff, source)
+
+    def _apply_zone_condition(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        bearer: CreatureState,
+        geff: dict,
+        source: CreatureState,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        cond = geff.get("zone_condition")
+        if not cond:
+            return
+        if cond in bearer.conditions:
+            return
+        if conditions.add_condition(
+            bearer, cond,
+            source_actor_id=source.id,
+            spell_id=geff.get("spell_id"),
+            duration_rounds=-1,
+            concentration=geff.get("concentration", False),
+        ):
+            self._log_event(
+                run, round_num, turn_pos, bearer.id, bearer.name,
+                "condition_applied",
+                f"{bearer.name} is {cond.replace('_', ' ')}.",
+                {
+                    "condition": cond,
+                    **events.subject_state(
+                        bearer.id,
+                        name=bearer.name,
+                        conditions_added=[cond],
+                    ),
+                },
+            )
+
+    def _remove_zone_condition(
+        self,
+        run: CombatRun,
+        bearer: CreatureState,
+        geff: dict,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        cond = geff.get("zone_condition")
+        if not cond or cond not in bearer.conditions:
+            return
+        conditions.remove_condition(bearer, cond)
+        self._log_event(
+            run, round_num, turn_pos, bearer.id, bearer.name,
+            "condition_expired",
+            f"{bearer.name} is no longer {cond.replace('_', ' ')}.",
+            {
+                "condition": cond,
+                **events.subject_state(
+                    bearer.id,
+                    name=bearer.name,
+                    conditions_removed=[cond],
+                ),
+            },
+        )
+
+    def _sync_condition_zones_for_creature(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        creature: CreatureState,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        """Apply or remove zone-sourced conditions based on current position."""
+        for geff in state.global_effects:
+            if not self._zone_is_condition_zone(geff):
+                continue
+            source = state.get_by_id(geff["source_actor_id"])
+            if source is None or source.is_dead:
+                continue
+            in_zone = self._creature_in_zone(creature, geff, state.grid, source)
+            eligible = self._zone_eligible_creature(creature, geff, source)
+            cond = geff.get("zone_condition")
+            if in_zone and eligible:
+                self._apply_zone_condition(
+                    run, state, creature, geff, source, round_num, turn_pos,
+                )
+            elif cond and cond in creature.conditions:
+                self._remove_zone_condition(run, creature, geff, round_num, turn_pos)
+
+    def _apply_condition_zone_to_occupants(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        geff: dict,
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        source = state.get_by_id(geff["source_actor_id"])
+        if source is None:
+            return
+        for creature in state.creatures:
+            if creature.is_dead:
+                continue
+            if not self._zone_eligible_creature(creature, geff, source):
+                continue
+            if self._creature_in_zone(creature, geff, state.grid, source):
+                self._apply_zone_condition(
+                    run, state, creature, geff, source, round_num, turn_pos,
+                )
 
     def _log_zone_created(
         self,
@@ -1731,6 +1869,29 @@ class CombatRunner:
             return True
         return False
 
+    def _check_zone_leave_on_move(
+        self,
+        run: CombatRun,
+        state: CombatState,
+        actor: CreatureState,
+        old_pos: tuple[int, int],
+        new_pos: tuple[int, int],
+        round_num: int,
+        turn_pos: int,
+    ) -> None:
+        if old_pos == new_pos:
+            return
+        for geff in state.global_effects:
+            if not self._zone_is_condition_zone(geff):
+                continue
+            source = state.get_by_id(geff["source_actor_id"])
+            if source is None:
+                continue
+            was_in = self._position_in_zone(old_pos, geff, state.grid, source)
+            now_in = self._position_in_zone(new_pos, geff, state.grid, source)
+            if was_in and not now_in:
+                self._remove_zone_condition(run, actor, geff, round_num, turn_pos)
+
     def _check_zone_enter_on_move(
         self,
         run: CombatRun,
@@ -1749,12 +1910,16 @@ class CombatRunner:
             source = state.get_by_id(geff["source_actor_id"])
             if source is None or source.is_dead:
                 continue
-            if not self._zone_affects_creature(actor, geff, source):
+            if not self._zone_eligible_creature(actor, geff, source):
                 continue
             was_in = self._position_in_zone(old_pos, geff, state.grid, source)
             now_in = self._position_in_zone(new_pos, geff, state.grid, source)
             if now_in and not was_in:
-                if self._apply_zone_damage(
+                if self._zone_is_condition_zone(geff):
+                    self._apply_zone_condition(
+                        run, state, actor, geff, source, round_num, turn_pos,
+                    )
+                elif self._apply_zone_damage(
                     run, state, actor, geff, source, round_num, turn_pos,
                 ):
                     return
@@ -1798,9 +1963,15 @@ class CombatRunner:
 
             if not self._zone_triggers_on_turn_start(geff):
                 continue
-            if not self._zone_affects_creature(actor, geff, source):
+            if not self._zone_eligible_creature(actor, geff, source):
                 continue
             if not self._creature_in_zone(actor, geff, state.grid, source):
+                continue
+
+            if self._zone_is_condition_zone(geff):
+                self._apply_zone_condition(
+                    run, state, actor, geff, source, round_num, turn_pos,
+                )
                 continue
 
             if self._apply_zone_damage(

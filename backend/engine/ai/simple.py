@@ -129,8 +129,6 @@ class SimpleAI(BaseAI):
         state: CombatState,
     ) -> Any | None:
         """Cast the highest-level damage spell with clear line of sight."""
-        from engine.actions.spell import CastSpellAction
-
         if actor.action_used:
             return None
         spell_list = actor.raw.spell_list or []
@@ -157,7 +155,8 @@ class SimpleAI(BaseAI):
         }
         if not can_cast_spell_at(state, actor, best_sp, target.id, action_dict):
             return None
-        return CastSpellAction(spell_id=best_id, target_id=target.id)
+        from engine.spell_effects import build_cast_spell_action
+        return build_cast_spell_action(state, actor, best_id, target.id)
 
 
 def _choose_attack(actor: CreatureState, adjacent: bool = True) -> dict[str, Any] | None:

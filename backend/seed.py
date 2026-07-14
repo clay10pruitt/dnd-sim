@@ -350,6 +350,7 @@ SPELL_CATALOGUE: list[dict] = [
         "aoe_affects_allies": True, "aoe_affects_enemies": True,
         "duration_rounds": -1, "concentration": True,
         "conditions": ["heavily_obscured"],
+        "effects": [{"type": "aoe_condition_while_inside", "condition": "heavily_obscured"}],
         "classes": ["wizard", "sorcerer", "druid", "ranger"],
         "tags": ["control", "aoe"],
         "description": "20ft radius sphere of fog. All creatures within are heavily obscured (concentration).",
