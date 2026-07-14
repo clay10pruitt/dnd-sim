@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from engine.actions.monster_save import MonsterSaveAction, resolve_monster_save
 from engine.ai.monster_actions import (
     build_multiattack_with_save,
