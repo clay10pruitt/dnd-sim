@@ -147,7 +147,11 @@ def _cap_feasibility(status: str, caps: set[str], notes: str) -> str:
         )
         if any(k in notes_l for k in simple_keywords):
             return "Moderate"
-        if status in ("Stub", "Missing"):
+        if status == "Missing":
+            if any(k in notes_l for k in ("social", "charm/frighten", "zone", "terrain")):
+                return "Moderate"
+            return "Easy"
+        if status == "Stub":
             return "Moderate"
         return "Easy"
     return "Easy"
@@ -177,7 +181,7 @@ def feasibility(name: str, status: str, needs: str, notes: str) -> str:
             return "Impossible"
         if "cap.map_environment" in needs or "map layer" in notes_l:
             return "Hard"
-        if "movement" in notes_l or "vision" in notes_l:
+        if _note_has_word(notes_l, "movement") or _note_has_word(notes_l, "vision"):
             return "Easy"
         if _oos_impossible_match(notes_l):
             return "Impossible"

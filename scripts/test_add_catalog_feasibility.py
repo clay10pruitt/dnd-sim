@@ -127,6 +127,10 @@ def test_oos_exploration_default_dash():
     assert feasibility("Detect Magic", "OOS", "—", "Exploration") == "Impossible"
 
 
+def test_spare_the_dying_missing_easy():
+    assert feasibility("Spare the Dying", "Missing", "—", "Stabilize; combat-adjacent") == "Easy"
+
+
 def test_exception_empty_needs_dash():
     assert feasibility("Ability Score Improvement", "Exception", "—", "Handled as flat stats on creatures") == "—"
 
