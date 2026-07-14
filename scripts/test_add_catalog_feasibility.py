@@ -93,3 +93,48 @@ def test_true_polymorph_subset_hard():
 
 def test_animal_friendship_oos_social_impossible():
     assert feasibility("Animal Friendship", "OOS", "—", "Social") == "Impossible"
+
+
+def test_calm_emotions_social_edge_moderate():
+    assert feasibility("Calm Emotions", "Missing", "—", "End charm/frighten; social edge") == "Moderate"
+
+
+def test_illusionist_not_open_ended_moderate():
+    result = feasibility(
+        "Illusionist",
+        "Missing",
+        "cap.subclass_kits, cap.spell_options, cap.summons",
+        "Kit via bounded illusion decoy options (not open-ended text)",
+    )
+    assert result != "Impossible"
+    assert result == "Moderate"
+
+
+def test_hat_of_disguise_dynamic_hostility_hard():
+    assert (
+        feasibility(
+            "Hat of Disguise",
+            "Missing",
+            "cap.magic_items, cap.dynamic_hostility",
+            "Same bounded path as Disguise Self",
+        )
+        == "Hard"
+    )
+
+
+def test_oos_exploration_default_dash():
+    assert feasibility("Athlete", "OOS", "—", "Exploration") == "—"
+
+
+def test_pattern_table_regenerated_after_strip():
+    from add_catalog_feasibility import strip_feasibility_column, transform_table_block
+
+    block = [
+        "| Pattern | Capability | Feasibility | Exemplar target | Status |",
+        "|---------|------------|-------------|-----------------|--------|",
+        "| Pack Tactics | cap.traits | Easy | Wolf | Done |",
+    ]
+    stripped = strip_feasibility_column("\n".join(block) + "\n")
+    out = transform_table_block(stripped.splitlines())
+    assert "Feasibility" in out[0]
+    assert len(out) == 3

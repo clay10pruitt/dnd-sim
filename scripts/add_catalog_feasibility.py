@@ -61,8 +61,17 @@ IMPOSSIBLE_NOTES = (
     "player-defined",
     "illusion narrative",
     "no social",
-    "social",
     "exploration",
+    "ability checks",
+)
+OOS_IMPOSSIBLE_WORDS = (
+    "open-ended",
+    "wish-like",
+    "subjective",
+    "player-defined",
+    "illusion narrative",
+    "no social",
+    "social",
     "ability checks",
 )
 
@@ -74,7 +83,19 @@ def parse_caps(needs: str) -> set[str]:
 
 
 def _note_has_word(notes_l: str, keyword: str) -> bool:
-    return re.search(rf"\b{re.escape(keyword)}\b", notes_l) is not None
+    for match in re.finditer(rf"\b{re.escape(keyword)}\b", notes_l):
+        start = match.start()
+        prefix = notes_l[max(0, start - 6) : start]
+        if re.search(r"\bnot\s+$", prefix):
+            continue
+        return True
+    return False
+
+
+def _oos_impossible_match(notes_l: str) -> bool:
+    if any(k in notes_l for k in BOUNDED_REDESIGN_NOTES):
+        return False
+    return any(_note_has_word(notes_l, k) for k in OOS_IMPOSSIBLE_WORDS)
 
 
 def _impossible_notes_match(notes_l: str) -> bool:
@@ -89,6 +110,10 @@ def _cap_feasibility(status: str, caps: set[str], notes: str) -> str:
         return "Hard"
     if "bounded exception" in notes_l:
         return "Moderate"
+    if "cap.dynamic_hostility" in caps:
+        if "cap.spell_options" in caps:
+            return "Moderate"
+        return "Hard"
     if (
         len(caps) >= 2
         and "cap.transforms" in caps
@@ -147,7 +172,7 @@ def feasibility(name: str, status: str, needs: str, notes: str) -> str:
             return "Hard"
         if "movement" in notes_l or "vision" in notes_l:
             return "Easy"
-        if _impossible_notes_match(notes_l):
+        if _oos_impossible_match(notes_l):
             return "Impossible"
         return "—"
 
@@ -164,15 +189,12 @@ def transform_table_block(lines: list[str]) -> list[str]:
     if not lines:
         return lines
     header = lines[0]
-    if "Feasibility" in header:
-        return lines
-
     cols = [c.strip() for c in header.strip("|").split("|")]
-    if "Status" not in header or "Needs" not in header:
-        return lines
     name_col = cols[0] if cols else "Name"
 
     if name_col.lower() == "pattern":
+        if "Feasibility" in header:
+            return lines
         new_header = "| Pattern | Capability | Feasibility | Exemplar target | Status |"
         new_sep = "|---------|------------|-------------|-----------------|--------|"
         out = [new_header, new_sep]
@@ -194,6 +216,12 @@ def transform_table_block(lines: list[str]) -> list[str]:
                 feas = "Easy"
             out.append(f"| {pattern} | {cap} | {feas} | {exemplar} | {status} |")
         return out
+
+    if "Feasibility" in header:
+        return lines
+
+    if "Status" not in header or "Needs" not in header:
+        return lines
 
     if name_col.lower() == "concern":
         return lines
