@@ -53,16 +53,19 @@ Catalogs are **flat by domain/level** — no “Seeded” vs “Not seeded” se
 
 ## Feasibility vocabulary
 
-Rank how hard a row is to implement **with the current architecture**, not how much PHB text exists.
+Rank how hard a row is to implement **with the current architecture**, not how much PHB text exists. **List the name even when feasibility is Impossible** — never omit a PHB/DMG/MM entry because it is hard or social.
 
 | Feasibility | Meaning |
 |-------------|---------|
 | **Easy** | Blocked only on one or more **planned** `cap.*` rows with a clear hook; mostly data + wiring once the cap ships. Finishing a `Partial` row with a known gap is usually Easy. |
 | **Moderate** | Multiple caps, terrain/zone edge cases, nested timing, or bespoke rules that still fit the batch combat model. |
-| **Hard** | Open-ended or highly flexible rules (illusions, disguise, player-defined outcomes, broad wish-like effects) — may need a design spike or `Exception`. |
-| **—** | `Done`, `OOS`, or `Exception` — no implementation ranking needed. |
+| **Hard** | Needs a design spike, but a bounded combat-honest approximation is plausible (e.g. Time Stop as extra turns). |
+| **Impossible** | No faithful path in this AI-vs-AI batch combat sim — open-ended player creativity, narrative disguise/illusion, exploration-only social resolution, or unbounded Wish-like effects. Still keep the row; pair with `OOS` or `Exception` as appropriate. |
+| **—** | `Done` only — already shipped. |
 
-**Heuristic:** if `Needs` is only **narrow** planned capabilities (`cap.special_effects`, `cap.reaction_spells`, `cap.magic_items`, …), default **Easy**. Broad kits (`cap.subclass_kits`, `cap.metamagic`, `cap.summons`, `cap.economy_transformers`, …) default **Moderate**. Open-ended effects (e.g. Disguise Self, Phantasmal Force) default **Hard** even when a cap exists.
+**Heuristic:** narrow planned `cap.*` → **Easy**. Broad kits (`cap.subclass_kits`, `cap.summons`, …) → **Moderate**. Designable-but-hairy → **Hard**. “Whatever the caster describes” (Disguise Self, Phantasmal Force, Wish) → **Impossible**.
+
+**Status vs Feasibility:** `OOS` means product scope (not a combat goal). `Impossible` means architecture cannot implement it honestly. A row can be both (`OOS` + `Impossible`).
 
 Catalog tables use columns: **Name | Status | Needs | Feasibility | Notes** (monsters pattern table: **Pattern | Capability | Feasibility | Exemplar | Status**).
 

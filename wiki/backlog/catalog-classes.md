@@ -140,7 +140,7 @@ Status / Needs / Feasibility → see [[rules-coverage]] and [[engine-capabilitie
 | Abjurer | Missing | `cap.subclass_kits` | Moderate |  |
 | Diviner | Missing | `cap.subclass_kits` | Hard | Portent |
 | Evoker | Partial | — | Easy | In seed (School of Evocation) |
-| Illusionist | Missing | `cap.subclass_kits` | Hard |  |
+| Illusionist | Missing | `cap.subclass_kits` | Impossible | Kit depends on player-defined illusions |
 
 ## Related
 

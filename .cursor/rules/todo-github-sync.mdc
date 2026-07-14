@@ -50,6 +50,6 @@ Work is scoped to **5e 2024 combat rules and engine capabilities**, not “fix t
 
 **New todos / issues:** rules-first title; `cap.*` in body; exemplars under “Verified by” only.
 
-**Catalogs** ([`wiki/backlog/catalog-*.md`](wiki/backlog/)): flat tables by domain/level — **no “Seeded” vs “Not seeded” sections**. Columns: **Status**, **Needs** (`cap.*`), **Feasibility** (Easy / Moderate / Hard), **Notes** (optional “in seed” for smoke tests only).
+**Catalogs** ([`wiki/backlog/catalog-*.md`](wiki/backlog/)): flat tables by domain/level — **no “Seeded” vs “Not seeded” sections**. Columns: **Status**, **Needs** (`cap.*`), **Feasibility** (Easy / Moderate / Hard / **Impossible**), **Notes** (optional “in seed” for smoke tests only). List PHB/DMG/MM names even when `OOS` or Impossible — never omit because a feature is social or hard.
 
 **Summon-like board entities** (Spiritual Weapon, Guardian of Faith, Conjure *, Animate Dead, combat familiars, Summon *) are not `Done` until `cap.summons` spawns allied `CreatureState` on the grid (team, initiative, AI, cleanup) — or a documented `Exception`.

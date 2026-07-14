@@ -21,24 +21,45 @@ BROAD_CAPS = {
 }
 
 HARD_NAMES = {
-    "Phantasmal Force",
     "Time Stop",
+    "Wild Magic Sorcery",
+    "Diviner",
+    "Beholder",
+}
+
+IMPOSSIBLE_NAMES = {
+    "Phantasmal Force",
     "Wish",
     "Disguise Self",
     "Major Image",
+    "Minor Illusion",
+    "Silent Image",
     "Programmed Illusion",
     "Mirage Arcane",
     "Simulacrum",
     "Shapechange",
     "True Polymorph",
     "Illusionist",
-    "Wild Magic Sorcery",
-    "Diviner",
-    "Beholder",
     "Luck Blade",
+    "Alter Self",
+    "Friends",
+    "Prestidigitation",
+    "Suggestion",
+    "Detect Thoughts",
+    "Charm Person",
 }
 
-HARD_NOTES = ("open-ended", "wish-like", "subjective", "player-defined", "illusion narrative")
+HARD_NOTES = ("design spike", "may exception", "approximation")
+IMPOSSIBLE_NOTES = (
+    "open-ended",
+    "wish-like",
+    "subjective",
+    "player-defined",
+    "illusion narrative",
+    "no social",
+    "exploration",
+    "ability checks",
+)
 
 
 def parse_caps(needs: str) -> set[str]:
@@ -49,11 +70,22 @@ def parse_caps(needs: str) -> set[str]:
 
 def feasibility(name: str, status: str, needs: str, notes: str) -> str:
     status = status.strip()
-    if status in ("Done", "OOS", "Exception"):
+    notes_l = notes.lower()
+
+    if status == "Done":
         return "—"
 
-    if name in HARD_NAMES or any(k in notes.lower() for k in HARD_NOTES):
+    if name in IMPOSSIBLE_NAMES or any(k in notes_l for k in IMPOSSIBLE_NOTES):
+        return "Impossible"
+
+    if name in HARD_NAMES or any(k in notes_l for k in HARD_NOTES):
         return "Hard"
+
+    if status in ("OOS", "Exception"):
+        # Default: OOS without combat path → Impossible unless notes say otherwise
+        if "movement" in notes_l or "combat" in notes_l:
+            return "Easy"
+        return "Impossible"
 
     caps = parse_caps(needs)
     if caps & BROAD_CAPS:

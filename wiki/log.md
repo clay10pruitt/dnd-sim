@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Impossible feasibility + Disguise Self / utility spells
+
+- **Sources:** user feedback — catalogs must list PHB names even when unimplementable
+- **Updated:** `rules-coverage.md` (Impossible), `catalog-spells.md` (Disguise Self + utility/social rows), `catalog-items.md`, `catalog-classes.md` (Illusionist), `todo-github-sync.mdc`, feasibility script
+- **Notes:** Status `OOS` ≠ omit. Feasibility `Impossible` for player-defined disguise/illusion/Wish. Full PHB walk still Phase 5.13.
+
 ## [2026-07-14] ingest | Catalog Feasibility column + nomenclature sweep
 
 - **Sources:** user feedback on rules-first catalogs
