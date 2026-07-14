@@ -47,7 +47,7 @@ Status: `Missing` | `Partial` | `Done` | `Exception`
 | `cap.summons` | Summoned allied creatures on grid | Missing | Spiritual Weapon, Guardian of Faith, Conjure *, Animate Dead, combat familiars, Summon *, illusion decoys | Spawn allied `CreatureState` (caster team, initiative, AI, cleanup on dismiss/0 HP). Spiritual Weapon is **Partial** until a board token exists — cast/BA path alone is not Done. Illusion decoys (Minor/Silent/Major Image) share summon-like tokens until revealed |
 | `cap.transforms` | Polymorph / Wild Shape combat forms | Missing | Druid, Polymorph, True Polymorph | Swap stats/actions from **predefined option subset**; revert on drop; concentration where required |
 | `cap.spell_options` | Cast-time choice from a predefined option list | Missing | Alter Self, Polymorph, illusions, Wish replicate | Data-driven options (forms, decoy kinds, replicate-spell); AI picks from list — not open-ended player text |
-| `cap.dynamic_hostility` | Recognition / treat-as-enemy separate from static `team` | Missing | Disguise Self, Alter Self appearance | Unrecognized until Study or attacked; hostility can change mid-fight |
+| `cap.dynamic_hostility` | Recognition / treat-as-enemy separate from static `team` | Missing | Disguise Self, Alter Self appearance | Phase **5.8** — unrecognized until Study or attacked; hostility can change mid-fight |
 | `cap.weapon_riders` | Hex, Hunter’s Mark, smites, cantrip blades, Divine Favor | Partial | spells | Hunter’s Mark partial; smites/Hex/blade cantrips Missing |
 | `cap.zones_barriers` | Walls that block movement / LOS | Partial | Wall of Ice, Blade Barrier polish | `wall_barrier` stub; zones tick Done |
 

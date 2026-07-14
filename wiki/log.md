@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | PR #130 pre-merge review fixes
+
+- **Sources:** Bugbot + architecture review on `cursor/rules-first-roadmap-framing`
+- **Updated:** `scripts/add_catalog_feasibility.py` (OOS → `—`, Exception before Impossible notes; Wish/Simulacrum cases), `test_add_catalog_feasibility.py`, `todo.md` 5.8 + `cap.dynamic_hostility`, `engine-capabilities.md`, `catalog-spells.md` (Charm Person → `cap.conditions_full`), `concepts/testing.md` (Phase 7 link), `open-priorities.md` (Staging P6), issue #84
+- **Notes:** Docs only. Re-run Bugbot + arch review before merge.
+
 ## [2026-07-14] ingest | Spell feas redesign + sync-on-merge issues
 
 - **Sources:** user design notes (Charm, disguise, illusions, Alter Self, Phantasmal Force, Polymorph, Wish); sync-on-merge process feedback

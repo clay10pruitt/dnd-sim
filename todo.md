@@ -161,7 +161,7 @@ Phases 1–4 capabilities are prerequisites where linked — do not re-implement
 | **5.5** | **Legendary + lair** action loop | `cap.legendary`, `cap.lair`, `cap.recharge` | monsters |
 | **5.6** | **Reaction-spell / interrupt** framework | `cap.reaction_spells` | spells |
 | **5.7** | Action-economy transformers | `cap.economy_transformers` | spells |
-| **5.8** | **Summons / combat transforms** | `cap.summons`, `cap.transforms`, `cap.spell_options` | spells, classes (Druid) — Spiritual Weapon, Guardian, conjure family; illusion decoys; Polymorph option subsets |
+| **5.8** | **Summons / combat transforms** | `cap.summons`, `cap.transforms`, `cap.spell_options`, `cap.dynamic_hostility` | spells, classes (Druid) — Spiritual Weapon, Guardian, conjure family; illusion decoys; Polymorph option subsets; disguise / recognition |
 | **5.9** | **Weapon Mastery** | `cap.weapon_mastery` | features-feats |
 | **5.10** | Fighting Styles + combat **feats** | `cap.fighting_styles`, `cap.feats` | features-feats |
 | **5.11** | Remaining class/subclass **feature systems** + PC Personality | `cap.metamagic`, `cap.subclass_kits`, `cap.bardic_consume`, `cap.ai_personality` | classes |
@@ -179,7 +179,7 @@ Checklist:
 - [ ] **5.6** (#82) General reaction-spell / interrupt framework (beyond Shield)
 - [ ] **5.7** (#83) Haste / Blink / Mirror Image / Enlarge-Reduce class of effects
 - [ ] **5.8** (#84) Summoned allied creatures on grid + combat transforms  
-  Spawn allied `CreatureState` (caster team, initiative, AI, cleanup on dismiss/0 HP). Includes Spiritual Weapon, Guardian of Faith, Conjure/Summon/Animate Dead family, combat familiars. Illusion decoys (Minor/Silent/Major Image) may share summon-like tokens until revealed. Polymorph / Wild Shape / True Polymorph via `cap.transforms` + predefined `cap.spell_options` form subsets.
+  Spawn allied `CreatureState` (caster team, initiative, AI, cleanup on dismiss/0 HP). Includes Spiritual Weapon, Guardian of Faith, Conjure/Summon/Animate Dead family, combat familiars. Illusion decoys (Minor/Silent/Major Image) may share summon-like tokens until revealed. Polymorph / Wild Shape / True Polymorph via `cap.transforms` + predefined `cap.spell_options` form subsets. `cap.dynamic_hostility`: recognition / treat-as-enemy separate from static `team` (Disguise Self, Alter Self appearance — unrecognized until Study or attacked).
 - [ ] **5.9** (#85) Weapon Mastery (eight properties)
 - [ ] **5.10** (#86) Fighting Styles + combat-relevant feats
 - [ ] **5.11** (#87) Metamagic, auras, maneuvers, remaining subclass kits; seed Druid PC; **PC Personality**  

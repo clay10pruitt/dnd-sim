@@ -18,7 +18,7 @@ sources: [todo.md]
 | Stage | Focus |
 |-------|--------|
 | **Prototype** | Full **5e 2024 combat** + usable local UX (SQLite). Phases 1–7. |
-| **Post-prototype** | Docker, Postgres, workers, deploy — **only after** local combat is complete. |
+| **Post-prototype** | Docker, Postgres, workers, deploy, **map environmental factors (P6 / `cap.map_environment`)** — **only after** prototype exit. |
 
 ## Prototype phases
 
@@ -32,7 +32,7 @@ sources: [todo.md]
 
 ### Phase 5 (systems spine)
 
-See `todo.md` Phase 5 and [[engine-capabilities]]. Order: special effects → conditions → traits → monster actions/reactions → legendary/lair → reaction spells → economy transformers → summons/transforms/options → weapon mastery → styles/feats → subclass kits + **PC Personality** → magic items → catalog seeding (**5.13**).
+See `todo.md` Phase 5 and [[engine-capabilities]]. Order: special effects → conditions → traits → monster actions/reactions → legendary/lair → reaction spells → economy transformers → summons/transforms/options/**dynamic hostility** → weapon mastery → styles/feats → subclass kits + **PC Personality** → magic items → catalog seeding (**5.13**).
 
 Coverage bar: capability matrix `Done`/`Exception`; every PHB class seeded; no silent spell stubs; MM pattern exemplars; representative DMG items.
 

@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Add Feasibility column to catalog markdown tables. Run from repo root."""
+"""Add Feasibility column to catalog markdown tables. Run from repo root.
+
+``--force`` strips and regenerates Feasibility from Status/Needs/Notes.
+OOS rows default to ``—`` (product scope, not architecture Impossible).
+Exception rows honor Hard notes and cap heuristics before blanket Impossible keywords.
+"""
 
 from __future__ import annotations
 
@@ -25,6 +30,7 @@ HARD_NAMES = {
     "Wild Magic Sorcery",
     "Diviner",
     "Beholder",
+    "Wish",
 }
 
 IMPOSSIBLE_NAMES = {
@@ -55,31 +61,12 @@ def parse_caps(needs: str) -> set[str]:
     return set(re.findall(r"cap\.\w+", needs))
 
 
-def feasibility(name: str, status: str, needs: str, notes: str) -> str:
-    status = status.strip()
+def _cap_feasibility(status: str, caps: set[str], notes: str) -> str:
     notes_l = notes.lower()
-
-    if status == "Done":
-        return "—"
-
-    if name in IMPOSSIBLE_NAMES or any(k in notes_l for k in IMPOSSIBLE_NOTES):
-        return "Impossible"
-
-    if name in HARD_NAMES or any(k in notes_l for k in HARD_NOTES):
-        return "Hard"
-
-    if status in ("OOS", "Exception"):
-        # Default: OOS without combat path → Impossible unless notes say otherwise
-        if "movement" in notes_l or "combat" in notes_l:
-            return "Easy"
-        return "Impossible"
-
-    caps = parse_caps(needs)
     if caps & BROAD_CAPS:
         return "Moderate"
     if len(caps) >= 2:
         return "Moderate"
-
     if not caps:
         if status == "Partial":
             return "Easy"
@@ -95,13 +82,49 @@ def feasibility(name: str, status: str, needs: str, notes: str) -> str:
             "forced move",
             "end spells",
         )
-        if any(k in notes.lower() for k in simple_keywords):
+        if any(k in notes_l for k in simple_keywords):
             return "Moderate"
         if status in ("Stub", "Missing"):
             return "Moderate"
         return "Easy"
-
     return "Easy"
+
+
+def feasibility(name: str, status: str, needs: str, notes: str) -> str:
+    status = status.strip()
+    notes_l = notes.lower()
+    caps = parse_caps(needs)
+
+    if status == "Done":
+        return "—"
+
+    if status == "Exception":
+        if name in IMPOSSIBLE_NAMES:
+            return "Impossible"
+        if name in HARD_NAMES or any(k in notes_l for k in HARD_NOTES):
+            return "Hard"
+        if any(k in notes_l for k in ("too large", "unimplementable")):
+            return "Impossible"
+        return _cap_feasibility(status, caps, notes)
+
+    if status == "OOS":
+        if name in IMPOSSIBLE_NAMES:
+            return "Impossible"
+        if "cap.map_environment" in needs or "map layer" in notes_l:
+            return "Hard"
+        if "movement" in notes_l:
+            return "Easy"
+        if any(k in notes_l for k in IMPOSSIBLE_NOTES):
+            return "Impossible"
+        return "—"
+
+    if name in IMPOSSIBLE_NAMES or any(k in notes_l for k in IMPOSSIBLE_NOTES):
+        return "Impossible"
+
+    if name in HARD_NAMES or any(k in notes_l for k in HARD_NOTES):
+        return "Hard"
+
+    return _cap_feasibility(status, caps, notes)
 
 
 def transform_table_block(lines: list[str]) -> list[str]:

@@ -65,7 +65,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Bane | Done | — | — | In seed |
 | Bless | Done | — | — | In seed |
 | Burning Hands | Done | — | — | In seed |
-| Charm Person | Missing | `cap.dominate` | Easy | Combat utility; charmed cannot attack charmer (engine already blocks) |
+| Charm Person | Missing | `cap.conditions_full` | Easy | Apply Charmed on failed save; charmer attack block exists — not Dominate puppet |
 | Chromatic Orb | Done | — | — | In seed |
 | Color Spray | Missing | — | Moderate | Blinded / incapacitated burst |
 | Command | Missing | — | Moderate | Forced one-word action |
