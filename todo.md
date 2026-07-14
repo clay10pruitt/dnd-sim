@@ -12,7 +12,7 @@ Ordered product roadmap. Do work **top to bottom**.
 
 ## Product goal
 
-Build a **D&D 5e (2024) combat simulator**: seeded AI-vs-AI fights that follow 2024 combat rules as faithfully as practical.
+Build a **D&D 5e (2024) combat simulator**: the **engine** implements 2024 combat rules as faithfully as practical. Seeded AI-vs-AI fights are the **local harness** to verify rules — not the product boundary.
 
 | In scope | Out of scope |
 |----------|--------------|
@@ -28,7 +28,7 @@ Build a **D&D 5e (2024) combat simulator**: seeded AI-vs-AI fights that follow 2
 | Stage | Means |
 |-------|--------|
 | **Prototype** | Fully featured **combat** app running **locally** (SQLite + Vite + uvicorn). Engine capabilities for 2024 combat work; UX is usable; catalogs track remaining content. |
-| **Post-prototype** | Containerization, PostgreSQL, background workers, deploy/CD — **after** local combat is complete. |
+| **Post-prototype** | Containerization, PostgreSQL, background workers, deploy/CD, map environmental layers — **after** local combat is complete. |
 
 Do **not** start Docker/Postgres/deploy while combat coverage is still thin.
 
@@ -70,23 +70,23 @@ Architecture → `wiki/synthesis.md`, `wiki/concepts/`. Full inventory → `wiki
 
 ## Prototype roadmap (full combat, local)
 
-### Phase 1 — Correctness (seeded fights lie today)
+### Phase 1 — Correctness (engine ignores known rule data)
 
-Wire mechanics that **already exist in seed data or fields** but are ignored by the engine.
+Wire mechanics that **already exist in spell/action/creature data** but the engine does not yet honor.
 
 - [x] **1.1 Damage resist / immunity / vulnerability on all damage paths**  
   Apply `apply_damage_modifiers` in spell `_deal_damage`, zone ticks, OA, and bonus damage (not only weapon attacks).
 
 - [x] **1.2 Monster save actions** (#57)  
-  Resolve `save_dc` + `save_ability` (Pirate Panache / Captain's Charm, Mummy Dreadful Glare). AI must select these.  
-  → capability `cap.monster_save_actions`
+  Generic `save_dc` + `save_ability` monster actions + AI selection.  
+  → `cap.monster_save_actions` · Verified by: Panache, Captain's Charm, Dreadful Glare
 
-- [ ] **1.3 High-frequency spell stubs** (#58)  
-  Magic Missile (`auto_hit`) **done**; remaining: Eldritch Blast / Scorching Ray (`multi_ray`), Thunderwave (`push`), Misty Step (`teleport`), Sleep (`sleep_hp_pool`) + Fog Cloud (`heavily_obscured`).  
-  → `cap.special_effects`, `cap.conditions_full`
+- [ ] **1.3 Common spell special-effect kinds** (#58)  
+  `multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured` (`auto_hit` done).  
+  → `cap.special_effects`, `cap.conditions_full` · Exemplars: Eldritch Blast, Scorching Ray, Thunderwave, Misty Step, Sleep, Fog Cloud
 
-- [ ] **1.4 Wire stored debuff effects that already cast** (#59)  
-  `speed_reduction_ft`, `prevent_healing`, `disadvantage_on_next_attack`, `disadvantage_on_str_attacks`, `save_penalty_die`, `attack_penalty_die`, `bestow_curse`.  
+- [ ] **1.4 Stored debuff effects on rolls/heals/attacks** (#59)  
+  `speed_reduction_ft`, `prevent_healing`, disadvantage/penalty dice, `bestow_curse`.  
   → `cap.stored_debuffs`
 
 - [x] **1.5 `condition_expired` subject channel for replay** (#126)  
@@ -101,32 +101,32 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
   Pure save short-circuit + planner score crowds out weapon attacks in melee.  
   → `cap.monster_save_actions`, `cap.ai_tradeoffs`
 
-**Exit:** Tier II–IV respect damage types and save-based monster actions; common stubs work; xfail count drops sharply.
+**Exit:** Damage modifiers and save-based monster actions honest; common special-effect kinds work; xfail count drops sharply. Smoke: Tier II–IV encounters.
 
 ---
 
 ### Phase 2 — Control depth
 
-- [ ] **2.1 End-of-turn repeat saves** (#60) for concentration control (Hold Person, Web, …). → `cap.repeat_saves`
+- [ ] **2.1 End-of-turn repeat saves** (#60) — concentration control spells. → `cap.repeat_saves` · Exemplars: Hold Person, Web
 - [ ] **2.2 Slow 1-action cap** (#61) — attack **or** spell per turn. → `cap.slow_action_cap`
-- [ ] **2.3 Registry gaps** (#62) — `banished` / `confused` / `cursed` / `heavily_obscured` (+ deafened / petrified / exhaustion as needed). → `cap.conditions_full`
-- [ ] **2.4 Hellish Rebuke** (#63) — seeded; reaction loop exists. → `cap.reaction_spells`
-- [ ] **2.5 Dominate Person** (#64) — fight for caster for full duration. → `cap.dominate`
+- [ ] **2.3 Condition registry gaps** (#62) — `banished` / `confused` / `cursed` / `heavily_obscured` (+ deafened / petrified / exhaustion as needed). → `cap.conditions_full`
+- [ ] **2.4 Reaction damage spells on hit** (#63) — general reaction-spell path. → `cap.reaction_spells` · Exemplar: Hellish Rebuke
+- [ ] **2.5 Dominate / fight-for-caster control** (#64) — full duration puppet. → `cap.dominate` · Exemplar: Dominate Person
 
-**Exit:** Control lasts until save/break; Slow and Dominate feel correct; Cultist Rebuke fires.
+**Exit:** Control lasts until save/break; Slow and Dominate behave per rules. Smoke: repeat-save and reaction-spell paths on seed exemplars.
 
 ---
 
 ### Phase 3 — Encounter identity
 
 - [ ] **3.1 Pack Tactics + flanking attack advantage** (#65) → `cap.traits`, `cap.flanking`
-- [ ] **3.2 Goblin Boss Redirect Attack** (#66) → `cap.monster_reactions`
-- [ ] **3.3 Fiend Cultist Pact Axe fire rider** (#67) → `cap.traits`
-- [ ] **3.4 Legendary actions** (#68) (Mummy Lord loop) + Legendary Resistance → `cap.legendary`, `cap.traits`
-- [ ] **3.5 Magic Resistance** (#69) on spell saves → `cap.traits`
+- [ ] **3.2 Monster reaction — redirect / protect ally** (#66) → `cap.monster_reactions` · Exemplar: Redirect Attack
+- [ ] **3.3 Trait / equipment damage riders** (#67) → `cap.traits` · Exemplar: Pact Axe fire rider
+- [ ] **3.4 Legendary actions + Legendary Resistance** (#68) → `cap.legendary`, `cap.traits` · Exemplar: Mummy Lord loop
+- [ ] **3.5 Magic Resistance on spell saves** (#69) → `cap.traits`
 - [ ] **3.6 Weapon max-range enforcement** (#70) → `cap.weapon_range`
 
-**Exit:** Tier I–IV signature abilities change outcomes.
+**Exit:** Generic trait/reaction/legendary hooks change outcomes for any stat block using them. Smoke: Tier I–IV signature patterns.
 
 ---
 
@@ -161,27 +161,29 @@ Phases 1–4 capabilities are prerequisites where linked — do not re-implement
 | **5.5** | **Legendary + lair** action loop | `cap.legendary`, `cap.lair`, `cap.recharge` | monsters |
 | **5.6** | **Reaction-spell / interrupt** framework | `cap.reaction_spells` | spells |
 | **5.7** | Action-economy transformers | `cap.economy_transformers` | spells |
-| **5.8** | **Summons / combat transforms** | `cap.summons`, `cap.transforms` | spells, classes (Druid) |
+| **5.8** | **Summons / combat transforms** | `cap.summons`, `cap.transforms`, `cap.spell_options`, `cap.dynamic_hostility` | spells, classes (Druid) — Spiritual Weapon, Guardian, conjure family; illusion decoys; Polymorph option subsets; disguise / recognition |
 | **5.9** | **Weapon Mastery** | `cap.weapon_mastery` | features-feats |
 | **5.10** | Fighting Styles + combat **feats** | `cap.fighting_styles`, `cap.feats` | features-feats |
-| **5.11** | Remaining class/subclass **feature systems** | `cap.metamagic`, `cap.subclass_kits`, `cap.bardic_consume` | classes |
+| **5.11** | Remaining class/subclass **feature systems** + PC Personality | `cap.metamagic`, `cap.subclass_kits`, `cap.bardic_consume`, `cap.ai_personality` | classes |
 | **5.12** | Combat **magic items** | `cap.magic_items`, `cap.computed_ac` | items |
 | **5.13** | Content seeding pass | — | all catalogs until coverage bar |
 
 Checklist:
 
 - [x] **5.0** Hub + engine matrix + catalogs landed
-- [ ] **5.1** (#77) Stored / special effects honest for seeded spells
+- [ ] **5.1** (#77) Stored / special effects honest across spell catalog
 - [ ] **5.2** (#78) Conditions + Slow + repeat saves + Dominate
 - [ ] **5.3** (#79) Generic traits (Pack Tactics, Magic/Legendary Resistance, riders)
 - [ ] **5.4** (#80) Monster save actions + monster reactions
 - [ ] **5.5** (#81) Legendary + lair (+ recharge) loops
 - [ ] **5.6** (#82) General reaction-spell / interrupt framework (beyond Shield)
 - [ ] **5.7** (#83) Haste / Blink / Mirror Image / Enlarge-Reduce class of effects
-- [ ] **5.8** (#84) Summons + Polymorph / Wild Shape combat forms
+- [ ] **5.8** (#84) Summoned allied creatures on grid + combat transforms  
+  Spawn allied `CreatureState` (caster team, initiative, AI, cleanup on dismiss/0 HP). Includes Spiritual Weapon, Guardian of Faith, Conjure/Summon/Animate Dead family, combat familiars. Illusion decoys (Minor/Silent/Major Image) may share summon-like tokens until revealed. Polymorph / Wild Shape / True Polymorph via `cap.transforms` + predefined `cap.spell_options` form subsets. `cap.dynamic_hostility`: recognition / treat-as-enemy separate from static `team` (Disguise Self, Alter Self appearance — unrecognized until Study or attacked).
 - [ ] **5.9** (#85) Weapon Mastery (eight properties)
 - [ ] **5.10** (#86) Fighting Styles + combat-relevant feats
-- [ ] **5.11** (#87) Metamagic, auras, maneuvers, remaining subclass kits; seed Druid PC
+- [ ] **5.11** (#87) Metamagic, auras, maneuvers, remaining subclass kits; seed Druid PC; **PC Personality**  
+  On PC create/edit: select Personality (e.g. Defensive / Offensive / Reckless) that biases Tactical AI positioning and targeting (`cap.ai_personality`). Prototype: difficulty 2 only — no new AI tier.
 - [ ] **5.12** (#88) Magic-item pipeline + representative DMG combat items
 - [ ] **5.13** (#89) Work catalog checklists until [prototype coverage bar](#prototype-coverage-bar-phase-5-exit)
 
@@ -226,6 +228,9 @@ Do **not** prioritize these until the prototype exit above is true.
 - [ ] **P3** (#103) Alembic baseline suitable for production (less `create_all` / full-reset reliance)  
 - [ ] **P4** (#104) Background task queue for long runs  
 - [ ] **P5** (#105) Deploy / CD / hosting  
+- [ ] **P6** (#131) Map environmental factors (light, obscurement layers)  
+  Per-cell or region layers on maps (e.g. ambient light, heavily obscured); combat vision / attack rules and AI may use them. Lighting and obscurement spells become counterplay once this exists — do not mark those Done until layers work.  
+  → `cap.map_environment`  
 
 ---
 
@@ -247,7 +252,7 @@ Do **not** prioritize these until the prototype exit above is true.
 
 ## Suggested next PR
 
-**Phase 1.3** — high-frequency spell stubs (Eldritch Blast / Scorching Ray `multi_ray`, Thunderwave `push`, Misty Step `teleport`, Sleep `sleep_hp_pool`, Fog Cloud `heavily_obscured`).
+**Phase 1.3** — common spell special-effect kinds (`multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured`).
 
 ---
 

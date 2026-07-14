@@ -3,7 +3,7 @@ type: concept
 title: Testing guide
 description: Backend pytest and frontend Vitest organization
 tags: [testing, ci, pytest]
-updated: 2026-07-08
+updated: 2026-07-14
 sources: [codebase]
 ---
 
@@ -79,4 +79,4 @@ Run: `cd frontend && npm test`
 
 - [[concepts/coupling-and-invariants]]
 - [[concepts/dev-workflow]]
-- [[backlog/open-priorities#P6 — Testing & CI]]
+- [[backlog/open-priorities#Prototype phases]] (Phase 7 — local quality / CI)

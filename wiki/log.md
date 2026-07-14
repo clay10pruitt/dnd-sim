@@ -6,6 +6,54 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Feasibility script hardening (review round 2)
+
+- **Sources:** second Bugbot + architecture pass on PR #130 fixes
+- **Updated:** `add_catalog_feasibility.py` (word-boundary Impossible notes, `cap.dynamic_hostility`→Hard, OOS social/vision, bounded redesign guards), `test_add_catalog_feasibility.py`, `catalog-conditions.md` (Charmed→`cap.conditions_full`), `catalog-spells.md` (Druidcraft OOS→`—`), `open-priorities.md` (P6 vs Phase 6 note), `ci.yml` (script tests)
+- **Notes:** `--force` safe for flagged rows; script tests in CI.
+
+## [2026-07-14] ingest | Feasibility script follow-up fixes
+
+- **Sources:** repeated Bugbot passes on PR #130 review fixes
+- **Updated:** `add_catalog_feasibility.py` (pattern `--force`, negated keywords, OOS exploration split, Exception N/A dash, `dynamic_hostility` paired caps), `test_add_catalog_feasibility.py` (17 cases), `ci.yml`
+- **Notes:** Bugbot clean on branch HEAD; original six review findings resolved.
+
+## [2026-07-14] ingest | PR #130 pre-merge review fixes
+
+- **Sources:** Bugbot + architecture review on `cursor/rules-first-roadmap-framing`
+- **Updated:** `scripts/add_catalog_feasibility.py` (OOS → `—`, Exception before Impossible notes; Wish/Simulacrum cases), `test_add_catalog_feasibility.py`, `todo.md` 5.8 + `cap.dynamic_hostility`, `engine-capabilities.md`, `catalog-spells.md` (Charm Person → `cap.conditions_full`), `concepts/testing.md` (Phase 7 link), `open-priorities.md` (Staging P6), issue #84
+- **Notes:** Docs only. Re-run Bugbot + arch review before merge.
+
+## [2026-07-14] ingest | Spell feas redesign + sync-on-merge issues
+
+- **Sources:** user design notes (Charm, disguise, illusions, Alter Self, Phantasmal Force, Polymorph, Wish); sync-on-merge process feedback
+- **Updated:** `todo-github-sync.mdc`, `post-merge-sync.mdc`, `dnd-sim.mdc`, `catalog-spells.md`, `engine-capabilities.md` (`cap.spell_options`, `cap.dynamic_hostility`, `cap.ai_personality`), `rules-coverage.md`, `todo.md` 5.8/5.11, issues #84/#87, `open-priorities.md`
+- **Notes:** New GH roadmap leaves only after PR merge. Docs only — no engine. Personality folded into 5.11 (Tactical AI).
+
+## [2026-07-14] ingest | Post-prototype P6 map environmental factors
+
+- **Sources:** `todo.md` P6 (#131), user request for general map environment (not “add Light”)
+- **Updated:** `todo.md`, `engine-capabilities.md` (`cap.map_environment`), `catalog-spells.md` (Light / Dancing Lights → Hard + Needs), `rules-coverage.md`, `open-priorities.md`, `todo-summary.md`, `todo-github-sync.mdc`, epic #56
+- **Notes:** Post-proto only. Verified by Light, Dancing Lights, Darkness. Enables future AI counterplay on user maps.
+
+## [2026-07-14] ingest | Impossible feasibility + Disguise Self / utility spells
+
+- **Sources:** user feedback — catalogs must list PHB names even when unimplementable
+- **Updated:** `rules-coverage.md` (Impossible), `catalog-spells.md` (Disguise Self + utility/social rows), `catalog-items.md`, `catalog-classes.md` (Illusionist), `todo-github-sync.mdc`, feasibility script
+- **Notes:** Status `OOS` ≠ omit. Feasibility `Impossible` for player-defined disguise/illusion/Wish. Full PHB walk still Phase 5.13.
+
+## [2026-07-14] ingest | Catalog Feasibility column + nomenclature sweep
+
+- **Sources:** user feedback on rules-first catalogs
+- **Updated:** all `catalog-*.md` (Feasibility column), `rules-coverage.md` (vocabulary), `todo-github-sync.mdc`, `scripts/add_catalog_feasibility.py`
+- **Notes:** Flat Status-driven tables; “in seed” in Notes only. Easy = blocked on planned `cap.*`; Hard = open-ended rules (e.g. Phantasmal Force, Disguise Self).
+
+## [2026-07-14] ingest | Rules-first roadmap framing
+
+- **Sources:** `todo.md`, `.cursor/rules/todo-github-sync.mdc`
+- **Updated:** `catalog-spells.md` (flat by level; Spiritual Weapon → Partial + `cap.summons`), `rules-coverage.md`, `engine-capabilities.md`, `open-priorities.md`, `todo-summary.md`, `synthesis.md`, GitHub leaves #58 #63–#68 #84
+- **Notes:** Drop Seeded/Not-seeded catalog sections; summon-like spells not Done until allied `CreatureState` on grid. Docs/issues only — no `cap.summons` engine work.
+
 
 ## [2026-07-13] ingest | Phase 1.5–1.7 post-#125 fixes landed
 

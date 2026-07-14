@@ -1,5 +1,5 @@
 ---
-description: After merging a PR, pull and switch back to local main
+description: After merging a PR, pull main and sync todo↔GitHub leaves
 alwaysApply: true
 ---
 
@@ -11,6 +11,12 @@ After a PR is **merged** (by you or confirmed merged), sync the local workspace 
 2. `git pull` (fast-forward to the merge commit / updated remote main)
 3. Confirm clean working tree / up-to-date with `origin/main`
 4. Optionally delete the merged feature branch locally: `git branch -d cursor/…` (only if fully merged)
+5. **Todo ↔ GitHub leaf sync** (see `.cursor/rules/todo-github-sync.mdc`):
+   - Scan `todo.md` for open checkboxes missing a real `(#N)` (including `(#TBD)`).
+   - For each: `gh issue create` under the right phase/post-prototype epic (Why / Done when / For agents `todo:X.Y`), then replace the placeholder with `(#N)`.
+   - Close/reopen issues so they match checkbox state if still mismatched.
+   - Refresh `wiki/backlog/open-priorities.md` and append `wiki/log.md` if `todo.md` gained issue numbers.
+   - Commit/push those sync edits (small follow-up on `main` or a tiny sync PR — do not leave `(#TBD)` on `main`).
 
 Do **not** keep working on the old feature branch after merge unless the user explicitly asks for follow-up commits on that branch.
 

@@ -9,31 +9,64 @@ alwaysApply: true
 
 ## Mapping
 
-- Open prototype checkboxes `1.2`–`7.5` (skip done `1.1`, `5.0`) and post-prototype `P1`–`P5` each have a leaf issue; titles in `todo.md` include `(#N)`.
+- Open prototype checkboxes `1.2`–`7.5` (skip done `1.1`, `5.0`) and post-prototype `P1`–`P6` each have a leaf issue; titles in `todo.md` include `(#N)` once synced.
 - L0: Prototype epic · L1: Phase 1–7 epics · L2: per-checkbox leaves · Phase 5 also has L3 area epics + 12 class issues (not every subclass).
 - Labels: `roadmap`, `prototype`, `phase-1`…`phase-7`, `post-prototype`.
 
+## When to create / sync GitHub issues (merge-only for new leaves)
+
+**Do not `gh issue create` for new roadmap leaves while work lives only on a feature branch or open PR.** If that PR is rejected, orphan issues are noise.
+
+| Moment | Create new GH leaf? | Notes |
+|--------|---------------------|-------|
+| Editing `todo.md` on a feature branch / open PR | **No** | Add checkbox with `(#TBD)` or omit `(#N)` |
+| Reframing an **existing** issue | Yes — `gh issue edit` OK | Titles/bodies only |
+| PR finishes an **existing** leaf | Use `Closes #N` in PR body | Closes on merge |
+| **After** PR merges onto `main` | **Yes** | Create leaves for any checkbox still missing a real `(#N)` — see `.cursor/rules/post-merge-sync.mdc` |
+| Work finished with **no PR** (rare) | Yes | Create/close issues immediately with `todo.md` |
+
+Issues created under the older “create while branching” policy (e.g. #131 on an open framing PR) stay valid if the PR merges; if the PR is rejected, close those issues manually.
+
 ## When you change work state
 
-1. **Start / finish a todo item** → update the checkbox in `todo.md` **and** close or reopen the matching GitHub issue (`gh issue close N` / `gh issue reopen N`).
-2. **Add a new open checkbox** → create a child issue under the right phase epic with Why / Done when / For agents (`todo:X.Y`), then add `(#N)` beside the checkbox.
-3. **Cancel / merge items** → reflect in both places; do not leave orphan open issues for removed todos.
-4. After `todo.md` changes → refresh `wiki/backlog/open-priorities.md` and append `wiki/log.md` (per llm-wiki).
+1. **Start / finish a todo item** → update the checkbox in `todo.md`. Close or reopen the matching GitHub issue **only if it already exists** (`gh issue close N` / `gh issue reopen N`), or via PR `Closes #N` on merge.
+2. **Add a new open checkbox** (on a branch) → write it in `todo.md` with `(#TBD)` or no number; refresh wiki. **Do not** create the GitHub leaf yet.
+3. **After merge** → create missing leaves, replace `(#TBD)` with `(#N)`, refresh wiki (post-merge sync).
+4. **Cancel / merge items** → reflect in `todo.md`; close orphan issues only when the cancel has landed on `main` (or user confirms no PR).
+5. After `todo.md` changes → refresh `wiki/backlog/open-priorities.md` and append `wiki/log.md` (per llm-wiki).
 
 ## Pre-merge / review findings
 
-- New correctness bugs found in Bugbot or architecture review → new open `todo.md` checkbox + new GitHub leaf (same as “Add a new open checkbox”).
+- New correctness bugs found in Bugbot or architecture review → new open `todo.md` checkbox **without** creating a GH leaf yet (`(#TBD)`).
+- Create the matching leaf in **post-merge sync** after the findings PR (or the PR that files them) lands.
 - Do not leave review findings only in chat or only in a PR comment.
 
 ## Pull requests
 
-- When opening a PR that completes leaf todos, put GitHub closing keywords in the PR body for each matching issue, e.g. `Closes #126` / `Fixes #127` (one per line or comma-separated as GitHub allows).
+- When opening a PR that completes leaf todos, put GitHub closing keywords in the PR body for each matching **existing** issue, e.g. `Closes #126` / `Fixes #127`.
 - Check off the matching `todo.md` boxes in the same session the PR is opened (or when the work is finished if no PR).
 - Prefer **merge auto-close** via `Closes #N` over `gh issue close` when a PR is about to land; use `gh issue close N` only when finishing work with no PR (or if the issue must close before merge for another reason).
-- After merge, confirm issues closed; if a keyword was missed, close manually and keep `todo.md` in sync.
+- After merge, confirm issues closed; run post-merge todo↔issue sync for any `(#TBD)` rows.
 
 ## Do not
 
 - Maintain a second priority list that contradicts `todo.md`.
 - Create one GitHub issue per spell, monster, or subclass by default (catalogs track those).
-- Start post-prototype (`P1`–`P5`) while prototype Phases 1–7 are incomplete.
+- Start post-prototype (`P1`–`P6`) while prototype Phases 1–7 are incomplete.
+- Create new roadmap GitHub issues for checkboxes that exist only on an unmerged branch.
+
+## Rules-first roadmap wording
+
+Work is scoped to **5e 2024 combat rules and engine capabilities**, not “fix this seeded creature/spell.”
+
+| Write this | Not this |
+|------------|----------|
+| Generic capability (`cap.monster_reactions`, `cap.summons`, `multi_ray`) | “Fix Goblin Boss”, “Fix Cultist” |
+| **Verified by:** seed exemplar (optional) | Exemplar in the issue title as the scope |
+| Phase exit = capability honest | Phase exit = “Tier N looks right” only |
+
+**New todos / issues:** rules-first title; `cap.*` in body; exemplars under “Verified by” only.
+
+**Catalogs** ([`wiki/backlog/catalog-*.md`](wiki/backlog/)): flat tables by domain/level — **no “Seeded” vs “Not seeded” sections**. Columns: **Status**, **Needs** (`cap.*`), **Feasibility** (Easy / Moderate / Hard / **Impossible**), **Notes** (optional “in seed” for smoke tests only). List PHB/DMG/MM names even when `OOS` or Impossible — never omit because a feature is social or hard.
+
+**Summon-like board entities** (Spiritual Weapon, Guardian of Faith, Conjure *, Animate Dead, combat familiars, Summon *) are not `Done` until `cap.summons` spawns allied `CreatureState` on the grid (team, initiative, AI, cleanup) — or a documented `Exception`.
