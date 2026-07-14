@@ -22,7 +22,7 @@ sources: [todo.md]
 
 ## Prototype phases
 
-1. **Correctness** — resist/vuln all paths (done); monster saves (done); spell stubs; stored debuffs; **1.5–1.7** post-#125 replay/AI fixes  
+1. **Correctness** — resist/vuln all paths (done); monster saves (done); **1.5–1.7** done; spell stubs; stored debuffs  
 2. **Control** — repeat saves; Slow; conditions; Rebuke; Dominate  
 3. **Encounter identity** — Pack Tactics/flank; Redirect; Pact Axe; legendary; Magic Resistance; weapon range  
 4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs  
@@ -42,7 +42,9 @@ Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD
 
 ## Next PR
 
-**Phase 1.5–1.7** — `condition_expired` replay channel ([#126](https://github.com/clay10pruitt/dnd-sim/issues/126)), multiattack save `consume_action` ([#127](https://github.com/clay10pruitt/dnd-sim/issues/127)), monster save vs weapon AI ([#128](https://github.com/clay10pruitt/dnd-sim/issues/128)).
+**Phase 1.3** — high-frequency spell stubs (`multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured`).
+
+**Done:** Phase **1.5–1.7** post-#125 fixes ([#126](https://github.com/clay10pruitt/dnd-sim/issues/126)–[#128](https://github.com/clay10pruitt/dnd-sim/issues/128)).
 
 **Done:** Phase **1.2** monster save actions ([#57](https://github.com/clay10pruitt/dnd-sim/issues/57)); Phase **5.0** rules-coverage catalogs (tracking only).
 

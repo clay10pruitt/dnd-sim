@@ -7,6 +7,12 @@ grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
 
+## [2026-07-13] ingest | Phase 1.5–1.7 post-#125 fixes landed
+
+- **Sources:** `combat.py` (`condition_expired` subject channel), `monster_actions.py` (`consume_action`, melee-vs-save), tests
+- **Updated:** `todo.md` (1.5–1.7 done), `concepts/event-schema.md`, `concepts/ai-and-targeting.md`, `backlog/open-priorities.md`, `log.md`
+- **Notes:** Closes [#126](https://github.com/clay10pruitt/dnd-sim/issues/126)–[#128](https://github.com/clay10pruitt/dnd-sim/issues/128). Pre-merge rule now blocks merge on findings + requires todo/issue filing.
+
 ## [2026-07-13] ingest | Phase 1.5–1.7 post-#125 review findings filed
 
 - **Sources:** pre-merge Bugbot + architecture review on PR #125
