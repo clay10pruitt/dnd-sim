@@ -12,6 +12,12 @@ grep "^## \[" log.md | tail -5   # last 5 entries
 - **Updated:** `add_catalog_feasibility.py` (word-boundary Impossible notes, `cap.dynamic_hostility`→Hard, OOS social/vision, bounded redesign guards), `test_add_catalog_feasibility.py`, `catalog-conditions.md` (Charmed→`cap.conditions_full`), `catalog-spells.md` (Druidcraft OOS→`—`), `open-priorities.md` (P6 vs Phase 6 note), `ci.yml` (script tests)
 - **Notes:** `--force` safe for flagged rows; script tests in CI.
 
+## [2026-07-14] ingest | Feasibility script follow-up fixes
+
+- **Sources:** repeated Bugbot passes on PR #130 review fixes
+- **Updated:** `add_catalog_feasibility.py` (pattern `--force`, negated keywords, OOS exploration split, Exception N/A dash, `dynamic_hostility` paired caps), `test_add_catalog_feasibility.py` (17 cases), `ci.yml`
+- **Notes:** Bugbot clean on branch HEAD; original six review findings resolved.
+
 ## [2026-07-14] ingest | PR #130 pre-merge review fixes
 
 - **Sources:** Bugbot + architecture review on `cursor/rules-first-roadmap-framing`
