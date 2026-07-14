@@ -25,7 +25,7 @@ sources: [todo.md]
 1. **Correctness** — resist/vuln all paths (done); monster saves (done); **1.5–1.7** done; common spell special-effect kinds; stored debuffs  
 2. **Control** — repeat saves; Slow; conditions; reaction damage spells; Dominate  
 3. **Encounter identity** — Pack Tactics/flank; monster redirect reactions; trait damage riders; legendary; Magic Resistance; weapon range  
-4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs  
+4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs; **PHB 2024 actions** (Study, Utilize, Help)  
 5. **Full 2024 combat** — engine capabilities then content (see below)  
 6. **Local UX** — shortbow, labels, run history, placement, map editor, BA feedback, initiative tie order  
 7. **Local quality** — integration tests, TestClient, coverage, README (no Docker)

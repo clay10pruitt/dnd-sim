@@ -82,4 +82,5 @@ Actions call many `CombatRunner` private methods — runner is the shared servic
 - [[entities/combat-runner]]
 - [[entities/features-registry]]
 - [[concepts/action-economy]]
+- [[backlog/catalog-actions]]
 - [[concepts/ai-and-targeting]]

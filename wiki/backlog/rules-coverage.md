@@ -31,6 +31,7 @@ Full **combat-relevant** inventory for finishing the 5e 2024 ruleset in this sim
 | [[catalog-classes]] | 12 classes × 4 subclasses + chassis features |
 | [[catalog-spells]] | Combat spells by level (flat; Status is the signal) |
 | [[catalog-features-feats]] | Weapon masteries, fighting styles, combat feats, shared features |
+| [[catalog-actions]] | PHB 2024 standard actions (Study, Search, Utilize, …) |
 | [[catalog-conditions]] | Conditions + exhaustion |
 | [[catalog-monsters]] | MM 2025 checklist + pattern coverage |
 | [[catalog-items]] | DMG combat magic items |

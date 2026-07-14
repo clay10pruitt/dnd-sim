@@ -140,8 +140,9 @@ Do this before large catalogue expansion.
 - [ ] **4.4 Stalemate handling** (#74) — replace silent 100-round cap with draw detection + clear UI. → `cap.stalemate`
 - [ ] **4.5 Bardic Inspiration consumption** (#75) on rolls/saves. → `cap.bardic_consume`
 - [ ] **4.6 AI tactical trade-offs** (#76) — self/ally AoE when EV-positive; skip Disengage when worth it; tank for concentration. → `cap.ai_tradeoffs`
+- [ ] **4.7 PHB 2024 action parity** (#TBD) — Study, Utilize, Help; expand Search skills. → `cap.combat_actions` · Catalog: [[catalog-actions]] (Ready OOS)
 
-**Exit:** No silent stub xfails without a documented exception; pathfinding OK on seeded maps; fewer artificial stalemates.
+**Exit:** No silent stub xfails without a documented exception; pathfinding OK on seeded maps; fewer artificial stalemates; combat actions catalog gaps closed or documented Exception.
 
 ---
 

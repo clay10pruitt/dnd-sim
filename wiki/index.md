@@ -25,6 +25,7 @@ Open **hub + one catalog** when doing catalogue work — not all at once.
 | [[backlog/catalog-classes]] | 12 classes × 48 subclasses |
 | [[backlog/catalog-spells]] | Combat spells vs seed/stubs |
 | [[backlog/catalog-features-feats]] | Masteries, styles, combat feats |
+| [[backlog/catalog-actions]] | PHB 2024 standard actions vs engine |
 | [[backlog/catalog-conditions]] | Conditions + exhaustion |
 | [[backlog/catalog-monsters]] | MM 2025 patterns + checklists |
 | [[backlog/catalog-items]] | DMG combat magic items |

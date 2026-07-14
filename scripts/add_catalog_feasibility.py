@@ -74,6 +74,9 @@ OOS_IMPOSSIBLE_WORDS = (
     "social",
     "ability checks",
     "exploration",
+    "skills",
+    "ritual",
+    "telepathy",
 )
 
 
@@ -96,6 +99,8 @@ def _note_has_word(notes_l: str, keyword: str) -> bool:
 def _oos_impossible_match(notes_l: str) -> bool:
     if any(k in notes_l for k in BOUNDED_REDESIGN_NOTES):
         return False
+    if "non-combat" in notes_l or "downtime" in notes_l or "no combat model" in notes_l:
+        return True
     if _note_has_word(notes_l, "exploration") and any(
         k in notes_l for k in ("leaning", "escape")
     ):

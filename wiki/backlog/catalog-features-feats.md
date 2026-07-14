@@ -9,8 +9,10 @@ sources: [todo.md]
 
 # Catalog — features, masteries, styles, feats
 
-Combat-relevant PHB 2024 names only. Non-combat feats marked `OOS`. Subclass-specific kits are tracked primarily on [[catalog-classes]].  
-**Status** is the implementation signal; **Feasibility** ranks implementation difficulty — see [[rules-coverage]].
+Combat-relevant PHB 2024 names listed; non-combat feats marked `OOS`. Subclass-specific kits are tracked primarily on [[catalog-classes]].  
+**Status** is the implementation signal; **Feasibility** ranks implementation difficulty — see [[rules-coverage]].  
+Do **not** omit a PHB feat because it is social or hard — use `OOS` / `Exception` and **Feasibility** (`Impossible` when the combat sim cannot model it without a bounded redesign; prefer **Hard** / **Moderate** + Exception notes when a combat-honest approximation exists).  
+**Partial feats:** implement only combat-applicable parts (e.g. Search/Study skill hooks, ritual spells on the creature list); skip lip-reading, downtime, etc. When a feat grants the same effect as both an Action and a Bonus Action, seed both on the creature and bias Tactical AI toward the BA option.
 
 ## Weapon Mastery properties
 
@@ -77,13 +79,13 @@ Combat-relevant PHB 2024 names only. Non-combat feats marked `OOS`. Subclass-spe
 | Name | Status | Needs | Feasibility | Notes |
 |---|---|---|---|---|
 | Alert | Missing | `cap.feats` | Moderate | Initiative / surprise |
-| Crafter | OOS | — | — | Non-combat |
+| Crafter | OOS | — | Impossible | Non-combat crafting |
 | Healer | Partial interest | `cap.feats` | Moderate | Combat heal tool use |
 | Lucky | Missing | `cap.feats` | Moderate | Rerolls in combat |
 | Magic Initiate | Missing | `cap.feats` | Moderate | Extra cantrip/spell |
-| Musician | OOS | — | — | Mostly non-combat |
+| Musician | OOS | — | Impossible | Mostly non-combat; bounded combat inspiration buff = Moderate redesign |
 | Savage Attacker | Missing | `cap.feats` | Moderate | Reroll weapon damage |
-| Skilled | OOS | — | — | Skills |
+| Skilled | Missing | `cap.feats` | Moderate | Proficiency in 3 skills; combat via Search and occasional checks |
 | Tavern Brawler | Missing | `cap.feats` | Moderate | Unarmed / improvised |
 | Tough | Missing | `cap.feats` | Moderate | HP |
 
@@ -92,10 +94,10 @@ Combat-relevant PHB 2024 names only. Non-combat feats marked `OOS`. Subclass-spe
 | Name | Status | Needs | Feasibility | Notes |
 |---|---|---|---|---|
 | Ability Score Improvement | Exception | — | — | Handled as flat stats on creatures |
-| Actor | OOS | — | — |  |
-| Athlete | OOS | — | — | Exploration-leaning |
+| Actor | OOS | — | Impossible | Social performance; bounded combat disguise → Hard + `cap.dynamic_hostility` |
+| Athlete | Missing | `cap.feats` | Moderate | Stand from Prone 5 ft move; climb at walk speed; running long jump; STR/DEX +1 as flat stat |
 | Charger | Missing | `cap.feats` | Moderate |  |
-| Chef | OOS | — | — |  |
+| Chef | OOS | — | Impossible | Non-combat / downtime |
 | Crossbow Expert | Missing | `cap.feats` | Moderate |  |
 | Crusher | Missing | `cap.feats` | Moderate |  |
 | Defensive Duelist | Missing | `cap.feats`, reaction | Moderate |  |
@@ -108,30 +110,30 @@ Combat-relevant PHB 2024 names only. Non-combat feats marked `OOS`. Subclass-spe
 | Heavily Armored | Missing | `cap.feats` | Moderate |  |
 | Heavy Armor Master | Missing | `cap.feats` | Moderate | Damage reduction |
 | Inspiring Leader | Missing | `cap.feats` | Moderate | Temp HP |
-| Keen Mind | OOS | — | — |  |
+| Keen Mind | Missing | `cap.feats` | Moderate | Partial: INT +1 flat; advantage on INT recall for Study; skip direction/time/read speed |
 | Lightly Armored | Missing | `cap.feats` | Moderate |  |
 | Mage Slayer | Missing | `cap.feats` | Moderate |  |
 | Martial Weapon Training | Missing | `cap.feats` | Moderate |  |
 | Medium Armor Master | Missing | `cap.feats` | Moderate |  |
 | Moderately Armored | Missing | `cap.feats` | Moderate |  |
 | Mounted Combatant | Missing | `cap.feats` | Moderate | Mounts may be Exception |
-| Observant | OOS | — | — |  |
+| Observant | Missing | `cap.feats` | Moderate | Partial: +passive Perception/Investigation for combat; INT/WIS +1 flat; skip lip-reading |
 | Piercer | Missing | `cap.feats` | Moderate |  |
 | Poisoner | Missing | `cap.feats` | Moderate |  |
 | Polearm Master | Missing | `cap.feats` | Moderate | BA + reaction |
 | Resilient | Missing | `cap.feats` | Moderate |  |
-| Ritual Caster | OOS | — | — |  |
+| Ritual Caster | Missing | `cap.feats` | Moderate | Learn ritual spells on creature list (cast in combat if AI selects) |
 | Sentinel | Missing | `cap.feats` | Moderate | Reaction stop |
 | Shadow-Touched | Missing | `cap.feats` | Moderate |  |
 | Sharpshooter | Missing | `cap.feats` | Moderate |  |
 | Shield Master | Missing | `cap.feats` | Moderate |  |
-| Skill Expert | OOS | — | — |  |
+| Skill Expert | Missing | `cap.feats` | Moderate | +1 ability; proficiency + expertise on combat-relevant skills (Search, Study) |
 | Skulker | Missing | `cap.feats` | Moderate |  |
 | Slasher | Missing | `cap.feats` | Moderate |  |
 | Speedy | Missing | `cap.feats` | Moderate |  |
 | Spell Sniper | Missing | `cap.feats` | Moderate |  |
 | Telekinetic | Missing | `cap.feats` | Moderate | Shove / Mage Hand |
-| Telepathic | OOS | — | — |  |
+| Telepathic | OOS | — | Impossible | Open-ended telepathy; bounded combat alert ping = Hard redesign |
 | War Caster | Missing | `cap.feats`, `cap.reaction_spells` | Moderate | Opportunity spell |
 | Weapon Master | Missing | `cap.weapon_mastery`, `cap.feats` | Moderate |  |
 
@@ -146,7 +148,7 @@ Combat-relevant PHB 2024 names only. Non-combat feats marked `OOS`. Subclass-spe
 | Boon of Fortitude | Missing | `cap.feats` | Moderate |  |
 | Boon of Irresistible Offense | Missing | `cap.feats` | Moderate |  |
 | Boon of Recovery | Missing | `cap.feats` | Moderate |  |
-| Boon of Skill | OOS | — | — |  |
+| Boon of Skill | Missing | `cap.feats` | Hard | Expertise on all skills — bounded to combat checks (Search, Study, Hide, …) |
 | Boon of Speed | Missing | `cap.feats` | Moderate |  |
 | Boon of Spell Recall | Missing | `cap.feats` | Moderate |  |
 | Boon of the Night Spirit | Missing | `cap.feats` | Moderate |  |
