@@ -18,7 +18,7 @@ sources: [todo.md]
 | Stage | Focus |
 |-------|--------|
 | **Prototype** | Full **5e 2024 combat** + usable local UX (SQLite). Phases 1–7. |
-| **Post-prototype** | Docker, Postgres, workers, deploy, **map environmental factors (P6 / `cap.map_environment`)** — **only after** prototype exit. |
+| **Post-prototype** | Docker, Postgres, workers, deploy, **map environmental factors (P6 / `cap.map_environment`)** — **only after** prototype exit. (P6 is post-prototype; prototype **Phase 6** is Local UX.) |
 
 ## Prototype phases
 

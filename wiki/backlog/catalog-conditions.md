@@ -17,7 +17,7 @@ PHB 2024 Rules Glossary conditions that matter in combat, plus engine-only comba
 | Name | Status | Needs | Feasibility | Notes |
 |---|---|---|---|---|
 | Blinded | Done | — | — | Registry |
-| Charmed | Partial | `cap.dominate` | Easy | Blocks some attacks; Dominate puppet Incomplete |
+| Charmed | Partial | `cap.conditions_full` | Easy | Blocks attacks on charmer; Dominate puppet is separate (`cap.dominate` / Dominate Person) |
 | Deafened | Missing | `cap.conditions_full` | Easy | Not in registry |
 | Exhaustion | Missing | `cap.conditions_full` | Easy | `exhaustion_level` on model; not in registry |
 | Frightened | Done | — | — | Forced movement + attack dis |

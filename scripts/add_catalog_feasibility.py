@@ -42,7 +42,18 @@ IMPOSSIBLE_NAMES = {
     "Luck Blade",
 }
 
+HARD_CAPS = {
+    "cap.dynamic_hostility",
+}
+
 HARD_NOTES = ("design spike", "may exception", "approximation")
+BOUNDED_REDESIGN_NOTES = (
+    "subset",
+    "predefined",
+    "bounded exception",
+    "stays exception",
+    "implementable",
+)
 IMPOSSIBLE_NOTES = (
     "open-ended",
     "wish-like",
@@ -50,6 +61,7 @@ IMPOSSIBLE_NOTES = (
     "player-defined",
     "illusion narrative",
     "no social",
+    "social",
     "exploration",
     "ability checks",
 )
@@ -61,8 +73,29 @@ def parse_caps(needs: str) -> set[str]:
     return set(re.findall(r"cap\.\w+", needs))
 
 
+def _note_has_word(notes_l: str, keyword: str) -> bool:
+    return re.search(rf"\b{re.escape(keyword)}\b", notes_l) is not None
+
+
+def _impossible_notes_match(notes_l: str) -> bool:
+    if any(k in notes_l for k in BOUNDED_REDESIGN_NOTES):
+        return False
+    return any(_note_has_word(notes_l, k) for k in IMPOSSIBLE_NOTES)
+
+
 def _cap_feasibility(status: str, caps: set[str], notes: str) -> str:
     notes_l = notes.lower()
+    if caps == HARD_CAPS:
+        return "Hard"
+    if "bounded exception" in notes_l:
+        return "Moderate"
+    if (
+        len(caps) >= 2
+        and "cap.transforms" in caps
+        and "cap.spell_options" in caps
+        and any(k in notes_l for k in ("subset", "predefined", "combat-duration"))
+    ):
+        return "Hard"
     if caps & BROAD_CAPS:
         return "Moderate"
     if len(caps) >= 2:
@@ -112,13 +145,13 @@ def feasibility(name: str, status: str, needs: str, notes: str) -> str:
             return "Impossible"
         if "cap.map_environment" in needs or "map layer" in notes_l:
             return "Hard"
-        if "movement" in notes_l:
+        if "movement" in notes_l or "vision" in notes_l:
             return "Easy"
-        if any(k in notes_l for k in IMPOSSIBLE_NOTES):
+        if _impossible_notes_match(notes_l):
             return "Impossible"
         return "—"
 
-    if name in IMPOSSIBLE_NAMES or any(k in notes_l for k in IMPOSSIBLE_NOTES):
+    if name in IMPOSSIBLE_NAMES or _impossible_notes_match(notes_l):
         return "Impossible"
 
     if name in HARD_NAMES or any(k in notes_l for k in HARD_NOTES):

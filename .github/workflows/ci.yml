@@ -28,6 +28,7 @@ jobs:
             backend/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: pytest --cov=engine --cov-report=term-missing --cov-report=xml --cov-fail-under=0
+      - run: pytest ../scripts/test_add_catalog_feasibility.py -q
       - uses: actions/upload-artifact@v7
         if: always()
         with:

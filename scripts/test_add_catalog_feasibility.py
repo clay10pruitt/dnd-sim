@@ -49,3 +49,47 @@ def test_simulacrum_exception_impossible():
 
 def test_druidcraft_oos_default_dash():
     assert feasibility("Druidcraft", "OOS", "—", "Non-combat") == "—"
+
+
+def test_disguise_self_dynamic_hostility_hard():
+    assert (
+        feasibility(
+            "Disguise Self",
+            "Missing",
+            "cap.dynamic_hostility",
+            "Unrecognized until Study or they attack you; dynamic hostility",
+        )
+        == "Hard"
+    )
+
+
+def test_darkvision_oos_vision_easy():
+    assert feasibility("Darkvision", "OOS", "—", "Vision; rare on lit maps") == "Easy"
+
+
+def test_phantasmal_force_bounded_moderate():
+    assert (
+        feasibility(
+            "Phantasmal Force",
+            "Missing",
+            "cap.special_effects",
+            "Bounded Exception: ongoing damage + Study action to end (not full PHB subjectivity)",
+        )
+        == "Moderate"
+    )
+
+
+def test_true_polymorph_subset_hard():
+    assert (
+        feasibility(
+            "True Polymorph",
+            "Missing",
+            "cap.transforms, cap.spell_options",
+            "Predefined form subset; combat-duration Exception vs permanent open-ended",
+        )
+        == "Hard"
+    )
+
+
+def test_animal_friendship_oos_social_impossible():
+    assert feasibility("Animal Friendship", "OOS", "—", "Social") == "Impossible"

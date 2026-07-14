@@ -41,7 +41,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Vicious Mockery | Done | — | — | In seed |
 | Word of Radiance | Missing | — | Moderate |  |
 | Dancing Lights | OOS | `cap.map_environment` | Hard | Post-proto map layers; AI counterplay |
-| Druidcraft | OOS | — | Impossible | Non-combat |
+| Druidcraft | OOS | — | — | Non-combat |
 | Friends | OOS | — | Impossible | Social |
 | Guidance | OOS | — | Impossible | Ability checks |
 | Light | OOS | `cap.map_environment` | Hard | Post-proto map layers; AI counterplay |
