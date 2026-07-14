@@ -57,7 +57,7 @@ PHB 2024 **Action** table plus engine-adjacent economy (Move, Grapple, Shove). C
 
 ## Roadmap
 
-- **todo 4.7** (#TBD) — PHB 2024 action parity → `cap.combat_actions` (Study, Utilize, Help; expand Search)
+- **todo 4.7** ([#133](https://github.com/clay10pruitt/dnd-sim/issues/133)) — PHB 2024 action parity → `cap.combat_actions` (Study, Utilize, Help; expand Search)
 
 ## Related
 

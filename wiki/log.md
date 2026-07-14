@@ -6,6 +6,11 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Merge PR #132 + todo 4.7 issue #133
+
+- **Merged:** PR #132 — `catalog-actions.md`, feats feasibility, `cap.combat_actions`, todo 4.7
+- **Sync:** `todo.md` 4.7 (#133); `catalog-actions.md` roadmap link
+
 ## [2026-07-14] ingest | Ready action OOS
 
 - **Sources:** user — Ready deferred (rare in real play / AI sim)
