@@ -69,7 +69,8 @@ Status: `Missing` | `Partial` | `Done` | `Exception`
 | ID | Capability | Status | Blocks | Notes |
 |----|------------|--------|--------|-------|
 | `cap.ai_tradeoffs` | Self/ally AoE EV, Disengage skip, tank for concentration | Missing | tactics | Phase 4.6 |
-| `cap.ai_resources` | Creature Strategies / resource knobs | Missing | high-CR | Phase 5 content after 4.6 |
+| `cap.ai_lookahead` | Tactical multi-ply branching action search (beam/depth limit) | Missing | tactics | Phase **4.8** — difficulty 2 only; differentiates from Simple single-step |
+| `cap.ai_resources` | Creature Strategies / resource knobs | Missing | high-CR | Phase 5 content after 4.6 / 4.8 |
 | `cap.ai_personality` | PC Personality biases Tactical AI (Defensive / Offensive / Reckless, …) | Missing | PC authoring, Tactical AI | Phase **5.11** — select on PC create/edit; prototype: difficulty 2 only |
 | `cap.bardic_consume` | Bardic Inspiration die consumption on rolls | Missing | Bard | Phase 4.5 |
 | `cap.events_contract` | Combat event logging / replay honesty | Partial | frontend | Phase 4.1 |

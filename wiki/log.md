@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Phase 4.8 AI branching lookahead
+
+- **Sources:** user — Tactical multi-ply branching action search (X→Y→Z to limit)
+- **Updated:** `todo.md` **4.8** (`cap.ai_lookahead`, `#TBD`); `engine-capabilities.md`; `ai-and-targeting.md`; `open-priorities.md`
+- **Notes:** Differentiates difficulty 2 from Simple. GH leaf after commit lands on `main` (post-merge sync).
+
 ## [2026-07-14] ingest | Merge PR #132 + todo 4.7 issue #133
 
 - **Merged:** PR #132 — `catalog-actions.md`, feats feasibility, `cap.combat_actions`, todo 4.7
