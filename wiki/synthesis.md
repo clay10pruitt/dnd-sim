@@ -16,7 +16,7 @@ Full combat rules inventory: [[backlog/rules-coverage]] (engine matrix + catalog
 
 **Prototype:** full **D&D 5e 2024 combat** fidelity + usable local app (SQLite). Social/exploration out of scope. Documented streamlining exceptions OK. Phase 5 = engine capabilities then content checklists (PHB/DMG/MM names only — no rule-text copies).
 
-**Post-prototype only:** Docker, PostgreSQL, background workers, deploy/CD — after local combat is complete.
+**Post-prototype only:** Docker, PostgreSQL, background workers, deploy/CD, map environmental layers (`cap.map_environment`) — after local combat is complete.
 
 ## Architecture summary
 
@@ -51,7 +51,7 @@ CRUD complete. CombatView replay rich. Gaps: run history UI unused API, shortbow
 
 Phase **5.0** (rules-coverage catalogs) is landed. Phase **1.2** (monster save actions) is landed. Next implementation PR: Phase **1.3**.
 
-**After prototype:** Docker / Postgres / workers / deploy.
+**After prototype:** Docker / Postgres / workers / deploy / map environmental factors (P6).
 
 ## Related
 
