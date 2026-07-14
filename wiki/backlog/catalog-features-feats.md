@@ -148,7 +148,7 @@ Do **not** omit a PHB feat because it is social or hard — use `OOS` / `Excepti
 | Boon of Fortitude | Missing | `cap.feats` | Moderate |  |
 | Boon of Irresistible Offense | Missing | `cap.feats` | Moderate |  |
 | Boon of Recovery | Missing | `cap.feats` | Moderate |  |
-| Boon of Skill | Missing | `cap.feats` | Hard | Expertise on all skills — bounded to combat checks (Search, Study, Hide, …) |
+| Boon of Skill | Missing | `cap.feats` | Moderate | Expertise on combat-relevant skills (Search, Study, Hide, …) — bounded from PHB all-skills |
 | Boon of Speed | Missing | `cap.feats` | Moderate |  |
 | Boon of Spell Recall | Missing | `cap.feats` | Moderate |  |
 | Boon of the Night Spirit | Missing | `cap.feats` | Moderate |  |

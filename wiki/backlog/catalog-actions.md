@@ -27,8 +27,8 @@ PHB 2024 **Action** table plus engine-adjacent economy (Move, Grapple, Shove). C
 | Influence | OOS | — | Impossible | Social attitude change — prototype is combat-only; combat urge ≈ Command spell |
 | Ready | OOS | — | — | Deferred; held-action triggers rare in AI sim — not prototype scope |
 | Search | Partial | `cap.combat_actions` | Easy | `SearchAction` today: WIS(Perception) vs Hidden only — expand to Insight/Medicine/Survival per PHB |
-| Study | Missing | `cap.combat_actions`, `cap.dynamic_hostility` | Moderate | INT skill checks; disguise recognition (5.8); dismiss bounded illusions; Keen Mind recall |
-| Utilize | Missing | `cap.combat_actions` | Moderate | Second object interact in combat; map interactables when editor ships (Phase 6) |
+| Study | Missing | `cap.combat_actions` | Moderate | INT skill checks; feeds `cap.dynamic_hostility` disguise recognition (5.8); dismiss bounded illusions; Keen Mind recall |
+| Utilize | Missing | `cap.combat_actions` | Easy | Second object interact in combat; richer map interactables when editor ships (Phase 6) |
 
 ## Movement & unarmed (not separate Action rows in PHB table)
 
@@ -37,7 +37,7 @@ PHB 2024 **Action** table plus engine-adjacent economy (Move, Grapple, Shove). C
 | Move | Done | — | — | `MoveAction`; OAs; zone enter |
 | Grapple | Done | — | — | `GrappleAction`; ATH contest; applies Grappled |
 | Shove | Done | — | — | `ShoveAction`; prone or 5 ft push |
-| Escape | Partial | — | Easy | Break Grappled via action — verify parity with 2024 Escape rules |
+| Escape | Missing | `cap.combat_actions` | Easy | Break Grappled via action — grapple apply exists; explicit Escape contest not wired |
 
 ## Class / monster actions (not PHB Action table)
 
