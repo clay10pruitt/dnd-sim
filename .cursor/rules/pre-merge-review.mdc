@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Pre-merge review gate
 
-Before **merging** a PR (not required when only *opening* a PR), agents must run both reviews below and report findings to the user. Do not merge until the user has seen the results (or explicitly waived them).
+Before **merging** a PR (not required when only *opening* a PR), agents must run both reviews below and report findings to the user.
 
 ## 1. Bugbot
 
@@ -24,6 +24,27 @@ Prompt it to check against:
 
 Ask for a short severity-ordered list of issues (or “no glaring faults”).
 
+## Merge decision
+
+| Outcome | Action |
+|---------|--------|
+| **Any issue** in either review (any severity) | **Do not merge.** Report **all** findings in severity-ordered tables, then **stop**. |
+| **Clean** (no bugs / no glaring faults) | Merge when the user asked to merge and CI is green. |
+| **User waives** specific named findings | Merge only after those findings are tracked in `todo.md` + GitHub (see below) and the user confirms merge anyway. |
+
+Do **not** merge because the user “already asked to merge” while open review findings remain untracked.
+
+## File tracking for unfixed findings
+
+Before ending the turn when reviews found issues:
+
+1. Add open checkbox(es) to `todo.md` under the right phase.
+2. Create matching GitHub leaf issue(s) under the phase epic (`gh issue create` with Why / Done when / For agents `todo:X.Y`), labels, parent epic.
+3. Put `(#N)` beside each new checkbox.
+4. Refresh `wiki/backlog/open-priorities.md` and append `wiki/log.md`.
+
+See `.cursor/rules/todo-github-sync.mdc` for PR `Closes #N` linking when fixes land.
+
 ## Timing
 
 | Moment | Required? |
@@ -31,4 +52,4 @@ Ask for a short severity-ordered list of issues (or “no glaring faults”).
 | Opening / pushing a PR for CI | No |
 | Before merge (or when user asks to merge) | **Yes — both reviews** |
 
-If the user says merge/ship/land the PR and reviews have not run this session, run them first, summarize, then proceed only if they confirm (or if both come back clean and they already asked to merge).
+If the user says merge/ship/land the PR and reviews have not run this session, run them first, summarize all findings, then follow the merge decision table above.

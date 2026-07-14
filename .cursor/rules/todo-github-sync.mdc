@@ -20,6 +20,18 @@ alwaysApply: true
 3. **Cancel / merge items** → reflect in both places; do not leave orphan open issues for removed todos.
 4. After `todo.md` changes → refresh `wiki/backlog/open-priorities.md` and append `wiki/log.md` (per llm-wiki).
 
+## Pre-merge / review findings
+
+- New correctness bugs found in Bugbot or architecture review → new open `todo.md` checkbox + new GitHub leaf (same as “Add a new open checkbox”).
+- Do not leave review findings only in chat or only in a PR comment.
+
+## Pull requests
+
+- When opening a PR that completes leaf todos, put GitHub closing keywords in the PR body for each matching issue, e.g. `Closes #126` / `Fixes #127` (one per line or comma-separated as GitHub allows).
+- Check off the matching `todo.md` boxes in the same session the PR is opened (or when the work is finished if no PR).
+- Prefer **merge auto-close** via `Closes #N` over `gh issue close` when a PR is about to land; use `gh issue close N` only when finishing work with no PR (or if the issue must close before merge for another reason).
+- After merge, confirm issues closed; if a keyword was missed, close manually and keep `todo.md` in sync.
+
 ## Do not
 
 - Maintain a second priority list that contradicts `todo.md`.
