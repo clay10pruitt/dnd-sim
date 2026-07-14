@@ -13,7 +13,7 @@ sources: [todo.md]
 
 ## Role
 
-Ordered roadmap. **Prototype** = complete 5e 2024 **combat** + local UX (rules-first — seed is verification harness). **Post-prototype** = containerization and hosting.
+Ordered roadmap. **Prototype** = complete 5e 2024 **combat** + local UX (rules-first — seed is verification harness). **Post-prototype** = containerization, hosting, and map environmental factors (`cap.map_environment`).
 
 **Heavy inventory** (classes, spells, MM, items, engine capabilities) lives under [[backlog/rules-coverage]] — not duplicated wholesale into `todo.md`.
 
@@ -25,7 +25,7 @@ Ordered roadmap. **Prototype** = complete 5e 2024 **combat** + local UX (rules-f
 | Phases 1–4 | Correctness → control → encounter identity → engine polish |
 | Phase 5 | Capability milestones 5.0–5.13 linking `cap.*` IDs + catalogs |
 | Phases 6–7 | Local UX + local test/docs quality |
-| Post-prototype | Docker, Postgres, workers, deploy |
+| Post-prototype | Docker, Postgres, workers, deploy, map environmental factors (P6) |
 | Out of scope | Non-combat pillars; rule-text copies; every-MM-before-systems; infra-before-combat |
 
 ## Agent rule

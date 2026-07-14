@@ -38,7 +38,7 @@ Coverage bar: capability matrix `Done`/`Exception`; every PHB class seeded; no s
 
 ## Post-prototype
 
-Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD
+Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD · **map environmental factors** (P6 / `cap.map_environment`)
 
 ## Next PR
 
@@ -58,7 +58,7 @@ Human-readable issue tree (hierarchy 1B). Leaf open checkboxes in `todo.md` link
 | L0 epic | [#48](https://github.com/clay10pruitt/dnd-sim/issues/48) Prototype: full 2024 combat locally |
 | L1 phases | [#49](https://github.com/clay10pruitt/dnd-sim/issues/49)–[#55](https://github.com/clay10pruitt/dnd-sim/issues/55) (Phases 1–7) |
 | Phase 5 | [#53](https://github.com/clay10pruitt/dnd-sim/issues/53) + area epics [#106](https://github.com/clay10pruitt/dnd-sim/issues/106)–[#110](https://github.com/clay10pruitt/dnd-sim/issues/110); 12 class children [#111](https://github.com/clay10pruitt/dnd-sim/issues/111)–[#122](https://github.com/clay10pruitt/dnd-sim/issues/122) |
-| Post-prototype | [#56](https://github.com/clay10pruitt/dnd-sim/issues/56) + P1–P5 [#101](https://github.com/clay10pruitt/dnd-sim/issues/101)–[#105](https://github.com/clay10pruitt/dnd-sim/issues/105) |
+| Post-prototype | [#56](https://github.com/clay10pruitt/dnd-sim/issues/56) + P1–P6 [#101](https://github.com/clay10pruitt/dnd-sim/issues/101)–[#105](https://github.com/clay10pruitt/dnd-sim/issues/105), [#131](https://github.com/clay10pruitt/dnd-sim/issues/131) |
 
 **Sync:** `.cursor/rules/todo-github-sync.mdc` — keep `todo.md` checkboxes and GitHub leaves aligned. Do not invent parallel backlogs.
 

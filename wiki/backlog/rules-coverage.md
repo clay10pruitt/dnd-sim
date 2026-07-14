@@ -65,7 +65,7 @@ Rank how hard a row is to implement **with the current architecture**, not how m
 
 **Heuristic:** narrow planned `cap.*` → **Easy**. Broad kits (`cap.subclass_kits`, `cap.summons`, …) → **Moderate**. Designable-but-hairy → **Hard**. “Whatever the caster describes” (Disguise Self, Phantasmal Force, Wish) → **Impossible**.
 
-**Status vs Feasibility:** `OOS` means product scope (not a combat goal). `Impossible` means architecture cannot implement it honestly. A row can be both (`OOS` + `Impossible`).
+**Status vs Feasibility:** `OOS` means product scope (not a combat goal). `Impossible` means architecture cannot implement it honestly. A row can be both (`OOS` + `Impossible`). Lighting utilities (Light, Dancing Lights) stay `OOS` for the prototype but are **Hard** + `cap.map_environment` — post-prototype **P6** can reclassify them when map layers ship.
 
 Catalog tables use columns: **Name | Status | Needs | Feasibility | Notes** (monsters pattern table: **Pattern | Capability | Feasibility | Exemplar | Status**).
 

@@ -71,6 +71,7 @@ Status: `Missing` | `Partial` | `Done` | `Exception`
 | `cap.events_contract` | Combat event logging / replay honesty | Partial | frontend | Phase 4.1 |
 | `cap.pathfinding` | Clogged halls, squeeze/wait, diagonal policy | Partial | maps | Phase 4.3 |
 | `cap.stalemate` | Draw detection vs silent 100-round cap | Missing | UX | Phase 4.4 |
+| `cap.map_environment` | Map light / obscurement layers + combat/AI use | Missing | lighting spells, vision | **Post-prototype P6** (#131). Per-cell or region layers; enables Light / Dancing Lights / Darkness counterplay and Tactical AI |
 
 ## Feasibility summary (hard cases)
 

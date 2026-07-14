@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Post-prototype P6 map environmental factors
+
+- **Sources:** `todo.md` P6 (#131), user request for general map environment (not “add Light”)
+- **Updated:** `todo.md`, `engine-capabilities.md` (`cap.map_environment`), `catalog-spells.md` (Light / Dancing Lights → Hard + Needs), `rules-coverage.md`, `open-priorities.md`, `todo-summary.md`, `todo-github-sync.mdc`, epic #56
+- **Notes:** Post-proto only. Verified by Light, Dancing Lights, Darkness. Enables future AI counterplay on user maps.
+
 ## [2026-07-14] ingest | Impossible feasibility + Disguise Self / utility spells
 
 - **Sources:** user feedback — catalogs must list PHB names even when unimplementable

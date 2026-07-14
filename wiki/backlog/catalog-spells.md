@@ -40,11 +40,11 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | True Strike | Missing | `cap.weapon_riders` | Easy | 2024 revision |
 | Vicious Mockery | Done | — | — | In seed |
 | Word of Radiance | Missing | — | Moderate |  |
-| Dancing Lights | OOS | — | Impossible | Exploration / lighting |
+| Dancing Lights | OOS | `cap.map_environment` | Hard | Post-proto map layers; AI counterplay |
 | Druidcraft | OOS | — | Impossible | Non-combat |
 | Friends | OOS | — | Impossible | Social |
 | Guidance | OOS | — | Impossible | Ability checks |
-| Light | OOS | — | Impossible | Lighting |
+| Light | OOS | `cap.map_environment` | Hard | Post-proto map layers; AI counterplay |
 | Mage Hand | OOS | — | Impossible | Object interaction |
 | Mending | OOS | — | Impossible | Non-combat |
 | Message | OOS | — | Impossible | Social / exploration |
@@ -84,7 +84,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | False Life | Missing | — | Easy | Temp HP |
 | Feather Fall | Missing | — | Easy | Fall damage; rare in flat maps |
 | Find Familiar (combat pet) | Missing | `cap.summons` | Moderate | Combat-only use |
-| Fog Cloud | Stub | `cap.conditions_full` | Easy | `heavily_obscured`; in seed |
+| Fog Cloud | Stub | `cap.conditions_full` | Easy | `heavily_obscured`; in seed; map-wide light layers → post-proto `cap.map_environment` (P6) |
 | Grease | Missing | — | Moderate | Prone terrain |
 | Guiding Bolt | Done | — | — | In seed |
 | Hail of Thorns | Missing | `cap.weapon_riders` | Easy |  |
@@ -130,7 +130,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Branding Smite / Shining Smite | Missing | `cap.weapon_riders` | Easy |  |
 | Calm Emotions | Missing | — | Moderate | End charm/frighten; social edge |
 | Cloud of Daggers | Done | — | — | Zone; in seed |
-| Darkness | Missing | `cap.conditions_full` | Easy | Heavily obscured zone |
+| Darkness | Missing | `cap.conditions_full` | Easy | Heavily obscured zone; full map light *layers* → post-proto `cap.map_environment` (P6) |
 | Darkvision | OOS | — | Easy | Vision; rare on lit maps |
 | Detect Thoughts | OOS | — | Impossible | Social / exploration |
 | Dragon's Breath | Missing | — | Moderate |  |

@@ -28,7 +28,7 @@ Build a **D&D 5e (2024) combat simulator**: the **engine** implements 2024 comba
 | Stage | Means |
 |-------|--------|
 | **Prototype** | Fully featured **combat** app running **locally** (SQLite + Vite + uvicorn). Engine capabilities for 2024 combat work; UX is usable; catalogs track remaining content. |
-| **Post-prototype** | Containerization, PostgreSQL, background workers, deploy/CD — **after** local combat is complete. |
+| **Post-prototype** | Containerization, PostgreSQL, background workers, deploy/CD, map environmental layers — **after** local combat is complete. |
 
 Do **not** start Docker/Postgres/deploy while combat coverage is still thin.
 
@@ -227,6 +227,9 @@ Do **not** prioritize these until the prototype exit above is true.
 - [ ] **P3** (#103) Alembic baseline suitable for production (less `create_all` / full-reset reliance)  
 - [ ] **P4** (#104) Background task queue for long runs  
 - [ ] **P5** (#105) Deploy / CD / hosting  
+- [ ] **P6** (#131) Map environmental factors (light, obscurement layers)  
+  Per-cell or region layers on maps (e.g. ambient light, heavily obscured); combat vision / attack rules and AI may use them. Lighting and obscurement spells become counterplay once this exists — do not mark those Done until layers work.  
+  → `cap.map_environment`  
 
 ---
 

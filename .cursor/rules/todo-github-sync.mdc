@@ -9,7 +9,7 @@ alwaysApply: true
 
 ## Mapping
 
-- Open prototype checkboxes `1.2`–`7.5` (skip done `1.1`, `5.0`) and post-prototype `P1`–`P5` each have a leaf issue; titles in `todo.md` include `(#N)`.
+- Open prototype checkboxes `1.2`–`7.5` (skip done `1.1`, `5.0`) and post-prototype `P1`–`P6` each have a leaf issue; titles in `todo.md` include `(#N)`.
 - L0: Prototype epic · L1: Phase 1–7 epics · L2: per-checkbox leaves · Phase 5 also has L3 area epics + 12 class issues (not every subclass).
 - Labels: `roadmap`, `prototype`, `phase-1`…`phase-7`, `post-prototype`.
 
@@ -36,7 +36,7 @@ alwaysApply: true
 
 - Maintain a second priority list that contradicts `todo.md`.
 - Create one GitHub issue per spell, monster, or subclass by default (catalogs track those).
-- Start post-prototype (`P1`–`P5`) while prototype Phases 1–7 are incomplete.
+- Start post-prototype (`P1`–`P6`) while prototype Phases 1–7 are incomplete.
 
 ## Rules-first roadmap wording
 
