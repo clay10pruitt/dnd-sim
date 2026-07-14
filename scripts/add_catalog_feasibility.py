@@ -162,6 +162,8 @@ def feasibility(name: str, status: str, needs: str, notes: str) -> str:
         return "—"
 
     if status == "Exception":
+        if not caps and needs.strip() in ("—", "-", ""):
+            return "—"
         if name in IMPOSSIBLE_NAMES:
             return "Impossible"
         if name in HARD_NAMES or any(k in notes_l for k in HARD_NOTES):

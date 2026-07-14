@@ -127,6 +127,10 @@ def test_oos_exploration_default_dash():
     assert feasibility("Detect Magic", "OOS", "—", "Exploration") == "Impossible"
 
 
+def test_exception_empty_needs_dash():
+    assert feasibility("Ability Score Improvement", "Exception", "—", "Handled as flat stats on creatures") == "—"
+
+
 def test_pattern_table_regenerated_after_strip():
     from add_catalog_feasibility import strip_feasibility_column, transform_table_block
 
