@@ -3,7 +3,7 @@ type: concept
 title: Action economy
 description: Standard actions, bonus actions, reactions, class features
 tags: [actions, combat, 5e]
-updated: 2026-07-12
+updated: 2026-07-14
 sources: [todo.md]
 ---
 
@@ -13,9 +13,13 @@ Engine: `_execute_turn` dispatches `list[Action]` from AI — see [[entities/act
 
 Roadmap for missing styles/feats/masteries/metamagic: `todo.md` Phase **5.9–5.11** · catalogs [[backlog/catalog-features-feats]] · [[backlog/catalog-classes]] · capabilities [[backlog/engine-capabilities]].
 
-## Standard actions — implemented
+## Standard actions — inventory
 
-Attack (Extra Attack), Cast spell, Move, Dash, Disengage, Dodge, Grapple, Shove, Hide, Search, Use feature, Skip.
+Full PHB 2024 table: [[backlog/catalog-actions]]. Summary of what ships today:
+
+Attack (Extra Attack), Cast spell / Magic features, Move, Dash, Disengage, Dodge, Grapple, Shove, Hide, Search (Perception vs Hidden only), Use feature, Skip.
+
+**Open (Phase 4.7 / `cap.combat_actions`):** Study, Utilize, Help; expand Search skill coverage. Ready is OOS (deferred).
 
 ## Bonus actions — implemented
 

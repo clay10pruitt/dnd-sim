@@ -6,6 +6,30 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Ready action OOS
+
+- **Sources:** user — Ready deferred (rare in real play / AI sim)
+- **Updated:** `catalog-actions.md`, `engine-capabilities.md`, `action-economy.md`, `todo.md` 4.7
+
+## [2026-07-14] ingest | catalog-actions (PHB 2024 actions)
+
+- **Sources:** user — track Study/Search/Utilize/Help vs engine gaps
+- **Created:** `wiki/backlog/catalog-actions.md`
+- **Updated:** `rules-coverage.md`, `engine-capabilities.md` (`cap.combat_actions`), `index.md`, `action-economy.md`, `action-hierarchy.md`, `open-priorities.md`, `todo.md` 4.7 (#TBD)
+- **Notes:** Search Partial (Perception-only). Influence OOS/Impossible. Ready OOS. Study blocks disguise/illusions + feats.
+
+## [2026-07-14] ingest | Skill-related feats combat-in-scope
+
+- **Sources:** user — Search/Study/Utilize coming; partial feat implementation OK
+- **Updated:** `catalog-features-feats.md` (Skilled, Skill Expert, Keen Mind, Observant, Ritual Caster, Boon of Skill → Missing; intro BA-bias note), `test_add_catalog_feasibility.py`
+- **Notes:** Bounded combat parts only; ritual spells on creature list; Boon of Skill Hard (expertise all skills).
+
+## [2026-07-14] ingest | Features catalog Impossible feasibility
+
+- **Sources:** user feedback on `catalog-features-feats.md` — list Impossible for OOS non-combat feats; bounded redesigns in Notes
+- **Updated:** `catalog-features-feats.md` (11 OOS→Impossible; intro), `add_catalog_feasibility.py` (OOS non-combat/skills/ritual/telepathy), `test_add_catalog_feasibility.py`, `catalog-spells.md` (Druidcraft→Impossible, align Mending)
+- **Notes:** Athlete reclassified **Missing** / `cap.feats` / Moderate (combat movement). Actor/Telepathic/Musician note Hard/Moderate redesign paths.
+
 ## [2026-07-14] ingest | Feasibility script hardening (review round 2)
 
 - **Sources:** second Bugbot + architecture pass on PR #130 fixes

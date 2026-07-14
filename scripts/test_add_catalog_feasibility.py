@@ -48,7 +48,7 @@ def test_simulacrum_exception_impossible():
 
 
 def test_druidcraft_oos_default_dash():
-    assert feasibility("Druidcraft", "OOS", "—", "Non-combat") == "—"
+    assert feasibility("Druidcraft", "OOS", "—", "Non-combat") == "Impossible"
 
 
 def test_disguise_self_dynamic_hostility_hard():
@@ -123,7 +123,7 @@ def test_hat_of_disguise_dynamic_hostility_hard():
 
 
 def test_oos_exploration_default_dash():
-    assert feasibility("Athlete", "OOS", "—", "Exploration-leaning") == "—"
+    assert feasibility("Sample", "OOS", "—", "Exploration-leaning") == "—"
     assert feasibility("Detect Magic", "OOS", "—", "Exploration") == "Impossible"
 
 
@@ -133,6 +133,26 @@ def test_spare_the_dying_missing_easy():
 
 def test_exception_empty_needs_dash():
     assert feasibility("Ability Score Improvement", "Exception", "—", "Handled as flat stats on creatures") == "—"
+
+
+def test_crafter_oos_impossible():
+    assert feasibility("Crafter", "OOS", "—", "Non-combat crafting") == "Impossible"
+
+
+def test_skilled_missing_moderate():
+    assert feasibility("Skilled", "Missing", "cap.feats", "Proficiency in 3 skills; combat via Search") == "Moderate"
+
+
+def test_athlete_missing_moderate():
+    assert (
+        feasibility(
+            "Athlete",
+            "Missing",
+            "cap.feats",
+            "Stand from Prone 5 ft move; climb at walk speed; running long jump; STR/DEX +1 as flat stat",
+        )
+        == "Moderate"
+    )
 
 
 def test_pattern_table_regenerated_after_strip():
