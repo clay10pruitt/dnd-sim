@@ -287,6 +287,42 @@ class TestMultiattackWithSave:
         assert len(actions) == 2
         assert isinstance(actions[0], AttackAction)
         assert isinstance(actions[1], MonsterSaveAction)
+        assert actions[1].consume_action is False
+
+    def test_multiattack_save_resolves_after_attack(self):
+        grid = GridMap(20, 20, set(), set())
+        raw = make_creature_raw(
+            creature_type="monster",
+            actions=[
+                GLARE_ACTION,
+                {"name": "Rotting Fist", "attack_bonus": 9, "damage_dice": "2d10+4", "range": "5ft"},
+            ],
+            traits=[
+                {
+                    "name": "Multiattack",
+                    "description": (
+                        "The mummy makes one Rotting Fist attack and uses Dreadful Glare."
+                    ),
+                },
+            ],
+        )
+        mummy = make_creature_state(
+            1, name="Mummy", team="monsters", position=(0, 0),
+            creature_type="monster", raw=raw,
+        )
+        hero = make_creature_state(
+            2, name="Hero", team="heroes", position=(1, 0),
+            raw=make_creature_raw(wisdom=1),
+        )
+        state = CombatState(grid=grid, creatures=[mummy, hero])
+        runner = _make_runner(seed=1)
+        actions = build_multiattack_with_save(mummy, target=hero, state=state, from_pos=mummy.position)
+        ctx = make_action_ctx(runner, state, mummy)
+        for action in actions:
+            action.execute(ctx)
+        assert "attack" in _events(runner)
+        assert "use_feature" in _events(runner)
+        assert "saving_throw" in _events(runner)
 
     def test_tactical_ai_mummy_turn_includes_glare(self):
         grid = GridMap(20, 20, set(), set())

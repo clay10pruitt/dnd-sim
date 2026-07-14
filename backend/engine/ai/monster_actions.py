@@ -131,7 +131,13 @@ def build_multiattack_with_save(
         not _target_blocks_save(save_action, target)
         and save_action_viable(save_action, actor, from_pos, target.position, state)
     ):
-        actions.append(MonsterSaveAction(target_id=target.id, action_info=save_action))
+        actions.append(
+            MonsterSaveAction(
+                target_id=target.id,
+                action_info=save_action,
+                consume_action=len(actions) == 0,
+            )
+        )
     return actions
 
 

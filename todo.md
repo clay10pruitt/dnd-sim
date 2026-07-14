@@ -93,7 +93,7 @@ Wire mechanics that **already exist in seed data or fields** but are ignored by 
   Canvas condition chips stay after expiry; `condition_expired` must emit `subject_conditions_removed`.  
   → `cap.events_contract`
 
-- [ ] **1.6 Multiattack save `consume_action`** (#127)  
+- [x] **1.6 Multiattack save `consume_action`** (#127)  
   Attack sets `action_used`; Glare/save second action in multiattack is silently skipped.  
   → `cap.monster_save_actions`
 
