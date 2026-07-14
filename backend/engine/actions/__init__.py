@@ -21,6 +21,7 @@ from engine.actions.feature import (
     TurnUndeadAction,
     UseFeatureAction,
 )
+from engine.actions.monster_save import MonsterSaveAction
 from engine.actions.move import MoveAction
 from engine.actions.spell import CastSpellAction
 from engine.actions.standard import (
@@ -46,6 +47,8 @@ def action_from_dict(d: dict) -> "Action":
         return MoveAction.from_dict(d)
     if atype == "attack":
         return AttackAction.from_dict(d)
+    if atype == "monster_save":
+        return MonsterSaveAction.from_dict(d)
     if atype == "cast_spell":
         return CastSpellAction.from_dict(d)
     if atype == "bonus_action":
@@ -94,6 +97,7 @@ __all__ = [
     "HideAction",
     "MartialArtsAction",
     "MoveAction",
+    "MonsterSaveAction",
     "OffHandAttackAction",
     "PreserveLifeAction",
     "SearchAction",

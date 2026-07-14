@@ -2,20 +2,24 @@ import { describe, expect, it } from 'vitest';
 import type { CombatEvent } from '../../api/types';
 import {
   buildCastVisualContext,
+  buildMonsterSaveVisualContext,
   deathSaveLabelColor,
   deathSaveOverlayFromEvent,
   filterVisibleLogEvents,
   formatDeathSaveLabel,
   formatD20RollLabel,
+  getMonsterSaveEventForFeature,
   getSaveEventsForCast,
   getTurnEvents,
   getTurnReplayEffectAction,
   getTurnReplaySkipAction,
+  isMonsterSaveFeatureEvent,
   isStealthCheckEvent,
   movementBlockEndIndex,
   needsAttackAnimation,
   needsBriefPause,
   needsDeathSaveAnimation,
+  needsMonsterSaveAnimation,
   bundledZoneCreatedEventId,
   revealUpToEventIdFor,
 } from './turnReplaySequence';
@@ -171,6 +175,17 @@ describe('event animation classification', () => {
     expect(needsBriefPause(evt(3, 1, 1, 'death'))).toBe(false);
   });
 
+  it('animates monster save use_feature instead of a brief pause', () => {
+    const panache = evt(2, 1, 1, 'use_feature', {
+      feature: 'Enthralling Panache',
+      grants: 'monster_save',
+    });
+    expect(isMonsterSaveFeatureEvent(panache)).toBe(true);
+    expect(needsMonsterSaveAnimation(panache)).toBe(true);
+    expect(needsBriefPause(panache)).toBe(false);
+    expect(needsAttackAnimation(panache)).toBe(false);
+  });
+
   it('animates stealth hide but not non-roll bonus actions', () => {
     const hideEvt = {
       ...evt(4, 1, 1, 'bonus_action'),
@@ -220,6 +235,48 @@ describe('death save replay animation', () => {
     expect(deathSaveLabelColor('success')).toBe('#86efac');
     expect(deathSaveLabelColor('failure')).toBe('#fca5a5');
     expect(deathSaveLabelColor('critical_failure')).toBe('#ef4444');
+  });
+});
+
+describe('monster save replay animation', () => {
+  it('pairs use_feature with the next saving_throw', () => {
+    const turnEvents = [
+      evt(1, 1, 5, 'use_feature', { feature: 'Enthralling Panache', grants: 'monster_save' }),
+      evt(2, 1, 5, 'saving_throw', {
+        save_roll: 8,
+        dc: 14,
+        saved: false,
+        save_ability: 'wisdom',
+        damage: 0,
+      }),
+      evt(3, 1, 5, 'attack'),
+    ];
+    expect(getMonsterSaveEventForFeature(turnEvents, 0)?.id).toBe(2);
+    expect(getMonsterSaveEventForFeature(turnEvents, 2)).toBeNull();
+  });
+
+  it('builds save cast visual from feature + save events', () => {
+    const featureEvt = evt(1, 1, 5, 'use_feature', {
+      feature: 'Dreadful Glare',
+      grants: 'monster_save',
+    });
+    const saveEvt = {
+      ...evt(2, 1, 5, 'saving_throw', {
+        save_roll: 6,
+        dc: 11,
+        saved: false,
+        save_ability: 'wisdom',
+        damage: 10,
+        damage_type: 'psychic',
+      }),
+      actor_id: 20,
+    } as CombatEvent;
+    const visual = buildMonsterSaveVisualContext(featureEvt, saveEvt, 500, 3000);
+    expect(visual?.featureName).toBe('Dreadful Glare');
+    expect(visual?.spellKind).toBe('save');
+    expect(visual?.saveEvents.map((e) => e.id)).toEqual([2]);
+    expect(visual?.combatTargetId).toBe(20);
+    expect(visual?.spellDamageType).toBe('psychic');
   });
 });
 

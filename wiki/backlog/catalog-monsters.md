@@ -3,7 +3,7 @@ type: backlog
 title: Catalog — monsters
 description: MM 2025 combat checklist, pattern coverage, seeded exemplars
 tags: [backlog, rules-coverage, monsters, mm2025]
-updated: 2026-07-12
+updated: 2026-07-13
 sources: [todo.md]
 ---
 
@@ -21,7 +21,7 @@ Prove each pattern on ≥1 seeded exemplar before calling Phase 5 monster system
 | Multiattack | — (exists) | Most combatants | Done |
 | Pack tactics / ally advantage | `cap.traits`, `cap.flanking` | Goblin | Missing |
 | Bonus Disengage/Hide | — | Goblin Nimble Escape | Done |
-| Monster save action | `cap.monster_save_actions` | Pirate Captain / Mummy Dreadful Glare | Missing |
+| Monster save action | `cap.monster_save_actions` | Pirate Captain / Mummy Dreadful Glare | Done |
 | Monster reaction | `cap.monster_reactions` | Goblin Boss Redirect; Mummy Whirlwind | Missing |
 | Weapon / pact riders | `cap.traits` | Fiend Cultist Pact Axe | Missing |
 | Spellcasting monster | — | Cultists, Mummy Lord | Partial |
@@ -40,12 +40,12 @@ Prove each pattern on ≥1 seeded exemplar before calling Phase 5 monster system
 | Goblin | Partial | `cap.traits`, `cap.flanking` | Nimble Escape Done; Pack Tactics Missing |
 | Goblin Boss | Partial | `cap.monster_reactions` | Redirect Attack Missing |
 | Pirate | Partial | — | Basic martial |
-| Pirate Captain | Partial | `cap.monster_save_actions` | Panache / Charm saves Missing |
+| Pirate Captain | Partial | — | Panache / Charm saves Done |
 | Giant Crocodile | Partial | — | Multiattack |
 | Cultist | Partial | — | Spell list |
 | Fiend Cultist | Partial | `cap.traits`, `cap.reaction_spells` | Pact Axe + Hellish Rebuke Missing |
 | Cultist Hierophant | Partial | — | Higher caster |
-| Mummy Lord | Partial | `cap.legendary`, `cap.traits`, `cap.monster_save_actions`, `cap.monster_reactions` | Legendary JSON unused |
+| Mummy Lord | Partial | `cap.legendary`, `cap.traits`, `cap.monster_reactions` | Dreadful Glare save Done; legendary JSON unused |
 
 ## New / renamed highlights (public MM 2025 lists)
 

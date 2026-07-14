@@ -166,6 +166,63 @@ class ActionPlanner:
                         intent=intent,
                     ))
 
+        if not actor.action_used and actor.creature_type == "monster":
+            from engine.actions.monster_save import MonsterSaveAction
+            from engine.ai.monster_actions import (
+                build_multiattack_with_save,
+                choose_save_action,
+                multiattack_save_action,
+                save_action_score,
+                save_action_viable,
+            )
+
+            is_adjacent = grid.adjacent(actor.position, target.position)
+            if multiattack_save_action(actor) is not None:
+                multi_actions = build_multiattack_with_save(
+                    actor, target, state, actor.position,
+                )
+                if multi_actions:
+                    plans.append(ActionPlan(actions=multi_actions, score=3.8))
+            else:
+                save = choose_save_action(actor, target, state, actor.position)
+                if save and save_action_viable(
+                    save, actor, actor.position, target.position, state,
+                ):
+                    plans.append(ActionPlan(
+                        actions=[
+                            MonsterSaveAction(target_id=target.id, action_info=save),
+                        ],
+                        score=save_action_score(save),
+                    ))
+
+            if not is_adjacent:
+                save = choose_save_action(actor, target, state, actor.position)
+                if (
+                    save
+                    and multiattack_save_action(actor) is None
+                    and not save_action_viable(
+                        save, actor, actor.position, target.position, state,
+                    )
+                ):
+                    flank_candidates = self.ai._get_flank_candidates(
+                        actor, target, state.living_allies_of(actor), state,
+                    )
+                    move = self.ai._choose_move(
+                        actor, target, state, extra_candidates=flank_candidates,
+                    )
+                    if move and isinstance(move, MoveAction):
+                        dest = move.destination
+                        if save_action_viable(save, actor, dest, target.position, state):
+                            plans.append(ActionPlan(
+                                actions=[
+                                    move,
+                                    MonsterSaveAction(
+                                        target_id=target.id, action_info=save,
+                                    ),
+                                ],
+                                score=save_action_score(save) - 0.3,
+                            ))
+
         if not actor.action_used:
             is_adjacent = grid.adjacent(actor.position, target.position)
             attack_adjacent = is_adjacent and not prefer_ranged

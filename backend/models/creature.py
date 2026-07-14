@@ -96,7 +96,10 @@ class Creature(Base):
     creature_size: Mapped[str | None] = mapped_column(String(20), nullable=True)  # Tiny/Small/Medium/etc.
     creature_subtype: Mapped[str | None] = mapped_column(String(100), nullable=True)  # e.g. "humanoid (goblinoid)"
 
-    # Actions: list of {name, description, attack_bonus, damage_dice, damage_type, range, save_dc, save_ability}
+    # Actions JSON taxonomy:
+    #   Attack action — attack_bonus and/or damage_dice, no save_dc
+    #   Pure save action — save_dc + save_ability (+ optional damage_dice, conditions, duration_rounds)
+    # Reserved for later: on-hit save riders, recharge, damage_on_save_half
     actions: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     # Legendary Actions: {actions_per_round, list of {name, cost, description}}

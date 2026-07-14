@@ -3,7 +3,7 @@ type: concept
 title: AI and targeting
 description: SimpleAI, TacticalAI, threat, planner
 tags: [ai, targeting, tactical]
-updated: 2026-07-08
+updated: 2026-07-13
 sources: [dnd-sim.mdc, todo.md]
 ---
 
@@ -16,7 +16,11 @@ sources: [dnd-sim.mdc, todo.md]
 | 1 | `SimpleAI` | Move toward target, attack, bonus action; class features use ASAP |
 | 2 | `TacticalAI` | Spells, features, threat targeting, flanking movement, survivability |
 
-Files: `backend/engine/ai/{simple,tactical,base,threat,planner,class_features}.py`.
+Files: `backend/engine/ai/{simple,tactical,base,threat,planner,class_features,monster_actions}.py`.
+
+### Monster save actions (`monster_actions.py`)
+
+`is_save_action`, `choose_save_action`, `save_action_viable`, `build_multiattack_with_save` — used by SimpleAI, TacticalAI, and ActionPlanner. Pure save actions (`save_dc` set) are excluded from `_choose_attack`. Multiattack traits that name a save action (e.g. Mummy Lord + Dreadful Glare) emit attack + `MonsterSaveAction`.
 
 ### BaseAI shared helpers (`base.py`)
 

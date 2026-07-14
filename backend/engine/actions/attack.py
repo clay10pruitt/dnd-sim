@@ -216,7 +216,7 @@ class AttackAction(Action):
             result = (
                 f"{note}{actor.name} hits {target.name} with {mode_label} {weapon_name} "
                 f"for {damage} {damage_type} damage ({dmg_breakdown}) "
-                f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {effective_ac})."
+                f"(roll {roll_note}+{attack_bonus}={total_attack} vs AC {effective_ac})."
             )
             if hp_details.get(events.SUBJECT_DEAD):
                 result += f" {target.name} is dead!"
@@ -230,7 +230,7 @@ class AttackAction(Action):
             fumble_note = "FUMBLE! " if fumble else ""
             result = (
                 f"{fumble_note}{actor.name} misses {target.name} with {mode_label} {weapon_name} "
-                f"(roll {roll}{roll_note}+{attack_bonus}={total_attack} vs AC {effective_ac})."
+                f"(roll {roll_note}+{attack_bonus}={total_attack} vs AC {effective_ac})."
             )
             conc_pending = None
 

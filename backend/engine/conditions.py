@@ -303,6 +303,9 @@ def save_is_auto_fail(creature: CreatureState, ability: str) -> bool:
     return save_roll_modifiers(creature, ability).auto_fail
 
 
+SOURCE_TURN_START = "source_turn_start"
+
+
 def add_condition(
     creature: CreatureState,
     name: str,
@@ -311,22 +314,62 @@ def add_condition(
     spell_id: int | None = None,
     duration_rounds: int = 0,
     concentration: bool = False,
+    expires: str | None = None,
 ) -> bool:
     """Append condition and optional active_effect metadata. Returns True if newly added."""
     added = False
     if name not in creature.conditions:
         creature.conditions.append(name)
         added = True
-    if duration_rounds != 0 or concentration or source_actor_id is not None:
-        creature.active_effects.append({
+    if duration_rounds != 0 or concentration or source_actor_id is not None or expires:
+        entry: dict = {
             "type": "condition",
             "condition": name,
             "source_actor_id": source_actor_id,
             "spell_id": spell_id,
             "duration_rounds": duration_rounds,
             "concentration": concentration,
-        })
+        }
+        if expires:
+            entry["expires"] = expires
+        creature.active_effects.append(entry)
     return added
+
+
+def expire_source_turn_start_effects(
+    state: CombatState,
+    source_actor_id: int,
+) -> list[tuple[CreatureState, str]]:
+    """Remove effects keyed to expire at the start of *source_actor_id*'s turn.
+
+    Returns (bearer, condition_name) for each condition removed.
+    """
+    removed: list[tuple[CreatureState, str]] = []
+    for creature in state.creatures:
+        if creature.is_dead:
+            continue
+        to_drop: list[dict] = []
+        for eff in creature.active_effects:
+            if eff.get("expires") != SOURCE_TURN_START:
+                continue
+            if eff.get("source_actor_id") != source_actor_id:
+                continue
+            to_drop.append(eff)
+        for eff in to_drop:
+            creature.active_effects.remove(eff)
+            if eff.get("type") != "condition":
+                continue
+            cond = eff.get("condition")
+            if not cond:
+                continue
+            still_active = any(
+                e.get("type") == "condition" and e.get("condition") == cond
+                for e in creature.active_effects
+            )
+            if cond in creature.conditions and not still_active:
+                creature.conditions.remove(cond)
+                removed.append((creature, cond))
+    return removed
 
 
 def remove_condition(creature: CreatureState, name: str) -> None:

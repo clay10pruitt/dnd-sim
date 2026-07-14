@@ -473,10 +473,13 @@ class CombatRunner:
         attacker.reaction_used = True
 
         # Pick the attacker's best melee attack
+        from engine.ai.monster_actions import is_save_action
+
         if attacker.creature_type == "monster" and attacker.raw.actions:
             melee_actions = [
                 a for a in attacker.raw.actions
-                if a.get("attack_bonus") is not None or a.get("damage_dice")
+                if not is_save_action(a)
+                and (a.get("attack_bonus") is not None or a.get("damage_dice"))
                 and a.get("range", "5ft") == "5ft"
             ]
             attack_info = melee_actions[0] if melee_actions else (attacker.raw.actions[0] if attacker.raw.actions else {"source": "unarmed"})
@@ -1557,6 +1560,11 @@ class CombatRunner:
         ability = save_ability[:3].upper()
         outcome = "success" if saved else "fail"
         breakdown = result.get("damage_breakdown")
+        conditions_applied = result.get("conditions_applied") or []
+        cond_suffix = ""
+        if conditions_applied and not saved:
+            labels = ", ".join(c.replace("_", " ") for c in conditions_applied)
+            cond_suffix = f" and is {labels}."
         if damage > 0 or breakdown:
             desc = (
                 f"{subject_name} makes a {ability} save: {save_roll} vs DC {dc} "
@@ -1567,10 +1575,12 @@ class CombatRunner:
                     f"takes {damage} {damage_type} damage.",
                     f"takes {damage} {damage_type} damage ({breakdown}).",
                 )
+            if cond_suffix:
+                desc = desc.rstrip(".") + cond_suffix
         else:
             desc = (
                 f"{subject_name} makes a {ability} save: {save_roll} vs DC {dc} "
-                f"({outcome})."
+                f"({outcome}){cond_suffix or '.'}"
             )
         details: dict[str, Any] = {
             "save_roll": save_roll,
@@ -1589,6 +1599,8 @@ class CombatRunner:
                 dead=result.get("subject_dead", False),
             ),
         }
+        if conditions_applied and not saved:
+            details["subject_conditions_added"] = list(conditions_applied)
         if breakdown:
             details["damage_breakdown"] = breakdown
         self._log_event(
@@ -1760,6 +1772,15 @@ class CombatRunner:
         turn_pos: int,
     ) -> None:
         """Process effects at the start of a creature's turn."""
+        # 0. Expire "until start of your next turn" effects sourced by this actor
+        for bearer, cond in conditions.expire_source_turn_start_effects(state, actor.id):
+            self._log_event(
+                run, round_num, turn_pos, bearer.id, bearer.name,
+                "condition_expired",
+                f"{bearer.name} is no longer {cond}.",
+                {"condition": cond},
+            )
+
         # 1. Global AoE damage (Spirit Guardians, Wall of Fire, etc.)
         for geff in list(state.global_effects):
             source = state.get_by_id(geff["source_actor_id"])
@@ -1781,7 +1802,11 @@ class CombatRunner:
                 return
 
         # 2. Decrement fixed-duration active effects and expire them
-        expired = [e for e in actor.active_effects if e.get("duration_rounds", 0) > 0]
+        expired = [
+            e for e in actor.active_effects
+            if e.get("duration_rounds", 0) > 0
+            and e.get("expires") != conditions.SOURCE_TURN_START
+        ]
         for e in expired:
             e["duration_rounds"] -= 1
             if e["duration_rounds"] == 0:

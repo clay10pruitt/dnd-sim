@@ -186,11 +186,15 @@ class TacticalAI(BaseAI):
                 actions.append(move)
 
         from engine.actions.move import MoveAction
+        from engine.ai.monster_actions import build_monster_turn_actions
         attack_pos = move.destination if isinstance(move, MoveAction) else actor.position
         is_adjacent = grid.adjacent(attack_pos, target.position)
         has_los = grid.has_line_of_sight(attack_pos, target.position)
         hide_ba = None
-        if is_adjacent or has_los:
+        monster_actions = build_monster_turn_actions(actor, target, state, attack_pos)
+        if monster_actions:
+            actions.extend(monster_actions)
+        elif is_adjacent or has_los:
             attack_adjacent = is_adjacent and not prefer_ranged
             attack = _choose_attack(actor, adjacent=attack_adjacent)
             if attack and _attack_viable(attack, attack_pos, target.position, grid):

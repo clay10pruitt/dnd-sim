@@ -20,12 +20,18 @@ import {
   replayPositions,
 } from './replayCreatureState';
 import { CreatureCard } from './CreatureCard';
+import {
+  conditionsForCanvasChips,
+  drawConditionChip,
+  layoutConditionChips,
+} from './conditionChips';
 import { deathSavePipLabels } from './deathSavePipLabels';
 import { resolvePreparedSpells } from './preparedSpells';
 import { InitiativeEntry } from './InitiativeEntry';
 import { getDisplayLevel } from '../../utils/displayLevel';
 import {
   buildCastVisualContext,
+  buildMonsterSaveVisualContext,
   type CastVisualContext,
   type DeathSaveOverlay,
   deathSaveLabelBold,
@@ -34,14 +40,17 @@ import {
   filterVisibleLogEvents,
   formatDeathSaveLabel,
   formatD20RollLabel,
+  getMonsterSaveEventForFeature,
   getTurnEvents,
   getTurnReplayEffectAction,
+  isMonsterSaveFeatureEvent,
   isMovementPhaseEvent,
   isStealthCheckEvent,
   movementBlockEndIndex,
   needsAttackAnimation,
   needsBriefPause,
   needsDeathSaveAnimation,
+  needsMonsterSaveAnimation,
   revealUpToEventIdFor,
 } from './turnReplaySequence';
 
@@ -217,6 +226,10 @@ function resolveTurnOwnerId(
   const oa = onTurn.find((e) => e.event_type === 'opportunity_attack');
   if (oa?.details?.subject_id != null) return oa.details.subject_id as number;
 
+  const saveEvt = onTurn.find((e) => e.event_type === 'saving_throw');
+  const casterId = saveEvt?.details?.caster_id as number | undefined;
+  if (casterId != null) return casterId;
+
   return onTurn.find((e) => e.actor_id != null)?.actor_id ?? null;
 }
 
@@ -258,6 +271,30 @@ function overlayFromEvent(evt: CombatEvent): CombatOverlay {
       attackMode === 'thrown' ||
       (isSpell && (spellKind === 'attack' || spellKind === 'auto_hit')),
     moverHoldCell: evt.event_type === 'opportunity_attack' ? moverFrom : undefined,
+  };
+}
+
+function overlayFromMonsterSaveFeature(
+  featureEvt: CombatEvent,
+  saveEvt: CombatEvent | null,
+): CombatOverlay {
+  const saved = (saveEvt?.details?.saved as boolean | undefined) ?? true;
+  const damage = (saveEvt?.details?.damage as number | undefined) ?? 0;
+  return {
+    actorId: featureEvt.actor_id!,
+    targetId: saveEvt?.actor_id ?? null,
+    hit: !saved,
+    crit: false,
+    fumble: false,
+    attackBonus: 0,
+    skillCheck: null,
+    skillModifier: 0,
+    total: 0,
+    damage,
+    healing: 0,
+    targetDead: (saveEvt?.details?.subject_dead as boolean | undefined) ?? false,
+    isSpell: false,
+    isRanged: true,
   };
 }
 
@@ -1350,6 +1387,15 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       // Draw tokens
       // -----------------------------------------------------------------------
 
+      const conditionChipTargets: {
+        cx: number;
+        cy: number;
+        tokenRadius: number;
+        flipAbove: boolean;
+        statsBlockHeight: number;
+        conditions: string[];
+      }[] = [];
+
       for (const [cid, [gx, gy]] of positions) {
         const creature = creatureByPlacementId.get(cid);
         const team = placementTeam[cid] ?? '';
@@ -1429,6 +1475,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         }
 
         const r = cellSize / 2 - 3;
+        const flipAbove = gy >= mapData.height - 2;
         ctx.globalAlpha = isDead ? 0.3 : isUnconscious ? 0.55 : 1.0;
 
         // Gold glow ring for the active creature
@@ -1538,6 +1585,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const t = damageDrainFraction(phase.t);
           hpCurrent = Math.round(turnStartCurrent + activeOverlay.healing * t);
         }
+        let statsBlockHeight = 0;
         if (hpBase && !isDead && !isUnconscious) {
           const ratio = Math.max(0, hpCurrent / hpMax);
           const barW = cellSize - 6;
@@ -1545,7 +1593,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const barH = 4;
           const statFs = Math.max(7, Math.floor(cellSize * 0.17));
           const statsBlockH = barH + statFs + 2;
-          const flipAbove = gy >= mapData.height - 2;
+          statsBlockHeight = statsBlockH;
           const barY = flipAbove
             ? cy - r - 3 - statsBlockH
             : cy + r + 3;
@@ -1572,7 +1620,7 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           const pipFs = Math.max(11, Math.floor(cellSize * 0.24));
           const lineGap = 3;
           const pipsBlockH = pipFs * 2 + lineGap;
-          const flipAbove = gy >= mapData.height - 2;
+          statsBlockHeight = pipsBlockH;
           const blockTop = flipAbove
             ? cy - r - 3 - pipsBlockH
             : cy + r + 3;
@@ -1602,11 +1650,43 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           ctx.restore();
         }
 
+        const canvasConditions = conditionsForCanvasChips(replayState?.conditions ?? [], {
+          isDead,
+        });
+        if (canvasConditions.length > 0) {
+          conditionChipTargets.push({
+            cx,
+            cy,
+            tokenRadius: r,
+            flipAbove,
+            statsBlockHeight,
+            conditions: canvasConditions,
+          });
+        }
+
         ctx.globalAlpha = 1.0;
       }
 
       // -----------------------------------------------------------------------
-      // Floating labels + crit/fumble burst (drawn after tokens, on top)
+      // Condition effect chips (above tokens, below floating roll labels)
+      // -----------------------------------------------------------------------
+
+      for (const target of conditionChipTargets) {
+        const layouts = layoutConditionChips(
+          target.cy,
+          target.tokenRadius,
+          target.conditions,
+          cellSize,
+          target.flipAbove,
+          target.statsBlockHeight,
+        );
+        for (const chip of layouts) {
+          drawConditionChip(ctx, target.cx, chip.centerY, chip.label, cellSize);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Floating labels + crit/fumble burst (drawn after chips, on top)
       // -----------------------------------------------------------------------
 
       const drawCombatOverlays = (elapsedSec: number, animPhase: AnimPhase) => {
@@ -1696,7 +1776,22 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
         };
 
         // Attack-roll label above caster (weapon attacks + opportunity attacks)
-        if (attackerPos && elapsedSec > 0 && ov.skillCheck) {
+        if (attackerPos && elapsedSec > 0 && castVisual?.featureName) {
+          const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
+          const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
+          const tokenR = cellSize / 2 - 3;
+          pushLabel(
+            actorId,
+            aCx,
+            aCy,
+            tokenR,
+            0,
+            castVisual.featureName,
+            '#fcd34d',
+            Math.max(9, cellSize * 0.2),
+            true,
+          );
+        } else if (attackerPos && elapsedSec > 0 && ov.skillCheck) {
           const aCx = GUTTER + attackerPos[0] * cellSize + cellSize / 2;
           const aCy = GUTTER + attackerPos[1] * cellSize + cellSize / 2;
           const tokenR = cellSize / 2 - 3;
@@ -1744,8 +1839,8 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           }
         }
 
-        // Saving throw labels — staggered like initiative rolls
-        if (isSpellCombat && spellKind === 'save' && saveEventsThisTurn.length > 0) {
+        // Saving throw labels — staggered like initiative rolls (spell + monster save)
+        if (spellKind === 'save' && saveEventsThisTurn.length > 0) {
           const saveLingerSec = saveSequenceMs / 1000;
           for (let i = 0; i < saveEventsThisTurn.length; i++) {
             const evt = saveEventsThisTurn[i];
@@ -1994,13 +2089,12 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
       overlay?: CombatOverlay,
       attackEventId?: number,
       onDone?: () => void,
+      castVisualOverride?: CastVisualContext | null,
     ) => {
-      const castVisual = buildCastVisualContext(
-        evt,
-        turnEvents,
-        LABEL_STAGGER_MS,
-        LABEL_LINGER_MS,
-      );
+      const castVisual =
+        castVisualOverride !== undefined
+          ? castVisualOverride
+          : buildCastVisualContext(evt, turnEvents, LABEL_STAGGER_MS, LABEL_LINGER_MS);
       attackOverlayStartMsRef.current = startMs;
       const overlayLingerMs =
         castVisual && castVisual.spellKind === 'save' && castVisual.saveEvents.length > 0
@@ -2217,6 +2311,15 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
 
       revealEvent(evt);
 
+      if (
+        evt.event_type === 'saving_throw' &&
+        index > 0 &&
+        isMonsterSaveFeatureEvent(turnEvents[index - 1])
+      ) {
+        processTurnFrom(index + 1);
+        return;
+      }
+
       if (needsDeathSaveAnimation(evt)) {
         const overlay = deathSaveOverlayFromEvent(evt);
         if (overlay) {
@@ -2228,6 +2331,22 @@ export default function CombatView({ encounter, initialRunId, onBack }: Props) {
           );
           return;
         }
+      }
+
+      if (needsMonsterSaveAnimation(evt)) {
+        const saveEvt = getMonsterSaveEventForFeature(turnEvents, index);
+        if (saveEvt) {
+          revealEvent(saveEvt);
+        }
+        runAttackPhase(
+          performance.now(),
+          evt,
+          overlayFromMonsterSaveFeature(evt, saveEvt),
+          evt.id,
+          () => processTurnFrom(index + (saveEvt ? 2 : 1)),
+          buildMonsterSaveVisualContext(evt, saveEvt, LABEL_STAGGER_MS, LABEL_LINGER_MS),
+        );
+        return;
       }
 
       if (needsAttackAnimation(evt)) {
