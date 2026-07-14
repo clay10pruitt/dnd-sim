@@ -3,16 +3,15 @@ type: backlog
 title: Catalog — combat magic items
 description: DMG 2024 combat-relevant magic items checklist
 tags: [backlog, rules-coverage, items, dmg2024]
-updated: 2026-07-12
+updated: 2026-07-14
 sources: [todo.md]
 ---
 
 # Catalog — combat magic items
 
 DMG 2024 items that change a fight (weapons, armor, potions, combat wondrous). Exploration-only loot → `OOS`.  
-Names only. Verify full DMG magic-item chapter against the physical book when seeding.
-
-**Blocked on:** `cap.magic_items` (and often `cap.computed_ac`, `cap.weapon_riders`, `cap.traits`).
+Names only. Verify full DMG magic-item chapter against the physical book when adding rows.  
+**Status** is the implementation signal; most rows are **Easy** once `cap.magic_items` ships — see **Feasibility** in [[rules-coverage]].
 
 ## Systems checklist
 
@@ -27,96 +26,96 @@ Names only. Verify full DMG magic-item chapter against the physical book when se
 
 ## Weapons (representative)
 
-| Name | Status | Needs | Notes |
-|------|--------|-------|-------|
-| +1 Weapon | Missing | `cap.magic_items` | Generic bonus |
-| +2 Weapon | Missing | `cap.magic_items` | |
-| +3 Weapon | Missing | `cap.magic_items` | |
-| Flame Tongue | Missing | `cap.magic_items`, `cap.weapon_riders` | |
-| Frost Brand | Missing | `cap.magic_items` | |
-| Giant Slayer | Missing | `cap.magic_items` | |
-| Holy Avenger | Missing | `cap.magic_items` | |
-| Javelin of Lightning | Missing | `cap.magic_items` | |
-| Dagger of Venom | Missing | `cap.magic_items` | |
-| Sun Blade | Missing | `cap.magic_items` | |
-| Vicious Weapon | Missing | `cap.magic_items` | |
-| Weapon of Warning | Missing | `cap.magic_items` | Initiative |
-| Nine Lives Stealer | Missing | `cap.magic_items` | |
-| Defender | Missing | `cap.magic_items` | |
-| Luck Blade | Missing | `cap.magic_items` | May Exception wishes |
+| Name | Status | Needs | Feasibility | Notes |
+|---|---|---|---|---|
+| +1 Weapon | Missing | `cap.magic_items` | Easy | Generic bonus |
+| +2 Weapon | Missing | `cap.magic_items` | Easy |  |
+| +3 Weapon | Missing | `cap.magic_items` | Easy |  |
+| Flame Tongue | Missing | `cap.magic_items`, `cap.weapon_riders` | Moderate |  |
+| Frost Brand | Missing | `cap.magic_items` | Easy |  |
+| Giant Slayer | Missing | `cap.magic_items` | Easy |  |
+| Holy Avenger | Missing | `cap.magic_items` | Easy |  |
+| Javelin of Lightning | Missing | `cap.magic_items` | Easy |  |
+| Dagger of Venom | Missing | `cap.magic_items` | Easy |  |
+| Sun Blade | Missing | `cap.magic_items` | Easy |  |
+| Vicious Weapon | Missing | `cap.magic_items` | Easy |  |
+| Weapon of Warning | Missing | `cap.magic_items` | Easy | Initiative |
+| Nine Lives Stealer | Missing | `cap.magic_items` | Easy |  |
+| Defender | Missing | `cap.magic_items` | Easy |  |
+| Luck Blade | Missing | `cap.magic_items` | Hard | May Exception wishes |
 
 ## Armor & shields
 
-| Name | Status | Needs | Notes |
-|------|--------|-------|-------|
-| +1 Armor | Missing | `cap.magic_items`, `cap.computed_ac` | |
-| +2 Armor | Missing | `cap.magic_items`, `cap.computed_ac` | |
-| +3 Armor | Missing | `cap.magic_items`, `cap.computed_ac` | |
-| +1 Shield | Missing | `cap.magic_items` | |
-| +2 Shield | Missing | `cap.magic_items` | |
-| +3 Shield | Missing | `cap.magic_items` | |
-| Armor of Resistance | Missing | `cap.magic_items`, `cap.damage_modifiers` | |
-| Arrow-Catching Shield | Missing | `cap.magic_items`, reaction | |
-| Shield of Missile Attraction | Missing | `cap.magic_items` | |
-| Animated Shield | Missing | `cap.magic_items` | |
-| Mithral Armor | Missing | `cap.magic_items` | Stealth/weight |
-| Adamantine Armor | Missing | `cap.magic_items` | Crit immunity |
+| Name | Status | Needs | Feasibility | Notes |
+|---|---|---|---|---|
+| +1 Armor | Missing | `cap.magic_items`, `cap.computed_ac` | Moderate |  |
+| +2 Armor | Missing | `cap.magic_items`, `cap.computed_ac` | Moderate |  |
+| +3 Armor | Missing | `cap.magic_items`, `cap.computed_ac` | Moderate |  |
+| +1 Shield | Missing | `cap.magic_items` | Easy |  |
+| +2 Shield | Missing | `cap.magic_items` | Easy |  |
+| +3 Shield | Missing | `cap.magic_items` | Easy |  |
+| Armor of Resistance | Missing | `cap.magic_items`, `cap.damage_modifiers` | Moderate |  |
+| Arrow-Catching Shield | Missing | `cap.magic_items`, reaction | Easy |  |
+| Shield of Missile Attraction | Missing | `cap.magic_items` | Easy |  |
+| Animated Shield | Missing | `cap.magic_items` | Easy |  |
+| Mithral Armor | Missing | `cap.magic_items` | Easy | Stealth/weight |
+| Adamantine Armor | Missing | `cap.magic_items` | Easy | Crit immunity |
 
 ## Potions & consumables (combat)
 
-| Name | Status | Needs | Notes |
-|------|--------|-------|-------|
-| Potion of Healing | Missing | `cap.magic_items` | |
-| Potion of Greater Healing | Missing | `cap.magic_items` | |
-| Potion of Superior Healing | Missing | `cap.magic_items` | |
-| Potion of Supreme Healing | Missing | `cap.magic_items` | |
-| Potion of Fire Breath | Missing | `cap.magic_items` | |
-| Potion of Giant Strength (any) | Missing | `cap.magic_items` | |
-| Potion of Heroism | Missing | `cap.magic_items` | |
-| Potion of Invisibility | Missing | `cap.magic_items` | |
-| Potion of Speed | Missing | `cap.magic_items`, `cap.economy_transformers` | |
-| Potion of Flying | Missing | `cap.magic_items` | |
-| Oil of Sharpness | Missing | `cap.magic_items` | |
-| Bead of Force | Missing | `cap.magic_items` | |
+| Name | Status | Needs | Feasibility | Notes |
+|---|---|---|---|---|
+| Potion of Healing | Missing | `cap.magic_items` | Easy |  |
+| Potion of Greater Healing | Missing | `cap.magic_items` | Easy |  |
+| Potion of Superior Healing | Missing | `cap.magic_items` | Easy |  |
+| Potion of Supreme Healing | Missing | `cap.magic_items` | Easy |  |
+| Potion of Fire Breath | Missing | `cap.magic_items` | Easy |  |
+| Potion of Giant Strength (any) | Missing | `cap.magic_items` | Easy |  |
+| Potion of Heroism | Missing | `cap.magic_items` | Easy |  |
+| Potion of Invisibility | Missing | `cap.magic_items` | Easy |  |
+| Potion of Speed | Missing | `cap.magic_items`, `cap.economy_transformers` | Moderate |  |
+| Potion of Flying | Missing | `cap.magic_items` | Easy |  |
+| Oil of Sharpness | Missing | `cap.magic_items` | Easy |  |
+| Bead of Force | Missing | `cap.magic_items` | Easy |  |
 
 ## Wondrous / rings / rods (combat)
 
-| Name | Status | Needs | Notes |
-|------|--------|-------|-------|
-| Cloak of Protection | Missing | `cap.magic_items` | |
-| Cloak of Displacement | Missing | `cap.magic_items` | |
-| Ring of Protection | Missing | `cap.magic_items` | |
-| Ring of Resistance | Missing | `cap.magic_items` | |
-| Ring of Free Action | Missing | `cap.magic_items` | |
-| Amulet of Health | Missing | `cap.magic_items` | |
-| Belt of Giant Strength | Missing | `cap.magic_items` | |
-| Boots of Speed | Missing | `cap.magic_items` | |
-| Bracers of Defense | Missing | `cap.magic_items` | |
-| Brooch of Shielding | Missing | `cap.magic_items` | Magic Missile resist |
-| Cape of the Mountebank | OOS | — | Exploration escape |
-| Dimensional Shackles | Missing | `cap.magic_items` | |
-| Dust of Disappearance | Missing | `cap.magic_items` | |
-| Figurine of Wondrous Power (combat summon) | Missing | `cap.summons`, `cap.magic_items` | |
-| Gauntlets of Ogre Power | Missing | `cap.magic_items` | |
-| Gloves of Missile Snaring | Missing | `cap.magic_items` | |
-| Hat of Disguise | OOS | — | |
-| Headband of Intellect | Missing | `cap.magic_items` | |
-| Helm of Telepathy | OOS | — | |
-| Ioun Stone (combat variants) | Missing | `cap.magic_items` | |
-| Necklace of Fireballs | Missing | `cap.magic_items` | |
-| Pearl of Power | Missing | `cap.magic_items` | Spell slot restore |
-| Periapt of Wound Closure | Missing | `cap.magic_items` | |
-| Ring of Spell Storing | Missing | `cap.magic_items`, spells | |
-| Ring of the Ram | Missing | `cap.magic_items` | |
-| Robe of the Archmagi | Missing | `cap.magic_items` | |
-| Rod of Absorption | Missing | `cap.magic_items`, `cap.reaction_spells` | |
-| Staff of Fire / Frost / Power / the Magi | Missing | `cap.magic_items` | Charge casting |
-| Wand of Fireballs | Missing | `cap.magic_items` | |
-| Wand of Lightning Bolts | Missing | `cap.magic_items` | |
-| Wand of Magic Missiles | Missing | `cap.magic_items` | |
-| Wand of the War Mage | Missing | `cap.magic_items` | |
-| Winged Boots | Missing | `cap.magic_items` | |
-| Wings of Flying | Missing | `cap.magic_items` | |
+| Name | Status | Needs | Feasibility | Notes |
+|---|---|---|---|---|
+| Cloak of Protection | Missing | `cap.magic_items` | Easy |  |
+| Cloak of Displacement | Missing | `cap.magic_items` | Easy |  |
+| Ring of Protection | Missing | `cap.magic_items` | Easy |  |
+| Ring of Resistance | Missing | `cap.magic_items` | Easy |  |
+| Ring of Free Action | Missing | `cap.magic_items` | Easy |  |
+| Amulet of Health | Missing | `cap.magic_items` | Easy |  |
+| Belt of Giant Strength | Missing | `cap.magic_items` | Easy |  |
+| Boots of Speed | Missing | `cap.magic_items` | Easy |  |
+| Bracers of Defense | Missing | `cap.magic_items` | Easy |  |
+| Brooch of Shielding | Missing | `cap.magic_items` | Easy | Magic Missile resist |
+| Cape of the Mountebank | OOS | — | — | Exploration escape |
+| Dimensional Shackles | Missing | `cap.magic_items` | Easy |  |
+| Dust of Disappearance | Missing | `cap.magic_items` | Easy |  |
+| Figurine of Wondrous Power (combat summon) | Missing | `cap.summons`, `cap.magic_items` | Moderate |  |
+| Gauntlets of Ogre Power | Missing | `cap.magic_items` | Easy |  |
+| Gloves of Missile Snaring | Missing | `cap.magic_items` | Easy |  |
+| Hat of Disguise | OOS | — | — |  |
+| Headband of Intellect | Missing | `cap.magic_items` | Easy |  |
+| Helm of Telepathy | OOS | — | — |  |
+| Ioun Stone (combat variants) | Missing | `cap.magic_items` | Easy |  |
+| Necklace of Fireballs | Missing | `cap.magic_items` | Easy |  |
+| Pearl of Power | Missing | `cap.magic_items` | Easy | Spell slot restore |
+| Periapt of Wound Closure | Missing | `cap.magic_items` | Easy |  |
+| Ring of Spell Storing | Missing | `cap.magic_items`, spells | Easy |  |
+| Ring of the Ram | Missing | `cap.magic_items` | Easy |  |
+| Robe of the Archmagi | Missing | `cap.magic_items` | Easy |  |
+| Rod of Absorption | Missing | `cap.magic_items`, `cap.reaction_spells` | Moderate |  |
+| Staff of Fire / Frost / Power / the Magi | Missing | `cap.magic_items` | Easy | Charge casting |
+| Wand of Fireballs | Missing | `cap.magic_items` | Easy |  |
+| Wand of Lightning Bolts | Missing | `cap.magic_items` | Easy |  |
+| Wand of Magic Missiles | Missing | `cap.magic_items` | Easy |  |
+| Wand of the War Mage | Missing | `cap.magic_items` | Easy |  |
+| Winged Boots | Missing | `cap.magic_items` | Easy |  |
+| Wings of Flying | Missing | `cap.magic_items` | Easy |  |
 
 ## Prototype seeding bar
 

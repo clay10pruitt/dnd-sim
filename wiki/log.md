@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Catalog Feasibility column + nomenclature sweep
+
+- **Sources:** user feedback on rules-first catalogs
+- **Updated:** all `catalog-*.md` (Feasibility column), `rules-coverage.md` (vocabulary), `todo-github-sync.mdc`, `scripts/add_catalog_feasibility.py`
+- **Notes:** Flat Status-driven tables; “in seed” in Notes only. Easy = blocked on planned `cap.*`; Hard = open-ended rules (e.g. Phantasmal Force, Disguise Self).
+
 ## [2026-07-14] ingest | Rules-first roadmap framing
 
 - **Sources:** `todo.md`, `.cursor/rules/todo-github-sync.mdc`

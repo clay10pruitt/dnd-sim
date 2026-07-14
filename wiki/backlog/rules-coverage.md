@@ -27,7 +27,7 @@ Full **combat-relevant** inventory for finishing the 5e 2024 ruleset in this sim
 
 | Page | Role |
 |------|------|
-| [[engine-capabilities]] | Systems to build; feasibility notes live here |
+| [[engine-capabilities]] | Systems to build; cap-level feasibility summary |
 | [[catalog-classes]] | 12 classes × 4 subclasses + chassis features |
 | [[catalog-spells]] | Combat spells by level (flat; Status is the signal) |
 | [[catalog-features-feats]] | Weapon masteries, fighting styles, combat feats, shared features |
@@ -51,6 +51,21 @@ Use the same tokens everywhere:
 
 Catalogs are **flat by domain/level** — no “Seeded” vs “Not seeded” sections. Optional “in seed” in Notes for smoke-test coverage only.
 
+## Feasibility vocabulary
+
+Rank how hard a row is to implement **with the current architecture**, not how much PHB text exists.
+
+| Feasibility | Meaning |
+|-------------|---------|
+| **Easy** | Blocked only on one or more **planned** `cap.*` rows with a clear hook; mostly data + wiring once the cap ships. Finishing a `Partial` row with a known gap is usually Easy. |
+| **Moderate** | Multiple caps, terrain/zone edge cases, nested timing, or bespoke rules that still fit the batch combat model. |
+| **Hard** | Open-ended or highly flexible rules (illusions, disguise, player-defined outcomes, broad wish-like effects) — may need a design spike or `Exception`. |
+| **—** | `Done`, `OOS`, or `Exception` — no implementation ranking needed. |
+
+**Heuristic:** if `Needs` is only **narrow** planned capabilities (`cap.special_effects`, `cap.reaction_spells`, `cap.magic_items`, …), default **Easy**. Broad kits (`cap.subclass_kits`, `cap.metamagic`, `cap.summons`, `cap.economy_transformers`, …) default **Moderate**. Open-ended effects (e.g. Disguise Self, Phantasmal Force) default **Hard** even when a cap exists.
+
+Catalog tables use columns: **Name | Status | Needs | Feasibility | Notes** (monsters pattern table: **Pattern | Capability | Feasibility | Exemplar | Status**).
+
 ## How to update when implementing
 
 1. Flip the **capability** row in [[engine-capabilities]] when the system ships.
@@ -64,10 +79,10 @@ Phase 5 **systems** exit when every row in [[engine-capabilities]] is `Done` or 
 
 Content exit (still prototype) when:
 
-- Every PHB **class** has ≥1 seeded combat-capable build (subclass depth may lag).
+- Every PHB **class** has ≥1 combat-capable build in seed (subclass depth may lag).
 - Combat-relevant **PHB spells** are `Done`, `Exception`, or `OOS` — no silent stubs.
 - **MM:** pattern coverage proven on exemplars (see [[catalog-monsters]]); remaining name rows may stay `Missing` as explicit content backlog.
-- **DMG items:** item systems work; representative set seeded; rest stay checklist rows.
+- **DMG items:** item systems work; representative set in seed; rest stay checklist rows.
 
 ## Related
 
