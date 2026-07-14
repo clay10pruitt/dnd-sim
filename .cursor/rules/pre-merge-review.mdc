@@ -5,6 +5,10 @@ alwaysApply: true
 
 # Pre-merge review gate
 
+**Whenever the user asks to merge** a PR (merge, ship, land, etc.), agents **must** run both reviews below **in that session before** calling `gh pr merge` or equivalent. **Never skip reviews** because CI is green, babysit reported merge-ready, or the user already said merge once.
+
+If reviews find **any** issue, **back out of the merge** — do not merge, do not partially merge, report all findings and stop (unless the user explicitly waives named findings that are already tracked in `todo.md` + GitHub).
+
 Before **merging** a PR (not required when only *opening* a PR), agents must run both reviews below and report findings to the user.
 
 ## 1. Bugbot
@@ -23,6 +27,15 @@ Prompt it to check against:
 - Accidental coupling breaks (engine ↔ CombatView replay contract)
 
 Ask for a short severity-ordered list of issues (or “no glaring faults”).
+
+## Merge workflow (user asked to merge)
+
+1. Confirm CI is green on the PR (or report if not).
+2. Run **Bugbot** + **architecture review** (both required; same session).
+3. Apply the **merge decision** table — if any issue, **stop**; file todo + GitHub issues for unfixed findings.
+4. Only if clean (or waived + tracked + user re-confirms): run `gh pr merge`.
+
+Babysit / cloud agents do **not** satisfy this gate and must not merge on their own.
 
 ## Merge decision
 
@@ -52,4 +65,4 @@ See `.cursor/rules/todo-github-sync.mdc` for PR `Closes #N` linking when fixes l
 | Opening / pushing a PR for CI | No |
 | Before merge (or when user asks to merge) | **Yes — both reviews** |
 
-If the user says merge/ship/land the PR and reviews have not run this session, run them first, summarize all findings, then follow the merge decision table above.
+If the user says merge/ship/land the PR, run reviews first every time — even if they were run in a prior chat. Summarize all findings, then follow the merge decision table. **Do not merge** until the table allows it.
