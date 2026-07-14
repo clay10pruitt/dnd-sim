@@ -48,7 +48,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Mage Hand | OOS | — | Impossible | Object interaction |
 | Mending | OOS | — | Impossible | Non-combat |
 | Message | OOS | — | Impossible | Social / exploration |
-| Minor Illusion | OOS | — | Impossible | Player-defined sensory illusion |
+| Minor Illusion | Missing | `cap.summons`, `cap.spell_options` | Moderate | Illusion decoy token; distract until revealed (small/static options) |
 | Prestidigitation | OOS | — | Impossible | Open-ended utility |
 | Resistance | OOS | — | Impossible | Ability checks (non-save combat use rare) |
 | Spare the Dying | Missing | — | Easy | Stabilize; combat-adjacent |
@@ -65,7 +65,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Bane | Done | — | — | In seed |
 | Bless | Done | — | — | In seed |
 | Burning Hands | Done | — | — | In seed |
-| Charm Person | OOS | — | Impossible | Social; not combat Dominate |
+| Charm Person | Missing | `cap.dominate` | Easy | Combat utility; charmed cannot attack charmer (engine already blocks) |
 | Chromatic Orb | Done | — | — | In seed |
 | Color Spray | Missing | — | Moderate | Blinded / incapacitated burst |
 | Command | Missing | — | Moderate | Forced one-word action |
@@ -73,7 +73,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Comprehend Languages | OOS | — | Impossible | Exploration |
 | Cure Wounds | Done | — | — | In seed |
 | Detect Magic | OOS | — | Impossible | Exploration |
-| Disguise Self | OOS | — | Impossible | Player-defined appearance; no social/stealth model |
+| Disguise Self | Missing | `cap.dynamic_hostility` | Hard | Unrecognized until Study or they attack you; dynamic hostility |
 | Divine Favor | Missing | `cap.weapon_riders` | Easy |  |
 | Divine Smite | Missing | `cap.weapon_riders` | Easy | 2024 spell form |
 | Dissonant Whispers | Missing | `cap.special_effects` | Easy | Forced move |
@@ -106,7 +106,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Searing Smite | Missing | `cap.weapon_riders` | Easy |  |
 | Shield | Partial | `cap.reaction_spells` | Easy | Reaction path works; passive `ac_bonus` unused; in seed |
 | Shield of Faith | Missing | — | Moderate | AC bonus |
-| Silent Image | OOS | — | Impossible | Player-defined illusion |
+| Silent Image | Missing | `cap.summons`, `cap.spell_options` | Moderate | Illusion decoy; larger/mobile-ish options than Minor |
 | Sleep | Stub | `cap.special_effects` | Easy | `sleep_hp_pool`; in seed |
 | Speak with Animals | OOS | — | Impossible | Social |
 | Thunderous Smite | Missing | `cap.weapon_riders` | Easy |  |
@@ -121,7 +121,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 |---|---|---|---|---|
 | Acid Arrow | Done | — | — | In seed |
 | Aid | Missing | — | Moderate | HP bump |
-| Alter Self | OOS | — | Impossible | Appearance / form flexibility |
+| Alter Self | Missing | `cap.spell_options`, `cap.dynamic_hostility` | Moderate | Fixed options: swim speed, natural weapons, appearance≈disguise |
 | Animal Messenger | OOS | — | Impossible | Exploration |
 | Arcane Lock | OOS | — | Impossible | Exploration |
 | Augury | OOS | — | Impossible | Divination |
@@ -151,7 +151,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Misty Step | Stub | `cap.special_effects` | Easy | `teleport`; in seed |
 | Moonbeam | Missing | — | Moderate |  |
 | Pass without Trace | OOS | — | Impossible | Stealth exploration |
-| Phantasmal Force | OOS | — | Impossible | Subjective player-defined illusion |
+| Phantasmal Force | Missing | `cap.special_effects` | Moderate | Bounded Exception: ongoing damage + Study action to end (not full PHB subjectivity) |
 | Ray of Enfeeblement | Partial | `cap.stored_debuffs` | Easy | In seed |
 | Scorching Ray | Stub | `cap.special_effects` | Easy | `multi_ray`; in seed |
 | See Invisibility | Missing | — | Easy | Counters Invisible |
@@ -187,7 +187,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Lightning Arrow | Missing | `cap.weapon_riders` | Easy |  |
 | Lightning Bolt | Done | — | — | In seed |
 | Magic Circle | Missing | — | Moderate |  |
-| Major Image | OOS | — | Impossible | Player-defined illusion |
+| Major Image | Missing | `cap.summons`, `cap.spell_options` | Moderate | Illusion decoy; longer-lived / more reveal actions than Silent |
 | Mass Healing Word | Missing | — | Moderate |  |
 | Protection from Energy | Missing | `cap.damage_modifiers` | Easy |  |
 | Remove Curse | Missing | `cap.conditions_full` | Easy |  |
@@ -210,7 +210,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Greater Invisibility | Partial | `cap.stored_debuffs` | Easy | Stored Invisible; in seed |
 | Guardian of Faith | Missing | `cap.summons` | Moderate | Allied guardian creature on grid |
 | Ice Storm | Done | — | — | In seed |
-| Polymorph | Missing | `cap.transforms` | Moderate |  |
+| Polymorph | Missing | `cap.transforms`, `cap.spell_options` | Moderate | Predefined form subset via spell options |
 | Stoneskin | Missing | `cap.damage_modifiers` | Easy |  |
 | Wall of Fire | Done | — | — | Zone; in seed |
 
@@ -268,8 +268,8 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Reverse Gravity | Missing | — | Moderate |  |
 | Simulacrum | Exception | `cap.summons` | Impossible | Open-ended duplicate; too large for AI sim |
 | Time Stop | Missing | `cap.economy_transformers` | Hard | Extra turns approximation possible; may Exception |
-| True Polymorph | Exception | `cap.transforms` | Impossible | Open-ended permanent form change |
-| Wish | Exception | — | Impossible | Too open-ended for AI sim |
+| True Polymorph | Missing | `cap.transforms`, `cap.spell_options` | Hard | Predefined form subset; combat-duration Exception vs permanent open-ended |
+| Wish | Exception | `cap.spell_options` | Hard | Replicate ≤8th-level spell path implementable; open-ended Wish stays Exception |
 
 ## Verification note
 

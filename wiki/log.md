@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Spell feas redesign + sync-on-merge issues
+
+- **Sources:** user design notes (Charm, disguise, illusions, Alter Self, Phantasmal Force, Polymorph, Wish); sync-on-merge process feedback
+- **Updated:** `todo-github-sync.mdc`, `post-merge-sync.mdc`, `dnd-sim.mdc`, `catalog-spells.md`, `engine-capabilities.md` (`cap.spell_options`, `cap.dynamic_hostility`, `cap.ai_personality`), `rules-coverage.md`, `todo.md` 5.8/5.11, issues #84/#87, `open-priorities.md`
+- **Notes:** New GH roadmap leaves only after PR merge. Docs only — no engine. Personality folded into 5.11 (Tactical AI).
+
 ## [2026-07-14] ingest | Post-prototype P6 map environmental factors
 
 - **Sources:** `todo.md` P6 (#131), user request for general map environment (not “add Light”)

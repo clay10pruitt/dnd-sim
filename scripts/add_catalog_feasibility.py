@@ -28,25 +28,12 @@ HARD_NAMES = {
 }
 
 IMPOSSIBLE_NAMES = {
-    "Phantasmal Force",
-    "Wish",
-    "Disguise Self",
-    "Major Image",
-    "Minor Illusion",
-    "Silent Image",
-    "Programmed Illusion",
-    "Mirage Arcane",
-    "Simulacrum",
-    "Shapechange",
-    "True Polymorph",
-    "Illusionist",
-    "Luck Blade",
-    "Alter Self",
     "Friends",
     "Prestidigitation",
     "Suggestion",
     "Detect Thoughts",
-    "Charm Person",
+    "Simulacrum",
+    "Luck Blade",
 }
 
 HARD_NOTES = ("design spike", "may exception", "approximation")

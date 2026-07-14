@@ -98,7 +98,7 @@ Names only. Verify full DMG magic-item chapter against the physical book when ad
 | Figurine of Wondrous Power (combat summon) | Missing | `cap.summons`, `cap.magic_items` | Moderate |  |
 | Gauntlets of Ogre Power | Missing | `cap.magic_items` | Easy |  |
 | Gloves of Missile Snaring | Missing | `cap.magic_items` | Easy |  |
-| Hat of Disguise | OOS | — | Impossible | Same as Disguise Self |
+| Hat of Disguise | Missing | `cap.magic_items`, `cap.dynamic_hostility` | Hard | Same bounded path as Disguise Self |
 | Headband of Intellect | Missing | `cap.magic_items` | Easy |  |
 | Helm of Telepathy | OOS | — | — |  |
 | Ioun Stone (combat variants) | Missing | `cap.magic_items` | Easy |  |

@@ -32,7 +32,7 @@ sources: [todo.md]
 
 ### Phase 5 (systems spine)
 
-See `todo.md` Phase 5 and [[engine-capabilities]]. Order: special effects → conditions → traits → monster actions/reactions → legendary/lair → reaction spells → economy transformers → summons/transforms → weapon mastery → styles/feats → subclass kits → magic items → catalog seeding (**5.13**).
+See `todo.md` Phase 5 and [[engine-capabilities]]. Order: special effects → conditions → traits → monster actions/reactions → legendary/lair → reaction spells → economy transformers → summons/transforms/options → weapon mastery → styles/feats → subclass kits + **PC Personality** → magic items → catalog seeding (**5.13**).
 
 Coverage bar: capability matrix `Done`/`Exception`; every PHB class seeded; no silent spell stubs; MM pattern exemplars; representative DMG items.
 

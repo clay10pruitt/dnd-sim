@@ -44,8 +44,10 @@ Status: `Missing` | `Partial` | `Done` | `Exception`
 |----|------------|--------|--------|-------|
 | `cap.reaction_spells` | General reaction/interrupt spell framework | Partial | Counterspell, Absorb Elements, Rebuke, Fire Shield | Shield is special-cased; generalize interrupt points in attack/cast pipeline — **feasible** |
 | `cap.economy_transformers` | Extra actions, Mirror Image, Blink, Enlarge/Reduce, … | Missing | Haste, Blink, … | Haste needs extra limited action; Mirror Image needs attack absorption layer |
-| `cap.summons` | Summoned allied creatures on grid | Missing | Spiritual Weapon, Guardian of Faith, Conjure *, Animate Dead, combat familiars, Summon * | Spawn allied `CreatureState` (caster team, initiative, AI, cleanup on dismiss/0 HP). Spiritual Weapon is **Partial** until a board token exists — cast/BA path alone is not Done |
-| `cap.transforms` | Polymorph / Wild Shape combat forms | Missing | Druid, Polymorph | Swap stats/actions; revert on drop; concentration where required |
+| `cap.summons` | Summoned allied creatures on grid | Missing | Spiritual Weapon, Guardian of Faith, Conjure *, Animate Dead, combat familiars, Summon *, illusion decoys | Spawn allied `CreatureState` (caster team, initiative, AI, cleanup on dismiss/0 HP). Spiritual Weapon is **Partial** until a board token exists — cast/BA path alone is not Done. Illusion decoys (Minor/Silent/Major Image) share summon-like tokens until revealed |
+| `cap.transforms` | Polymorph / Wild Shape combat forms | Missing | Druid, Polymorph, True Polymorph | Swap stats/actions from **predefined option subset**; revert on drop; concentration where required |
+| `cap.spell_options` | Cast-time choice from a predefined option list | Missing | Alter Self, Polymorph, illusions, Wish replicate | Data-driven options (forms, decoy kinds, replicate-spell); AI picks from list — not open-ended player text |
+| `cap.dynamic_hostility` | Recognition / treat-as-enemy separate from static `team` | Missing | Disguise Self, Alter Self appearance | Unrecognized until Study or attacked; hostility can change mid-fight |
 | `cap.weapon_riders` | Hex, Hunter’s Mark, smites, cantrip blades, Divine Favor | Partial | spells | Hunter’s Mark partial; smites/Hex/blade cantrips Missing |
 | `cap.zones_barriers` | Walls that block movement / LOS | Partial | Wall of Ice, Blade Barrier polish | `wall_barrier` stub; zones tick Done |
 
@@ -67,6 +69,7 @@ Status: `Missing` | `Partial` | `Done` | `Exception`
 |----|------------|--------|--------|-------|
 | `cap.ai_tradeoffs` | Self/ally AoE EV, Disengage skip, tank for concentration | Missing | tactics | Phase 4.6 |
 | `cap.ai_resources` | Creature Strategies / resource knobs | Missing | high-CR | Phase 5 content after 4.6 |
+| `cap.ai_personality` | PC Personality biases Tactical AI (Defensive / Offensive / Reckless, …) | Missing | PC authoring, Tactical AI | Phase **5.11** — select on PC create/edit; prototype: difficulty 2 only |
 | `cap.bardic_consume` | Bardic Inspiration die consumption on rolls | Missing | Bard | Phase 4.5 |
 | `cap.events_contract` | Combat event logging / replay honesty | Partial | frontend | Phase 4.1 |
 | `cap.pathfinding` | Clogged halls, squeeze/wait, diagonal policy | Partial | maps | Phase 4.3 |
@@ -79,10 +82,12 @@ Status: `Missing` | `Partial` | `Done` | `Exception`
 |---------|---------|
 | Counterspell / interrupt timing | Possible — need cast/attack interrupt hooks + reaction economy |
 | Legendary + lair loops | Possible — extend `CombatRunner` round structure |
-| Summons / Wild Shape | Possible but large — new combatants + form swap; plan AI ownership |
+| Summons / Wild Shape / illusion decoys | Possible but large — combatants + form/option swap; plan AI ownership |
+| Spell options + dynamic hostility | Possible — predefined lists + recognition state; not open-ended text |
+| Wish (replicate path only) | Partial — replicate ≤8th OK; open-ended Wish stays Exception |
 | Full MM 500+ seed | Content scale, not engine-impossible; prototype bar = patterns + exemplars |
 | Computed AC from armor tables | Optional; flat AC + item modifiers may be enough (document Exception) |
-| Pure social spells / exploration items | `OOS` — do not implement |
+| Pure social / exploration with no combat redesign | `OOS` — or reclassify when a bounded combat path exists |
 
 ## Related
 

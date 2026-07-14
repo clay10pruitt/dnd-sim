@@ -161,10 +161,10 @@ Phases 1–4 capabilities are prerequisites where linked — do not re-implement
 | **5.5** | **Legendary + lair** action loop | `cap.legendary`, `cap.lair`, `cap.recharge` | monsters |
 | **5.6** | **Reaction-spell / interrupt** framework | `cap.reaction_spells` | spells |
 | **5.7** | Action-economy transformers | `cap.economy_transformers` | spells |
-| **5.8** | **Summons / combat transforms** | `cap.summons`, `cap.transforms` | spells, classes (Druid) — Spiritual Weapon, Guardian of Faith, conjure/summon family |
+| **5.8** | **Summons / combat transforms** | `cap.summons`, `cap.transforms`, `cap.spell_options` | spells, classes (Druid) — Spiritual Weapon, Guardian, conjure family; illusion decoys; Polymorph option subsets |
 | **5.9** | **Weapon Mastery** | `cap.weapon_mastery` | features-feats |
 | **5.10** | Fighting Styles + combat **feats** | `cap.fighting_styles`, `cap.feats` | features-feats |
-| **5.11** | Remaining class/subclass **feature systems** | `cap.metamagic`, `cap.subclass_kits`, `cap.bardic_consume` | classes |
+| **5.11** | Remaining class/subclass **feature systems** + PC Personality | `cap.metamagic`, `cap.subclass_kits`, `cap.bardic_consume`, `cap.ai_personality` | classes |
 | **5.12** | Combat **magic items** | `cap.magic_items`, `cap.computed_ac` | items |
 | **5.13** | Content seeding pass | — | all catalogs until coverage bar |
 
@@ -179,10 +179,11 @@ Checklist:
 - [ ] **5.6** (#82) General reaction-spell / interrupt framework (beyond Shield)
 - [ ] **5.7** (#83) Haste / Blink / Mirror Image / Enlarge-Reduce class of effects
 - [ ] **5.8** (#84) Summoned allied creatures on grid + combat transforms  
-  Spawn allied `CreatureState` (caster team, initiative, AI, cleanup on dismiss/0 HP). Includes Spiritual Weapon, Guardian of Faith, Conjure/Summon/Animate Dead family, combat familiars. Polymorph / Wild Shape combat forms via `cap.transforms`.
+  Spawn allied `CreatureState` (caster team, initiative, AI, cleanup on dismiss/0 HP). Includes Spiritual Weapon, Guardian of Faith, Conjure/Summon/Animate Dead family, combat familiars. Illusion decoys (Minor/Silent/Major Image) may share summon-like tokens until revealed. Polymorph / Wild Shape / True Polymorph via `cap.transforms` + predefined `cap.spell_options` form subsets.
 - [ ] **5.9** (#85) Weapon Mastery (eight properties)
 - [ ] **5.10** (#86) Fighting Styles + combat-relevant feats
-- [ ] **5.11** (#87) Metamagic, auras, maneuvers, remaining subclass kits; seed Druid PC
+- [ ] **5.11** (#87) Metamagic, auras, maneuvers, remaining subclass kits; seed Druid PC; **PC Personality**  
+  On PC create/edit: select Personality (e.g. Defensive / Offensive / Reckless) that biases Tactical AI positioning and targeting (`cap.ai_personality`). Prototype: difficulty 2 only — no new AI tier.
 - [ ] **5.12** (#88) Magic-item pipeline + representative DMG combat items
 - [ ] **5.13** (#89) Work catalog checklists until [prototype coverage bar](#prototype-coverage-bar-phase-5-exit)
 

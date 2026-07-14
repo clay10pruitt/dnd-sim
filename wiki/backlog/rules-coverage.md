@@ -60,12 +60,11 @@ Rank how hard a row is to implement **with the current architecture**, not how m
 | **Easy** | Blocked only on one or more **planned** `cap.*` rows with a clear hook; mostly data + wiring once the cap ships. Finishing a `Partial` row with a known gap is usually Easy. |
 | **Moderate** | Multiple caps, terrain/zone edge cases, nested timing, or bespoke rules that still fit the batch combat model. |
 | **Hard** | Needs a design spike, but a bounded combat-honest approximation is plausible (e.g. Time Stop as extra turns). |
-| **Impossible** | No faithful path in this AI-vs-AI batch combat sim — open-ended player creativity, narrative disguise/illusion, exploration-only social resolution, or unbounded Wish-like effects. Still keep the row; pair with `OOS` or `Exception` as appropriate. |
-| **—** | `Done` only — already shipped. |
+| **Impossible** | No faithful path **and** no agreed bounded combat redesign. Prefer documenting a redesign (Hard/Moderate + Exception notes) over leaving forever-Impossible when a sim-honest approximation exists. |
 
-**Heuristic:** narrow planned `cap.*` → **Easy**. Broad kits (`cap.subclass_kits`, `cap.summons`, …) → **Moderate**. Designable-but-hairy → **Hard**. “Whatever the caster describes” (Disguise Self, Phantasmal Force, Wish) → **Impossible**.
+**Heuristic:** narrow planned `cap.*` → **Easy**. Broad kits (`cap.subclass_kits`, `cap.summons`, …) → **Moderate**. Designable-but-hairy → **Hard**. Open-ended “whatever the caster describes” with **no** option-list redesign → **Impossible**. Bounded redesigns (disguise via hostility, illusion decoys, Polymorph subsets, Wish replicate) → **Hard/Moderate**, not Impossible.
 
-**Status vs Feasibility:** `OOS` means product scope (not a combat goal). `Impossible` means architecture cannot implement it honestly. A row can be both (`OOS` + `Impossible`). Lighting utilities (Light, Dancing Lights) stay `OOS` for the prototype but are **Hard** + `cap.map_environment` — post-prototype **P6** can reclassify them when map layers ship.
+**Status vs Feasibility:** `OOS` means product scope (not a combat goal for the prototype). `Impossible` means architecture cannot implement it honestly **yet** — reclassify when a `cap.*` path lands. Lighting utilities (Light, Dancing Lights) stay `OOS` for the prototype but are **Hard** + `cap.map_environment` — post-prototype **P6**. Charm / disguise / illusions above are combat-in-scope once their caps ship.
 
 Catalog tables use columns: **Name | Status | Needs | Feasibility | Notes** (monsters pattern table: **Pattern | Capability | Feasibility | Exemplar | Status**).
 
