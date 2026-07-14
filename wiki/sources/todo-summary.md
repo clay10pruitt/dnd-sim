@@ -3,7 +3,7 @@ type: source
 title: todo.md summary
 description: Prototype full combat locally; rules-coverage hub for catalogs
 tags: [source, backlog, todo]
-updated: 2026-07-13
+updated: 2026-07-14
 sources: [todo.md]
 ---
 
@@ -13,7 +13,7 @@ sources: [todo.md]
 
 ## Role
 
-Ordered roadmap. **Prototype** = complete 5e 2024 **combat** + local UX. **Post-prototype** = containerization and hosting.
+Ordered roadmap. **Prototype** = complete 5e 2024 **combat** + local UX (rules-first — seed is verification harness). **Post-prototype** = containerization and hosting.
 
 **Heavy inventory** (classes, spells, MM, items, engine capabilities) lives under [[backlog/rules-coverage]] — not duplicated wholesale into `todo.md`.
 

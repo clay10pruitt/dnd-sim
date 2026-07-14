@@ -3,7 +3,7 @@ type: synthesis
 title: Project synthesis
 description: Cross-cutting current state (Jul 2026)
 tags: [synthesis, status]
-updated: 2026-07-13
+updated: 2026-07-14
 sources: [todo.md, codebase]
 ---
 
@@ -39,7 +39,7 @@ Key invariant: **placement IDs** everywhere in combat (`EncounterCreature.id`). 
 | Conditions registry | Step 1–2 done; Slow cap + repeat saves open |
 | Damage resist/immunity | All HP damage paths (`_deal_damage`, OA, bonus, weapons) — Phase 1.1 done; verify via **Damage Modifiers Lab** seed encounter |
 | Monster `save_dc` actions | `MonsterSaveAction` + `resolve_monster_save`; AI in `monster_actions.py` — Phase 1.2 done |
-| Legendary / Pack Tactics / Rebuke | Seeded, non-mechanical — Phase 2–3 |
+| Legendary / Pack Tactics / reaction spells | Data exists; engine hooks open — Phase 2–3 |
 
 ## Frontend
 

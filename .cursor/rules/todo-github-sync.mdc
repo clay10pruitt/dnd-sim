@@ -37,3 +37,19 @@ alwaysApply: true
 - Maintain a second priority list that contradicts `todo.md`.
 - Create one GitHub issue per spell, monster, or subclass by default (catalogs track those).
 - Start post-prototype (`P1`–`P5`) while prototype Phases 1–7 are incomplete.
+
+## Rules-first roadmap wording
+
+Work is scoped to **5e 2024 combat rules and engine capabilities**, not “fix this seeded creature/spell.”
+
+| Write this | Not this |
+|------------|----------|
+| Generic capability (`cap.monster_reactions`, `cap.summons`, `multi_ray`) | “Fix Goblin Boss”, “Fix Cultist” |
+| **Verified by:** seed exemplar (optional) | Exemplar in the issue title as the scope |
+| Phase exit = capability honest | Phase exit = “Tier N looks right” only |
+
+**New todos / issues:** rules-first title; `cap.*` in body; exemplars under “Verified by” only.
+
+**Catalogs** ([`wiki/backlog/catalog-*.md`](wiki/backlog/)): flat tables by domain/level — **no “Seeded” vs “Not seeded” sections**. **Status** (`Missing` / `Stub` / `Partial` / `Done` / `Exception` / `OOS`) is the implementation signal. Optional “in seed” in Notes for smoke tests only.
+
+**Summon-like board entities** (Spiritual Weapon, Guardian of Faith, Conjure *, Animate Dead, combat familiars, Summon *) are not `Done` until `cap.summons` spawns allied `CreatureState` on the grid (team, initiative, AI, cleanup) — or a documented `Exception`.

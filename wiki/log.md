@@ -6,6 +6,12 @@ Append-only timeline of ingests, queries, and lint passes.
 grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
+## [2026-07-14] ingest | Rules-first roadmap framing
+
+- **Sources:** `todo.md`, `.cursor/rules/todo-github-sync.mdc`
+- **Updated:** `catalog-spells.md` (flat by level; Spiritual Weapon → Partial + `cap.summons`), `rules-coverage.md`, `engine-capabilities.md`, `open-priorities.md`, `todo-summary.md`, `synthesis.md`, GitHub leaves #58 #63–#68 #84
+- **Notes:** Drop Seeded/Not-seeded catalog sections; summon-like spells not Done until allied `CreatureState` on grid. Docs/issues only — no `cap.summons` engine work.
+
 
 ## [2026-07-13] ingest | Phase 1.5–1.7 post-#125 fixes landed
 

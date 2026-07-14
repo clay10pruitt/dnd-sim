@@ -3,7 +3,7 @@ type: backlog
 title: Rules coverage hub
 description: PHB 2024 / DMG 2024 / MM 2025 combat inventory index
 tags: [backlog, rules-coverage, phb2024, dmg2024, mm2025]
-updated: 2026-07-12
+updated: 2026-07-14
 sources: [todo.md]
 ---
 
@@ -29,7 +29,7 @@ Full **combat-relevant** inventory for finishing the 5e 2024 ruleset in this sim
 |------|------|
 | [[engine-capabilities]] | Systems to build; feasibility notes live here |
 | [[catalog-classes]] | 12 classes × 4 subclasses + chassis features |
-| [[catalog-spells]] | Combat spells by level |
+| [[catalog-spells]] | Combat spells by level (flat; Status is the signal) |
 | [[catalog-features-feats]] | Weapon masteries, fighting styles, combat feats, shared features |
 | [[catalog-conditions]] | Conditions + exhaustion |
 | [[catalog-monsters]] | MM 2025 checklist + pattern coverage |
@@ -42,12 +42,14 @@ Use the same tokens everywhere:
 
 | Status | Meaning |
 |--------|---------|
-| `Done` | Seeded and engine-honest for combat |
-| `Partial` | Seeded or half-wired; still lies or incomplete |
-| `Stub` | Seeded metadata / special-effect type with no (or xfail) engine path |
-| `Missing` | Not seeded; blocked on listed capability IDs or just not started |
+| `Done` | Engine-honest for combat (may be in seed for smoke tests) |
+| `Partial` | Half-wired or missing a listed capability; still lies or incomplete |
+| `Stub` | Metadata / special-effect type with no (or xfail) engine path |
+| `Missing` | Not implemented; blocked on listed capability IDs |
 | `Exception` | Explicit documented simplification / skip |
 | `OOS` | Out of scope (non-combat) |
+
+Catalogs are **flat by domain/level** — no “Seeded” vs “Not seeded” sections. Optional “in seed” in Notes for smoke-test coverage only.
 
 ## How to update when implementing
 

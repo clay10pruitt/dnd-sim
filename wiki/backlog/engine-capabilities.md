@@ -3,7 +3,7 @@ type: backlog
 title: Engine capabilities
 description: Systems required for full 2024 combat coverage; feasibility notes
 tags: [backlog, rules-coverage, engine]
-updated: 2026-07-13
+updated: 2026-07-14
 sources: [todo.md]
 ---
 
@@ -44,7 +44,7 @@ Status: `Missing` | `Partial` | `Done` | `Exception`
 |----|------------|--------|--------|-------|
 | `cap.reaction_spells` | General reaction/interrupt spell framework | Partial | Counterspell, Absorb Elements, Rebuke, Fire Shield | Shield is special-cased; generalize interrupt points in attack/cast pipeline — **feasible** |
 | `cap.economy_transformers` | Extra actions, Mirror Image, Blink, Enlarge/Reduce, … | Missing | Haste, Blink, … | Haste needs extra limited action; Mirror Image needs attack absorption layer |
-| `cap.summons` | Summoned creature combatants on grid | Missing | Conjure *, Animate Dead, familiar combat | Spawn CreatureState, initiative, AI, cleanup on dismiss/0 HP |
+| `cap.summons` | Summoned allied creatures on grid | Missing | Spiritual Weapon, Guardian of Faith, Conjure *, Animate Dead, combat familiars, Summon * | Spawn allied `CreatureState` (caster team, initiative, AI, cleanup on dismiss/0 HP). Spiritual Weapon is **Partial** until a board token exists — cast/BA path alone is not Done |
 | `cap.transforms` | Polymorph / Wild Shape combat forms | Missing | Druid, Polymorph | Swap stats/actions; revert on drop; concentration where required |
 | `cap.weapon_riders` | Hex, Hunter’s Mark, smites, cantrip blades, Divine Favor | Partial | spells | Hunter’s Mark partial; smites/Hex/blade cantrips Missing |
 | `cap.zones_barriers` | Walls that block movement / LOS | Partial | Wall of Ice, Blade Barrier polish | `wall_barrier` stub; zones tick Done |

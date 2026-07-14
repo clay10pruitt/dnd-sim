@@ -3,7 +3,7 @@ type: backlog
 title: Open priorities
 description: Prototype = full combat locally; infra after
 tags: [backlog, priorities]
-updated: 2026-07-13
+updated: 2026-07-14
 sources: [todo.md]
 ---
 
@@ -22,9 +22,9 @@ sources: [todo.md]
 
 ## Prototype phases
 
-1. **Correctness** — resist/vuln all paths (done); monster saves (done); **1.5–1.7** done; spell stubs; stored debuffs  
-2. **Control** — repeat saves; Slow; conditions; Rebuke; Dominate  
-3. **Encounter identity** — Pack Tactics/flank; Redirect; Pact Axe; legendary; Magic Resistance; weapon range  
+1. **Correctness** — resist/vuln all paths (done); monster saves (done); **1.5–1.7** done; common spell special-effect kinds; stored debuffs  
+2. **Control** — repeat saves; Slow; conditions; reaction damage spells; Dominate  
+3. **Encounter identity** — Pack Tactics/flank; monster redirect reactions; trait damage riders; legendary; Magic Resistance; weapon range  
 4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs  
 5. **Full 2024 combat** — engine capabilities then content (see below)  
 6. **Local UX** — shortbow, labels, run history, placement, map editor, BA feedback, initiative tie order  
@@ -42,7 +42,7 @@ Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD
 
 ## Next PR
 
-**Phase 1.3** — high-frequency spell stubs (`multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured`).
+**Phase 1.3** — common spell special-effect kinds (`multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured`).
 
 **Done:** Phase **1.5–1.7** post-#125 fixes ([#126](https://github.com/clay10pruitt/dnd-sim/issues/126)–[#128](https://github.com/clay10pruitt/dnd-sim/issues/128)).
 
