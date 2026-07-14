@@ -7,6 +7,12 @@ grep "^## \[" log.md | tail -5   # last 5 entries
 ```
 
 
+## [2026-07-13] ingest | Phase 1.5–1.7 post-#125 review findings filed
+
+- **Sources:** pre-merge Bugbot + architecture review on PR #125
+- **Updated:** `todo.md` (1.5–1.7), `backlog/open-priorities.md`, `.cursor/rules/pre-merge-review.mdc`, `.cursor/rules/todo-github-sync.mdc`, `log.md`
+- **Notes:** GitHub [#126](https://github.com/clay10pruitt/dnd-sim/issues/126)–[#128](https://github.com/clay10pruitt/dnd-sim/issues/128). Pre-merge rule: findings block merge + must be filed in todo/issues; PRs use `Closes #N`.
+
 ## [2026-07-13] ingest | Condition effect chips on combat canvas
 
 - **Sources:** `conditionChips.ts`, `CombatView.tsx` (token draw pass + chip layer)
