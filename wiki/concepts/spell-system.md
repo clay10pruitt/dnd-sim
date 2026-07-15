@@ -3,7 +3,7 @@ type: concept
 title: Spell system
 description: Catalogue, engine paths, gaps, priorities
 tags: [spells, magic, combat]
-updated: 2026-07-12
+updated: 2026-07-14
 sources: [todo.md, wiki/backlog/catalog-spells.md]
 ---
 
@@ -30,11 +30,13 @@ Post PR #27 architecture. Entry: `_apply_spell` in `backend/engine/combat.py`. T
 
 Examples: Bless/Bane (attacks & saves), Faerie Fire/Guiding Bolt (advantage vs target). **Stored only:** Greater Invisibility, Ray of Frost speed, Chill Touch anti-heal, many penalty dice. **Shield:** reaction +5 AC works; passive `ac_bonus` in `active_effects` unused.
 
-## Special effects — stub / xfail
+## Special effects — Phase 1.3 Done
 
-Misty Step (`teleport`), Thunderwave (`push`), Witch Bolt (`ongoing_damage`), Sleep (`sleep_hp_pool`), Chain Lightning, Harm max-HP, Irresistible Dance, Disintegrate, Sunbeam refire, **Wall of Ice** (`wall_barrier` — no movement block).
+`multi_ray` (Eldritch Blast, Scorching Ray), `push` (Thunderwave), `teleport` (Misty Step), `sleep_hp_pool` (Sleep), Fog Cloud `aoe_condition_while_inside` + `heavily_obscured` registry. Shared `assign_bolt_targets` + optional `CastSpellAction.ray_targets` for `multi_ray` and Magic Missile `auto_hit` dart split. Engine: `backend/engine/spell_effects.py`; cast paths in `CastSpellAction.execute`.
 
-**Done:** Magic Missile (`auto_hit`) — darts auto-deal force damage (respects resist/vuln/immune).
+**Exception:** Fog Cloud uses blinded-like `heavily_obscured` while inside zone — true cell vision / adv-dis cancel at fog edge → post-prototype `cap.map_environment` (P6). Per-ray EV target scoring → Phase **4.6** (`cap.ai_tradeoffs`).
+
+**Still stub / xfail (Phase 4.2):** Witch Bolt (`ongoing_damage`), Chain Lightning, Harm max-HP, Irresistible Dance, Disintegrate, Sunbeam refire, **Wall of Ice** (`wall_barrier`).
 
 ## Control spells — conditions without full behavior
 

@@ -30,10 +30,7 @@ STORED_EFFECT_TYPES = {
 }
 
 UNIMPLEMENTED_EFFECT_SPELLS: dict[str, str] = {
-    "Misty Step": "teleport",
-    "Thunderwave": "push",
     "Witch Bolt": "ongoing_damage",
-    "Sleep": "sleep_hp_pool",
     "Chain Lightning": "chain_lightning",
     "Harm": "reduce_max_hp_by_damage",
     "Irresistible Dance": "dance_ac_penalty",

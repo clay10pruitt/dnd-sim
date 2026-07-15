@@ -19,8 +19,8 @@ Status: `Missing` | `Partial` | `Done` | `Exception`
 |----|------------|--------|--------|-------|
 | `cap.damage_modifiers` | Resist / immune / vulnerable on all damage paths | Done | spells, traits, items | Applied via `apply_damage_modifiers` (Phase 1.1) |
 | `cap.stored_debuffs` | Wire stored effect fields on rolls/heals/attacks | Partial | spells | Phase 1.4: speed_reduction, prevent_healing, penalty dice, bestow_curse, etc. |
-| `cap.special_effects` | Spell `effects[].type` handlers (teleport, push, multi_ray, …) | Partial | spells | Magic Missile `auto_hit` Done; stubs remain — see Phase 1.3 / 4.2 |
-| `cap.conditions_full` | Registry for every combat condition + exhaustion | Partial | spells, monsters | Missing: banished, confused, cursed, heavily_obscured, deafened, petrified, exhaustion levels |
+| `cap.special_effects` | Spell `effects[].type` handlers (teleport, push, multi_ray, …) | Partial | spells | Phase 1.3 Done: `multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `auto_hit` dart split; Phase 4.2 stubs remain |
+| `cap.conditions_full` | Registry for every combat condition + exhaustion | Partial | spells, monsters | `heavily_obscured` registered (Fog Cloud zone); missing: banished, confused, cursed, deafened, petrified, exhaustion levels |
 | `cap.repeat_saves` | End-of-turn / end-of-duration repeat saves | Missing | control spells | Hold Person, Web, etc. (Phase 2.1) |
 | `cap.slow_action_cap` | Slow: one attack **or** spell per turn | Missing | Slow spell | Phase 2.2; action-economy gate in turn loop |
 | `cap.dominate` | Dominated creature fights for caster team full duration | Partial | Dominate Person | Charmed + SimpleAI override exists; full puppet incomplete |

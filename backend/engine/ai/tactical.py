@@ -322,8 +322,10 @@ class TacticalAI(BaseAI):
         if chosen_id is None:
             return None
 
-        from engine.actions.spell import CastSpellAction
-        return CastSpellAction(spell_id=chosen_id, target_id=heal_target.id, is_bonus_action=is_bonus)
+        from engine.spell_effects import build_cast_spell_action
+        return build_cast_spell_action(
+            state, actor, chosen_id, heal_target.id, is_bonus_action=is_bonus,
+        )
 
     def _try_control_spell(
         self,
@@ -350,10 +352,9 @@ class TacticalAI(BaseAI):
                 hits = self._count_aoe_hits_at(actor, sid, state, origin, direction)
                 if hits < 2:
                     continue
-                from engine.actions.spell import CastSpellAction
-                return [CastSpellAction(
-                    spell_id=sid,
-                    target_id=anchor.id,
+                from engine.spell_effects import build_cast_spell_action
+                return [build_cast_spell_action(
+                    state, actor, sid, anchor.id,
                     aoe_origin=tuple(origin),
                     aoe_direction=tuple(direction),
                 )]
@@ -412,10 +413,9 @@ class TacticalAI(BaseAI):
         if not can_cast_spell_at(state, actor, best_sp, target.id, _check_dict, avoid_allies=True):
             return None
 
-        from engine.actions.spell import CastSpellAction
-        cast_action = CastSpellAction(
-            spell_id=best_id,
-            target_id=target.id,
+        from engine.spell_effects import build_cast_spell_action
+        cast_action = build_cast_spell_action(
+            state, actor, best_id, target.id,
             aoe_origin=aoe_origin,
             aoe_direction=aoe_direction_val,
         )
@@ -448,7 +448,7 @@ class TacticalAI(BaseAI):
                 continue
             if not self._has_spell_slot(actor, sp.level):
                 continue
-            from engine.actions.spell import CastSpellAction
+            from engine.spell_effects import build_cast_spell_action, spell_effect
             # Healing Word → target most wounded ally
             if sp.healing_dice:
                 allies = state.living_allies_of(actor)
@@ -456,15 +456,21 @@ class TacticalAI(BaseAI):
                 if not wounded:
                     continue
                 heal_target = min(wounded, key=lambda a: a.current_hp)
-                return CastSpellAction(spell_id=sid, target_id=heal_target.id, is_bonus_action=True)
-            # Damage / utility → target the threat target
+                return build_cast_spell_action(
+                    state, actor, sid, heal_target.id, is_bonus_action=True,
+                )
+            # Damage / utility → target the threat target (self for teleport)
             if sp.damage_dice or sp.effects:
+                tele_self = spell_effect(sp, "teleport") and sp.target_type == "self"
+                cast_target_id = actor.id if tele_self else target.id
                 _check: dict[str, Any] = {
                     "type": "cast_spell", "spell_id": sid,
-                    "target_id": target.id, "is_bonus_action": True,
+                    "target_id": cast_target_id, "is_bonus_action": True,
                 }
-                if can_cast_spell_at(state, actor, sp, target.id, _check):
-                    return CastSpellAction(spell_id=sid, target_id=target.id, is_bonus_action=True)
+                if can_cast_spell_at(state, actor, sp, cast_target_id, _check):
+                    return build_cast_spell_action(
+                        state, actor, sid, cast_target_id, is_bonus_action=True,
+                    )
         return None
 
     def _usable_spell_ids(

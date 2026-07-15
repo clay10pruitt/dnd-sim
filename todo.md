@@ -81,8 +81,8 @@ Wire mechanics that **already exist in spell/action/creature data** but the engi
   Generic `save_dc` + `save_ability` monster actions + AI selection.  
   → `cap.monster_save_actions` · Verified by: Panache, Captain's Charm, Dreadful Glare
 
-- [ ] **1.3 Common spell special-effect kinds** (#58)  
-  `multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured` (`auto_hit` done).  
+- [x] **1.3 Common spell special-effect kinds** (#58)  
+  `multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured` (`auto_hit` done; dart split + `ray_targets`).  
   → `cap.special_effects`, `cap.conditions_full` · Exemplars: Eldritch Blast, Scorching Ray, Thunderwave, Misty Step, Sleep, Fog Cloud
 
 - [ ] **1.4 Stored debuff effects on rolls/heals/attacks** (#59)  
@@ -139,7 +139,7 @@ Do this before large catalogue expansion.
 - [ ] **4.3 Pathfinding** (#73) — clogged hallways, ally squeeze/wait, A* guide edges, `strict_diagonals` if needed. → `cap.pathfinding`
 - [ ] **4.4 Stalemate handling** (#74) — replace silent 100-round cap with draw detection + clear UI. → `cap.stalemate`
 - [ ] **4.5 Bardic Inspiration consumption** (#75) on rolls/saves. → `cap.bardic_consume`
-- [ ] **4.6 AI tactical trade-offs** (#76) — self/ally AoE when EV-positive; skip Disengage when worth it; tank for concentration. → `cap.ai_tradeoffs`
+- [ ] **4.6 AI tactical trade-offs** (#76) — self/ally AoE when EV-positive; skip Disengage when worth it; tank for concentration; per-ray / Magic Missile dart target choice by EV (finish kills, avoid high AC) beyond primary-first + round-robin. → `cap.ai_tradeoffs`
 - [ ] **4.7 PHB 2024 action parity** (#133) — Study, Utilize, Help; expand Search skills. → `cap.combat_actions` · Catalog: [[catalog-actions]] (Ready OOS)
 - [ ] **4.8 AI branching lookahead** (#135) — Tactical-only multi-ply action search: from the current turn, expand candidate actions into a branching tree (X→Y→Z… to a depth/beam limit), score futures, pick the root action. Differentiates difficulty 2 from Simple’s single-step greed. Extends/replaces shallow `ActionPlanner` intent pursuit. → `cap.ai_lookahead`
 
@@ -254,7 +254,7 @@ Do **not** prioritize these until the prototype exit above is true.
 
 ## Suggested next PR
 
-**Phase 1.3** — common spell special-effect kinds (`multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured`).
+**Phase 1.4** — stored debuff effects on rolls/heals/attacks (`speed_reduction_ft`, `prevent_healing`, disadvantage/penalty dice, `bestow_curse`).
 
 ---
 

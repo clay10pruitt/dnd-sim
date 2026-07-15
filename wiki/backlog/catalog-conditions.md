@@ -39,7 +39,7 @@ PHB 2024 Rules Glossary conditions that matter in combat, plus engine-only comba
 | Banished | Stub | `cap.conditions_full` | Easy | Applied by Banishment; no ConditionDef |
 | Confused | Stub | `cap.conditions_full` | Easy | Confusion spell |
 | Cursed | Stub | `cap.conditions_full` | Easy | Bestow Curse |
-| Heavily obscured | Stub | `cap.conditions_full` | Easy | Fog Cloud |
+| Heavily obscured | Partial | `cap.map_environment` | Easy | Registry + Fog Cloud zone; true cell vision → P6 |
 | Slowed | Partial | `cap.slow_action_cap` | Easy | Speed/effects Partial; 1-action cap Missing |
 | Turned | Done | — | — | Turn Undead flee |
 | Dodging | Done | — | — | Dodge action |

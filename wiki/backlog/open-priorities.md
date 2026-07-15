@@ -22,10 +22,10 @@ sources: [todo.md]
 
 ## Prototype phases
 
-1. **Correctness** — resist/vuln all paths (done); monster saves (done); **1.5–1.7** done; common spell special-effect kinds; stored debuffs  
+1. **Correctness** — resist/vuln all paths (done); monster saves (done); **1.3–1.7** done; stored debuffs  
 2. **Control** — repeat saves; Slow; conditions; reaction damage spells; Dominate  
 3. **Encounter identity** — Pack Tactics/flank; monster redirect reactions; trait damage riders; legendary; Magic Resistance; weapon range  
-4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs; **PHB 2024 actions** (Study, Utilize, Help); **AI branching lookahead** (`cap.ai_lookahead`) 
+4. **Engine polish** — event logging; remaining stubs; pathfinding; stalemates; Bardic Inspiration; AI trade-offs (incl. per-ray EV dart targeting); **PHB 2024 actions** (Study, Utilize, Help); **AI branching lookahead** (`cap.ai_lookahead`) 
 5. **Full 2024 combat** — engine capabilities then content (see below)  
 6. **Local UX** — shortbow, labels, run history, placement, map editor, BA feedback, initiative tie order  
 7. **Local quality** — integration tests, TestClient, coverage, README (no Docker)
@@ -42,7 +42,9 @@ Docker · PostgreSQL · Alembic baseline · background queue · deploy/CD · **m
 
 ## Next PR
 
-**Phase 1.3** — common spell special-effect kinds (`multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured`).
+**Phase 1.4** — stored debuff effects on rolls/heals/attacks (`speed_reduction_ft`, `prevent_healing`, disadvantage/penalty dice, `bestow_curse`).
+
+**Done:** Phase **1.3** common spell special-effects ([#58](https://github.com/clay10pruitt/dnd-sim/issues/58)) — `multi_ray`, `push`, `teleport`, `sleep_hp_pool`, `heavily_obscured`; Magic Missile dart split + `ray_targets`.
 
 **Done:** Phase **1.5–1.7** post-#125 fixes ([#126](https://github.com/clay10pruitt/dnd-sim/issues/126)–[#128](https://github.com/clay10pruitt/dnd-sim/issues/128)).
 

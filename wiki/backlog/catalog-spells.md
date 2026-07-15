@@ -21,7 +21,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Acid Splash | Done | — | — | In seed |
 | Booming Blade | Missing | `cap.weapon_riders` | Easy |  |
 | Chill Touch | Partial | `cap.stored_debuffs` | Easy | Anti-heal stored; in seed |
-| Eldritch Blast | Stub | `cap.special_effects` | Easy | `multi_ray`; in seed |
+| Eldritch Blast | Done | — | — | `multi_ray` split + `ray_targets`; in seed |
 | Fire Bolt | Done | — | — | In seed |
 | Green-Flame Blade | Missing | `cap.weapon_riders` | Easy |  |
 | Mind Sliver | Done | — | — | In seed |
@@ -84,7 +84,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | False Life | Missing | — | Easy | Temp HP |
 | Feather Fall | Missing | — | Easy | Fall damage; rare in flat maps |
 | Find Familiar (combat pet) | Missing | `cap.summons` | Moderate | Combat-only use |
-| Fog Cloud | Stub | `cap.conditions_full` | Easy | `heavily_obscured`; in seed; map-wide light layers → post-proto `cap.map_environment` (P6) |
+| Fog Cloud | Partial | `cap.map_environment` | Easy | `heavily_obscured` zone while inside; Exception: true cell vision → P6 |
 | Grease | Missing | — | Moderate | Prone terrain |
 | Guiding Bolt | Done | — | — | In seed |
 | Hail of Thorns | Missing | `cap.weapon_riders` | Easy |  |
@@ -99,7 +99,7 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Jump | OOS | — | Easy | Movement polish if maps need it |
 | Longstrider | Missing | — | Easy | Speed buff |
 | Mage Armor | Missing | `cap.computed_ac` | Easy | Or Exception as flat AC |
-| Magic Missile | Done | — | — | `auto_hit`; in seed |
+| Magic Missile | Done | — | — | `auto_hit` + dart split / `ray_targets`; in seed |
 | Protection from Evil and Good | Missing | — | Moderate | Typed protection |
 | Ray of Sickness | Done | — | — | In seed |
 | Sanctuary | Missing | — | Moderate | Attack redirection / save |
@@ -107,10 +107,10 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Shield | Partial | `cap.reaction_spells` | Easy | Reaction path works; passive `ac_bonus` unused; in seed |
 | Shield of Faith | Missing | — | Moderate | AC bonus |
 | Silent Image | Missing | `cap.summons`, `cap.spell_options` | Moderate | Illusion decoy; larger/mobile-ish options than Minor |
-| Sleep | Stub | `cap.special_effects` | Easy | `sleep_hp_pool`; in seed |
+| Sleep | Done | — | — | `sleep_hp_pool`; in seed |
 | Speak with Animals | OOS | — | Impossible | Social |
 | Thunderous Smite | Missing | `cap.weapon_riders` | Easy |  |
-| Thunderwave | Stub | `cap.special_effects` | Easy | `push`; in seed |
+| Thunderwave | Done | — | — | `push` on failed save + `move` event; in seed |
 | Unseen Servant | OOS | — | Impossible | Exploration utility |
 | Witch Bolt | Stub | `cap.special_effects` | Easy | `ongoing_damage`; in seed |
 | Wrathful Smite | Missing | `cap.weapon_riders` | Easy |  |
@@ -148,12 +148,12 @@ PHB 2024 spell **names** (combat + utility/social). Do **not** omit a PHB spell 
 | Magic Mouth | OOS | — | Impossible | Exploration |
 | Magic Weapon | Missing | `cap.weapon_riders`, `cap.magic_items` | Moderate |  |
 | Mirror Image | Missing | `cap.economy_transformers` | Moderate |  |
-| Misty Step | Stub | `cap.special_effects` | Easy | `teleport`; in seed |
+| Misty Step | Done | — | — | `teleport` + `move` event; in seed |
 | Moonbeam | Missing | — | Moderate |  |
 | Pass without Trace | OOS | — | Impossible | Stealth exploration |
 | Phantasmal Force | Missing | `cap.special_effects` | Moderate | Bounded Exception: ongoing damage + Study action to end (not full PHB subjectivity) |
 | Ray of Enfeeblement | Partial | `cap.stored_debuffs` | Easy | In seed |
-| Scorching Ray | Stub | `cap.special_effects` | Easy | `multi_ray`; in seed |
+| Scorching Ray | Done | — | — | `multi_ray` split; in seed |
 | See Invisibility | Missing | — | Easy | Counters Invisible |
 | Shatter | Done | — | — | In seed |
 | Silence | Missing | — | Moderate | No verbal spells in zone |

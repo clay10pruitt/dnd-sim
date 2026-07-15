@@ -301,7 +301,7 @@ class ActionPlanner:
         target_id: int | None,
         target: CreatureState | None,
     ) -> Any:
-        from engine.actions.spell import CastSpellAction
+        from engine.spell_effects import build_cast_spell_action
 
         aoe_origin: tuple[int, int] | None = None
         aoe_direction: tuple[int, int] | None = None
@@ -311,9 +311,8 @@ class ActionPlanner:
             )
             if placement:
                 aoe_origin, aoe_direction = placement
-        return CastSpellAction(
-            spell_id=spell_id,
-            target_id=target_id,
+        return build_cast_spell_action(
+            state, actor, spell_id, target_id,
             aoe_origin=aoe_origin,
             aoe_direction=aoe_direction,
         )
@@ -330,6 +329,8 @@ class ActionPlanner:
             d["aoe_origin"] = list(cast_action.aoe_origin)
         if cast_action.aoe_direction:
             d["aoe_direction"] = list(cast_action.aoe_direction)
+        if cast_action.ray_targets:
+            d["ray_targets"] = list(cast_action.ray_targets)
         return d
 
     def _aoe_positioning_move(
